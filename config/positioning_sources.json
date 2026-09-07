@@ -1,0 +1,230 @@
+{
+  "schema_version": "positioning-sources/1.0",
+  "reviewed_at": "2026-08-01",
+  "sources": {
+    "cftc_tff": {
+      "name": "CFTC Traders in Financial Futures",
+      "owner": "U.S. Commodity Futures Trading Commission",
+      "url": "https://www.cftc.gov/dea/newcot/FinFutWk.txt",
+      "documentation_url": "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm",
+      "frequency": "weekly",
+      "access": "public_no_key",
+      "implementation_status": "implemented",
+      "markets": ["US_EQUITY", "CRYPTO", "FX", "RATES"],
+      "limitations": [
+        "Tuesday positions are normally released on Friday and are not intraday data.",
+        "Trader categories are aggregate self-reported business classifications, not named funds.",
+        "The JPM report combines and transforms these categories; this adapter exposes the raw reproducible ratios."
+      ]
+    },
+    "finra_margin": {
+      "name": "FINRA Margin Statistics",
+      "owner": "Financial Industry Regulatory Authority",
+      "url": "https://www.finra.org/rules-guidance/key-topics/margin-accounts/margin-statistics",
+      "frequency": "monthly",
+      "access": "public_webpage_no_feed",
+      "implementation_status": "implemented",
+      "markets": ["US_EQUITY"],
+      "limitations": [
+        "FINRA explicitly states that no data feed is available; the adapter parses the public webpage table.",
+        "Updates are normally published in the third week following the reference month.",
+        "Net debit divided by market capitalisation requires a separately supplied market-cap denominator."
+      ]
+    },
+    "kimpremium_public_api": {
+      "name": "KimPremium Korea Retail Leverage public API",
+      "owner": "KimPremium (secondary publisher)",
+      "url": "https://kimpremium.com/api/v1/summary",
+      "documentation_url": "https://kimpremium.com/api",
+      "frequency": "daily_with_intraday_refreshes",
+      "access": "public_no_key_secondary_source",
+      "implementation_status": "implemented",
+      "markets": ["KR_EQUITY"],
+      "claimed_original_sources": [
+        "KOFIA FreeSIS",
+        "KSD SEIBro",
+        "Naver Finance"
+      ],
+      "implemented_metrics": [
+        "margin financing / investor deposits (R2)",
+        "margin financing and investor deposits",
+        "forced liquidation amount and liquidation / unsettled ratio",
+        "margin financing / market capitalisation",
+        "KOSPI market capitalisation / nominal GDP",
+        "credit supply / broker equity",
+        "margin plus leveraged-ETF leverage thermometer"
+      ],
+      "limitations": [
+        "This is a secondary public API, not a direct KOFIA, KSD or Naver integration.",
+        "The leveraged-ETF adjustment uses a current fund universe and an anchored cumulative-flow estimate, so survivorship bias makes it a lower-bound estimate.",
+        "KimPremium's 40% and 45% thermometer thresholds are Korea-specific and must not be reused as universal cross-market thresholds.",
+        "Availability and reuse remain subject to the publisher and original-source terms; the adapter can be disabled with fetch_public=false."
+      ]
+    },
+    "leveraged_etf_aum": {
+      "name": "Leveraged ETF AUM and flows by underlying cohort",
+      "owner": "ETF issuers / Bloomberg / licensed ETF datasets",
+      "url": null,
+      "frequency": "daily",
+      "access": "licensed_or_user_supplied",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["US_EQUITY", "KR_EQUITY", "JP_EQUITY"],
+      "original_jpm_usage": "AUM and capital flows for all leveraged equity ETFs and selected single-stock cohorts, divided by underlying market capitalisation.",
+      "replacement_notes": "Supply issuer AUM/flow exports through positioning CSV. Preserve fund leverage multiple, underlying mapping and AUM as-of date."
+    },
+    "occ_small_customer_opening": {
+      "name": "Small-customer opening call buys minus opening sells",
+      "owner": "OCC / licensed option transaction dataset",
+      "url": "https://www.theocc.com/market-data/market-data-reports",
+      "frequency": "daily",
+      "access": "licensed_granular_data_required",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["US_EQUITY"],
+      "original_jpm_usage": "Customer trades below 10 contracts, individual equities, buys at open minus sells at open.",
+      "replacement_notes": "Do not substitute total option volume. A replacement must retain customer class, open/close and buy/sell fields."
+    },
+    "jpm_prime_book": {
+      "name": "JPM Prime Brokerage long/short and leverage book",
+      "owner": "J.P. Morgan Prime Brokerage",
+      "url": null,
+      "frequency": "daily",
+      "access": "proprietary",
+      "implementation_status": "source_documented_not_implemented",
+      "markets": ["US_EQUITY", "KR_EQUITY", "GLOBAL_EQUITY"],
+      "original_jpm_usage": "Long/short ratio, leverage and positioning unwind estimates for JPM Prime clients.",
+      "replacement_notes": "Possible proxies are prime-broker publications, factor momentum reversals and public hedge-fund indices; label them as proxies, never as Prime Book observations."
+    },
+    "hedge_fund_return_proxy": {
+      "name": "Hedge-fund return beta proxy",
+      "owner": "HFR / PivotalPath or another licensed hedge-fund index provider",
+      "url": null,
+      "frequency": "daily_or_monthly",
+      "access": "licensed",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["GLOBAL_EQUITY", "US_EQUITY", "KR_EQUITY", "JP_EQUITY"],
+      "original_jpm_usage": "Relative return/beta relationships are used to infer semiconductor exposure and Equity L/S beta.",
+      "replacement_notes": "Supply legally licensed index returns and benchmark returns; store rolling-window and regression specification."
+    },
+    "krx_foreign_flows": {
+      "name": "KRX investor-type cash and futures flows",
+      "owner": "Korea Exchange",
+      "url": "https://data.krx.co.kr/",
+      "frequency": "daily",
+      "access": "public_portal_region_and_session_constraints",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["KR_EQUITY"],
+      "original_jpm_usage": "Cumulative foreign cash/futures flow and sector concentration of selling.",
+      "replacement_notes": "Use an authorised KRX/KOSCOM route or user export. Keep investor type, cash versus futures and trade date."
+    },
+    "korea_margin_financing": {
+      "name": "Korea customer margin financing balance",
+      "owner": "KOFIA / KRX / licensed Korean market dataset",
+      "url": "https://freesis.kofia.or.kr/",
+      "frequency": "daily",
+      "access": "public_portal_or_licensed",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["KR_EQUITY"],
+      "original_jpm_usage": "Absolute margin balance and margin balance divided by Korean equity market capitalisation.",
+      "replacement_notes": "User exports can be loaded now; denominator must match the covered market universe."
+    },
+    "vkospi_vix": {
+      "name": "VKOSPI divided by VIX",
+      "owner": "KRX and Cboe market data",
+      "url": null,
+      "frequency": "daily",
+      "access": "market_data_license_or_user_supplied",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["KR_EQUITY"],
+      "original_jpm_usage": "Ratio used as a proxy for Korea-specific idiosyncratic volatility.",
+      "replacement_notes": "Use same-session closes and retain both component timestamps and licences."
+    },
+    "kr_single_stock_futures": {
+      "name": "Korean single-stock futures open interest",
+      "owner": "KRX / KOSCOM / licensed market-data provider",
+      "url": "https://data.krx.co.kr/",
+      "frequency": "daily",
+      "access": "authorised_export_or_licensed",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["KR_EQUITY"],
+      "original_jpm_usage": "Single-stock futures open interest used as a cross-check on concentrated leveraged positioning.",
+      "replacement_notes": "Supply open_interest by trade date; do not substitute cash volume."
+    },
+    "kr_breadth_concentration": {
+      "name": "Korea breadth and concentration",
+      "owner": "KRX constituents / licensed market-data provider",
+      "url": "https://data.krx.co.kr/",
+      "frequency": "daily",
+      "access": "authorised_export_or_licensed",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["KR_EQUITY"],
+      "original_jpm_usage": "Breadth and selloff concentration used to distinguish broad deleveraging from narrow stock-specific pressure.",
+      "replacement_notes": "Supply a documented breadth metric and retain constituent/corporate-action methodology."
+    },
+    "kr_fundamentals": {
+      "name": "Korea earnings revisions and valuation confirmation",
+      "owner": "Licensed consensus provider / user-supplied authorised export",
+      "url": null,
+      "frequency": "daily_or_weekly",
+      "access": "licensed_or_user_supplied",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["KR_EQUITY"],
+      "original_jpm_usage": "Fundamental and valuation confirmation kept separate from leverage and forced-selling channels.",
+      "replacement_notes": "Supply earnings_revision with its own as-of date; values are contextual confirmation, not a leverage score."
+    },
+    "short_interest_crowding": {
+      "name": "US short-interest and crowding history",
+      "owner": "FINRA / exchange / licensed short-interest provider",
+      "url": null,
+      "frequency": "biweekly_or_daily",
+      "access": "public_export_or_licensed",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["US_EQUITY"],
+      "original_jpm_usage": "Equity L/S short-side crowding and unwind context.",
+      "replacement_notes": "Supply a documented short_interest_ratio with a consistent shares-outstanding denominator."
+    },
+    "fund_flows_lipper_ici": {
+      "name": "Mutual-fund and ETF flows",
+      "owner": "LSEG Lipper / ICI / licensed flow provider",
+      "url": "https://www.ici.org/research/stats",
+      "frequency": "weekly_or_monthly",
+      "access": "mixed_public_and_licensed",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["GLOBAL_EQUITY", "US_EQUITY", "JP_EQUITY"],
+      "original_jpm_usage": "Structural demand/supply accounting across retail, balanced funds and other investor cohorts.",
+      "replacement_notes": "Ingest each cohort separately. Do not combine different frequencies without an explicit as-of policy."
+    },
+    "risk_parity_balanced_beta": {
+      "name": "Risk parity and balanced-fund return beta",
+      "owner": "Licensed fund-index provider / user-supplied fund returns",
+      "url": null,
+      "frequency": "daily",
+      "access": "licensed_or_user_supplied",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["US_EQUITY", "GLOBAL_EQUITY"],
+      "original_jpm_usage": "42-day bivariate regression of fund returns on S&P 500 and US Aggregate bond returns; risk-parity leverage also proxied by 3-month realised fund volatility divided by benchmark volatility.",
+      "replacement_notes": "Requires a stable, licensed universe of daily fund returns plus survivorship controls. Do not substitute a single public ETF without relabelling the population."
+    },
+    "cta_momentum_prices": {
+      "name": "CTA short/long horizon momentum proxy",
+      "owner": "Market-price provider / user-supplied history",
+      "url": null,
+      "frequency": "daily",
+      "access": "public_or_licensed_prices",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["US_EQUITY", "GLOBAL_EQUITY", "FX", "RATES"],
+      "original_jpm_usage": "Average z-score of short- and long-lookback return momentum signals, with neutral zones for weak or extreme mean-reverting signals.",
+      "replacement_notes": "The report discloses example lookbacks, including 84 and 315 trading days for S&P 500, but production use still needs point-in-time price histories and a documented re-optimisation policy."
+    },
+    "equity_demand_supply_ledger": {
+      "name": "Equity participant demand/supply ledger",
+      "owner": "ICI / LSEG Lipper / central-bank flow of funds / issuance datasets",
+      "url": "https://www.ici.org/research/stats",
+      "frequency": "weekly_monthly_quarterly_annual_mixed",
+      "access": "mixed_public_and_licensed",
+      "implementation_status": "csv_adapter_ready",
+      "markets": ["US_EQUITY", "GLOBAL_EQUITY"],
+      "original_jpm_usage": "Separate annual demand estimates for retail, CTAs, Equity L/S, risk parity, balanced funds, pensions/insurers and sovereign investors, netted against equity issuance.",
+      "replacement_notes": "Preserve every cohort's native as-of date and estimation method. This is a slow structural backdrop and must not be presented as the short-term deleveraging trigger."
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema_version": "leveraged-etf-input/2.0",
+  "universe_config": "leveraged_etf_universe.json",
+  "episode_config": "leverage_episode_params.json",
+  "enabled": true,
+  "providers": [
+    {
+      "type": "direxion_holdings",
+      "enabled": true,
+      "url_template": "https://www.direxion.com/holdings/{ticker}.csv",
+      "tickers": ["SPXL", "SPXS", "NVDU", "NVDD", "TSLL", "TSLS", "AAPU", "AAPD", "PLTU", "PLTD"],
+      "connect_timeout": 2,
+      "read_timeout": 3,
+      "global_deadline": 4
+    },
+    {"type": "issuer_http_csv", "enabled": false, "url": null, "timeout": 5},
+    {"type": "issuer_data", "enabled": false, "export_path": null},
+    {"type": "licensed_api", "enabled": false, "export_path": null},
+    {"type": "official_api", "enabled": false, "export_path": null},
+    {"type": "reliable_api", "enabled": false, "export_path": null},
+    {"type": "local_csv", "enabled": false, "csv_path": null},
+    {"type": "manual_upload", "enabled": false}
+  ],
+  "notes": [
+    "Direxion official Daily Fund Holdings is the enabled production path; SPXL/SPXS cover the SPX monitor and eight single-stock products cover AAPL/NVDA/PLTR/TSLA.",
+    "Capital flow uses reported creation/redemption or delta shares outstanding times NAV; delta AUM is prohibited.",
+    "Liquidity priority is closing auction notional, last 30-minute notional, last 60-minute notional, then 20-session ADV.",
+    "Records should include underlying_class and underlying_key; single-stock products are never pooled into a generic calculation bucket.",
+    "A split_adjustment_factor is required on split dates (for example 0.1 for a 10-for-1 reverse split)."
+  ]
+}

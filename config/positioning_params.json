@@ -1,0 +1,55 @@
+{
+  "schema_version": "positioning-params/1.0",
+  "minimum_history": 5,
+  "unwind_state_thresholds": {
+    "early_deleveraging_max": 0.5,
+    "late_deleveraging_min": 0.8
+  },
+  "market_profiles": {
+    "US_EQUITY": [
+      "cftc_tff",
+      "finra_margin",
+      "leveraged_etf_aum",
+      "occ_small_customer_opening",
+      "jpm_prime_book",
+      "hedge_fund_return_proxy",
+      "fund_flows_lipper_ici",
+      "risk_parity_balanced_beta",
+      "cta_momentum_prices",
+      "equity_demand_supply_ledger"
+    ],
+    "KR_EQUITY": [
+      "kimpremium_public_api",
+      "leveraged_etf_aum",
+      "jpm_prime_book",
+      "hedge_fund_return_proxy",
+      "krx_foreign_flows",
+      "korea_margin_financing",
+      "vkospi_vix"
+    ],
+    "JP_EQUITY": [
+      "leveraged_etf_aum",
+      "hedge_fund_return_proxy",
+      "fund_flows_lipper_ici"
+    ],
+    "CRYPTO": [
+      "cftc_tff",
+      "leveraged_etf_aum"
+    ],
+    "GLOBAL_EQUITY": [
+      "cftc_tff",
+      "jpm_prime_book",
+      "hedge_fund_return_proxy",
+      "fund_flows_lipper_ici",
+      "risk_parity_balanced_beta",
+      "cta_momentum_prices",
+      "equity_demand_supply_ledger"
+    ],
+    "FX": [
+      "cftc_tff"
+    ],
+    "RATES": [
+      "cftc_tff"
+    ]
+  }
+}

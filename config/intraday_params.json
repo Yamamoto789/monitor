@@ -1,0 +1,33 @@
+{
+  "simulation": {
+    "model": "gbm",
+    "paths": 1200,
+    "steps": 24,
+    "seed": 104729,
+    "annual_drift": 0.0,
+    "ou_strength": 6.0,
+    "regime_vol_scale": {
+      "long": 0.9,
+      "neutral": 1.0,
+      "short": 1.1,
+      "unavailable": 1.0
+    }
+  },
+  "data_quality": {
+    "stale_after_seconds": {
+      "cboe": 1200,
+      "deribit": 180,
+      "okx": 180,
+      "taifex": 600,
+      "hkex": 129600,
+      "sina": 600,
+      "snapshot": 86400,
+      "default": 900
+    },
+    "minimum_contracts": 12,
+    "maximum_missing_iv_ratio": 0.25,
+    "maximum_missing_oi_ratio": 0.25,
+    "maximum_invalid_quote_ratio": 0.0,
+    "future_timestamp_tolerance_seconds": 5
+  }
+}

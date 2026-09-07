@@ -1,0 +1,13 @@
+{
+  "_comment": "美股逐筆成交分類器(src/classify.py)參數。sweep_window_ms: 同合約同方向相鄰成交間隔在此毫秒數內視為同一簇。sweep_min_exchanges/min_legs: 無 ISO 條件碼時，跨幾家交易所、幾腿以上才判掃單。block_min_size/min_premium_usd: 大宗的張數與權利金門檻(權利金=價格×張數×乘數)。條件碼清單依 OPRA 慣例，接入真實資料源後對照其文檔校準(ThetaData 有 Trade Conditions 對照表)。",
+  "sweep_window_ms": 1000,
+  "sweep_min_exchanges": 2,
+  "sweep_min_legs": 2,
+  "block_min_size": 100,
+  "block_min_premium_usd": 100000,
+  "contract_multiplier": 100,
+  "max_high_confidence_quote_age_ms": 500,
+  "max_usable_quote_age_ms": 2000,
+  "iso_condition_codes": ["ISO", "INTERMARKET_SWEEP"],
+  "block_condition_codes": ["SLAN", "SLFT", "MLET", "MLAT", "FLOOR", "CROSS", "QCC"]
+}

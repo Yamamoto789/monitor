@@ -1,0 +1,19 @@
+{
+  "_comment": "Greeks 曝險層(src/exposure.py)參數。contract_multiplier: 一張合約對應多少單位標的(CRYPTO 幣本位=1，美股期權=100股)。flip_scan_*: gamma flip 掃描範圍(現價±25%)與步長(1%)。gex_by_strike 一律輸出完整逐履約價序列；top_strikes 只限制相容與 levels 排名用的 gex_top_strikes 前 N 檔。預設 dealer 模型是 Call long / Put short 的低置信度情境，不是實際庫存觀測。",
+  "contract_multiplier": {
+    "CRYPTO": 1,
+    "US_EQUITY": 100,
+    "PRECIOUS_METAL_COMEX": 100,
+    "default": 1
+  },
+  "flip_scan_range": 0.25,
+  "flip_scan_step": 0.01,
+  "top_strikes": 15,
+  "dealer_position_model": "heuristic_dealer_long_call_short_put",
+  "dealer_position_models": [
+    "heuristic_dealer_long_call_short_put",
+    "heuristic_dealer_short_options",
+    "unsigned_absolute_gamma",
+    "user_supplied_sign"
+  ]
+}

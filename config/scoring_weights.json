@@ -1,0 +1,42 @@
+{
+  "_comment": "Abnormal Activity Score 權重設定。原則：越早出現、越不易被單一雜訊誤導的訊號，權重越高。回測後如需調整，直接改這裡的數字即可，不需動 signals.py。",
+
+  "abnormal_activity_weights": {
+    "iv_deviation": 30,
+    "deep_otm_surge": 25,
+    "volume_oi_ratio": 20,
+    "relative_spread_width": 15,
+    "volume_concentration": 10
+  },
+
+  "severity_thresholds": {
+    "high": 70,
+    "medium": 40,
+    "_note": "低於 medium 門檻(40分)不輸出訊號，避免雜訊過多"
+  },
+
+  "normalization_method": {
+    "type": "hybrid_relative_and_absolute",
+    "z_score_cap": 2.0,
+    "min_confidence_peers": 6,
+    "absolute_magnitude": {
+      "iv_deviation": {"floor": 0.01, "full": 0.10},
+      "deep_otm_surge": {"floor": 0.10, "full": 1.00},
+      "volume_oi_ratio": {"floor": 0.10, "full": 1.00},
+      "relative_spread_width": {"floor": 0.05, "full": 0.50},
+      "volume_concentration": {"floor": 0.10, "full": 0.50}
+    },
+    "description": "每個原始指標必須同時滿足兩個條件：相對同到期日、同類型合約的正向 z-score，以及可配置的絕對經濟幅度。分數取兩者較小值，再乘樣本信心係數。這避免 z-score 的尺度不變性把只有 1 vol point 的溫和偏離與 20 vol points 的重大偏離打成同分。IV 指標先以 log-moneyness 二次 smile 做 leave-one-out 擬合，再對殘差評分，正常 smile 翼部不再因高於整組平均而自動成為異常。"
+  },
+
+  "deep_otm_definition": {
+    "moneyness_threshold_pct": 0.20,
+    "delta_threshold": 0.10,
+    "description": "行權價距離現貨/期貨價 20% 以上，或 |delta| < 0.10，視為 Deep OTM"
+  },
+
+  "signal_grouping": {
+    "max_strike_gap_pct": 0.15,
+    "description": "同一到期日+類型裡達到門檻的合約，依履約價排序後，相鄰兩檔的相對間距(gap_pct = (strike_i - strike_i-1)/strike_i-1)超過此門檻就切成不同的訊號群集，各自產生獨立的 strike_zone。原因：實際期權鏈(尤其稀疏的長天期LEAPS)常常只有零星幾檔觸發，若不分群直接取全組最小最大值當 strike_zone，會出現像 60-530 這種橫跨整條鏈、毫無意義的寬廣區間；分群後每個訊號只涵蓋真正連續密集的異常合約。"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "_comment": "levels.py 關鍵價位一級輸出的參數。oi_wall_near_days: OI 牆只統計此天數內到期的合約；oi_wall_near_spot_pct: 日內主要 Wall 只從現價上下此比例內挑選，較遠的全區最大 OI 另保留為結構參考；top_oi_walls: 每側保留前 N 大近價 Wall；max_pain_expirations: 輸出最近 N 個到期日的 Max Pain；top_gex_strikes: GEX 集中價位取前 N。",
+  "oi_wall_near_days": 60,
+  "oi_wall_near_spot_pct": 0.05,
+  "oi_horizons": {
+    "TACTICAL": {"minimum_dte": 0, "maximum_dte": 7, "fallback_spot_range_pct": 0.03},
+    "SWING": {"minimum_dte": 8, "maximum_dte": 45, "fallback_spot_range_pct": 0.10},
+    "STRUCTURAL": {"minimum_dte": 0, "maximum_dte": 365, "fallback_spot_range_pct": 0.25}
+  },
+  "oi_zone_minimum_peak_share": 0.35,
+  "oi_zone_adjacency_multiple": 1.5,
+  "wall_relevance_weights": {
+    "oi_concentration": 0.35,
+    "reachability": 0.30,
+    "gamma_relevance": 0.20,
+    "persistence": 0.15
+  },
+  "top_oi_walls": 1,
+  "max_pain_expirations": 3,
+  "top_gex_strikes": 5
+}

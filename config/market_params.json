@@ -1,0 +1,77 @@
+{
+  "_comment": "市場參數設定：各市場的無風險利率(r)、股息率來源、Delta 計算模型。之後要接真實資料源時，只需要更新這份設定檔，不需要動 normalize.py / metrics.py 的邏輯。",
+
+  "PRECIOUS_METAL_COMEX": {
+    "description": "COMEX 貴金屬期權（黃金 GC / 白銀 SI），標的為期貨合約",
+    "pricing_model": "black_76",
+    "risk_free_rate": 0.045,
+    "dividend_yield_source": "n/a_futures_no_carry",
+    "typical_iv_range": [0.10, 0.22],
+    "typical_strike_increment": {
+      "near_term": 10,
+      "far_term": 25
+    },
+    "notes": "Black-76 不需要股息率，直接用期貨價格(underlying_price)推算，無需額外 carry cost 調整"
+  },
+
+  "US_EQUITY": {
+    "description": "美股期權（含 ETF），標的為現貨股票",
+    "pricing_model": "black_scholes_merton",
+    "risk_free_rate": 0.045,
+    "dividend_yield_source": "per_instrument",
+    "typical_iv_range": [0.15, 0.60],
+    "data_source_reference": "Tradier/ORATS 欄位命名可參考：greeks.delta"
+  },
+
+  "TW_EQUITY": {
+    "description": "台股期權（如台指選擇權 TXO）",
+    "pricing_model": "black_scholes_merton",
+    "risk_free_rate": 0.015,
+    "dividend_yield_source": "per_instrument",
+    "typical_iv_range": [0.12, 0.35],
+    "data_source_reference": "TAIFEX 官方格式，未來可對齊"
+  },
+
+  "JP_EQUITY": {
+    "description": "日股期權（如日經225選擇權）",
+    "pricing_model": "black_scholes_merton",
+    "risk_free_rate": 0.005,
+    "dividend_yield_source": "per_instrument",
+    "typical_iv_range": [0.12, 0.30],
+    "notes": "日本長期低/負利率環境，公式中 r 需特別注意正負號"
+  },
+
+  "KR_EQUITY": {
+    "description": "韓股期權（如 KOSPI200 選擇權）",
+    "pricing_model": "black_scholes_merton",
+    "risk_free_rate": 0.035,
+    "dividend_yield_source": "per_instrument",
+    "typical_iv_range": [0.15, 0.40]
+  },
+
+  "HK_EQUITY": {
+    "description": "香港期權（恒指期權 HSI、個股期權），標的為指數/現貨股票",
+    "pricing_model": "black_scholes_merton",
+    "risk_free_rate": 0.040,
+    "dividend_yield_source": "per_instrument",
+    "typical_iv_range": [0.15, 0.45],
+    "data_source_reference": "HKEX 每日衍生品報告官方提供 IV%，優先信任；標的價以近月期貨結算價代理"
+  },
+
+  "CN_EQUITY": {
+    "description": "中國股票期權（如 50ETF / 300ETF 期權）",
+    "pricing_model": "black_scholes_merton",
+    "risk_free_rate": 0.020,
+    "dividend_yield_source": "per_instrument",
+    "typical_iv_range": [0.15, 0.45]
+  },
+
+  "CRYPTO": {
+    "description": "加密貨幣期權（如 Deribit BTC/ETH），標的為現貨/準現貨指數",
+    "pricing_model": "black_scholes_merton",
+    "risk_free_rate": 0.045,
+    "dividend_yield_source": "n/a_zero",
+    "typical_iv_range": [0.40, 1.20],
+    "data_source_reference": "Deribit API 原生提供 greeks，優先信任 API 回傳值"
+  }
+}

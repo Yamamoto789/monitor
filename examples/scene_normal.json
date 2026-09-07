@@ -1,0 +1,141 @@
+{
+  "_comment": "情境：金價穩定盤整，市場無明顯異常。COMEX 黃金期權 (GC)，標的為期貨價格，非現貨金價。故意不提供 greeks.delta，用來測試 normalize.py 的 Black-76 fallback 計算路徑。",
+  "symbol": "GC",
+  "market": "PRECIOUS_METAL_COMEX",
+  "underlying_price": 3400.0,
+  "timestamp": "2026-07-01T00:00:00Z",
+  "options": [
+    {
+      "expiration": "2026-08-26",
+      "strike": 3300,
+      "type": "put",
+      "bid": 21.5,
+      "ask": 23.0,
+      "mid": 22.25,
+      "iv": 0.135,
+      "volume": 410,
+      "open_interest": 2850
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3350,
+      "type": "put",
+      "bid": 33.0,
+      "ask": 35.0,
+      "mid": 34.0,
+      "iv": 0.132,
+      "volume": 520,
+      "open_interest": 3100
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3400,
+      "type": "put",
+      "bid": 48.5,
+      "ask": 50.5,
+      "mid": 49.5,
+      "iv": 0.128,
+      "volume": 890,
+      "open_interest": 4200
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3400,
+      "type": "call",
+      "bid": 47.0,
+      "ask": 49.0,
+      "mid": 48.0,
+      "iv": 0.129,
+      "volume": 870,
+      "open_interest": 4050
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3450,
+      "type": "call",
+      "bid": 32.0,
+      "ask": 34.0,
+      "mid": 33.0,
+      "iv": 0.131,
+      "volume": 560,
+      "open_interest": 3300
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3500,
+      "type": "call",
+      "bid": 20.5,
+      "ask": 22.0,
+      "mid": 21.25,
+      "iv": 0.134,
+      "volume": 430,
+      "open_interest": 2700
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 2900,
+      "type": "put",
+      "bid": 1.8,
+      "ask": 2.3,
+      "mid": 2.05,
+      "iv": 0.165,
+      "volume": 35,
+      "open_interest": 610
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3900,
+      "type": "call",
+      "bid": 1.5,
+      "ask": 2.0,
+      "mid": 1.75,
+      "iv": 0.170,
+      "volume": 28,
+      "open_interest": 540
+    },
+    {
+      "expiration": "2026-09-25",
+      "strike": 3300,
+      "type": "put",
+      "bid": 38.0,
+      "ask": 40.5,
+      "mid": 39.25,
+      "iv": 0.140,
+      "volume": 210,
+      "open_interest": 1850
+    },
+    {
+      "expiration": "2026-09-25",
+      "strike": 3400,
+      "type": "put",
+      "bid": 66.0,
+      "ask": 69.0,
+      "mid": 67.5,
+      "iv": 0.136,
+      "volume": 480,
+      "open_interest": 2600
+    },
+    {
+      "expiration": "2026-09-25",
+      "strike": 3400,
+      "type": "call",
+      "bid": 64.5,
+      "ask": 67.5,
+      "mid": 66.0,
+      "iv": 0.137,
+      "volume": 465,
+      "open_interest": 2550
+    },
+    {
+      "expiration": "2026-09-25",
+      "strike": 3500,
+      "type": "call",
+      "bid": 32.5,
+      "ask": 35.0,
+      "mid": 33.75,
+      "iv": 0.139,
+      "volume": 300,
+      "open_interest": 1900
+    }
+  ]
+}

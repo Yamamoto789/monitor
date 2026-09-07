@@ -1,0 +1,11 @@
+{
+  "_comment": "快照時間序列層參數。流動性惡化使用歷史中位 relative spread 的 robust Z，不用單一快照寬度冒充時間上的惡化。",
+  "max_snapshots": 30,
+  "min_vol_of_vol_points": 5,
+  "streak_alert": 3,
+  "top_oi_changes": 10,
+  "deep_otm_moneyness": 0.20,
+  "min_spread_history_points": 5,
+  "spread_z_threshold": 2.5,
+  "opex_migration_min_change_ratio": 0.02
+}

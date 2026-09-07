@@ -1,0 +1,80 @@
+{
+  "_comment": "研究用途的期權策略規劃參數。所有門檻均為可覆寫的預設值，不構成交易建議；IV/VIX 只作成本與風險濾網，不產生方向訊號。",
+  "contract_multiplier": {
+    "CRYPTO": 1,
+    "US_EQUITY": 100,
+    "US_INDEX": 100,
+    "PRECIOUS_METAL_COMEX": 100,
+    "default": 1
+  },
+  "premium_quote_mode": {
+    "CRYPTO": "underlying_units",
+    "default": "currency_per_underlying_unit"
+  },
+  "quote_currency": {
+    "CRYPTO": "USD_equivalent",
+    "US_EQUITY": "USD",
+    "US_INDEX": "USD",
+    "PRECIOUS_METAL_COMEX": "USD",
+    "HK_EQUITY": "HKD",
+    "default": "account_currency"
+  },
+  "data_quality_gate": {
+    "block_statuses": ["unavailable", "degraded"],
+    "block_if_stale": true,
+    "block_if_future_timestamp": true,
+    "block_if_invalid_quotes": true
+  },
+  "selector": {
+    "max_spread_to_mid": 0.25,
+    "min_volume": 1,
+    "min_open_interest": 10,
+    "weights": {
+      "dte": 0.35,
+      "delta": 0.45,
+      "spread": 0.20
+    }
+  },
+  "scenario_returns": [-0.4, -0.2, -0.1, 0.0, 0.1, 0.2, 0.4],
+  "playbooks": {
+    "long_call": {
+      "target_dte": 45,
+      "dte_range": [21, 75],
+      "target_abs_delta": 0.4,
+      "delta_range": [0.25, 0.6],
+      "premium_budget_fraction": 0.02,
+      "exit_rules": {
+        "take_profit_on_premium_return": 1.0,
+        "stop_loss_on_premium_return": -0.5,
+        "minimum_dte_to_hold": 14,
+        "time_stop_days": 20,
+        "close_if_bullish_thesis_invalidated": true
+      }
+    },
+    "protective_put": {
+      "target_dte": 60,
+      "dte_range": [30, 120],
+      "target_abs_delta": 0.25,
+      "delta_range": [0.15, 0.4],
+      "premium_budget_fraction": 0.015,
+      "exit_rules": {
+        "minimum_dte_to_roll": 21,
+        "roll_when_abs_delta_below": 0.1,
+        "review_after_underlying_recovery_fraction": 0.1
+      }
+    },
+    "bullish_risk_reversal": {
+      "target_dte": 60,
+      "dte_range": [30, 120],
+      "call_target_abs_delta": 0.35,
+      "call_delta_range": [0.25, 0.5],
+      "put_target_abs_delta": 0.25,
+      "put_delta_range": [0.15, 0.4],
+      "exit_rules": {
+        "minimum_dte_to_roll": 21,
+        "short_put_review_abs_delta": 0.5,
+        "close_if_bullish_thesis_invalidated": true
+      }
+    }
+  }
+}

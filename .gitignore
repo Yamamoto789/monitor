@@ -1,0 +1,34 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+
+# Python, test and editor output
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+.pytest_cache/
+.pytest-tmp/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime state, caches and logs (never commit local observations)
+runtime/
+snapshots/
+calibration/*.jsonl
+calibration/*.log
+calibration/pending/
+calibration/settled/
+server.log
+*.log
+test-results/
+playwright-report/
+node_modules/
+.DS_Store

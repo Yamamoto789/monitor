@@ -1,0 +1,12 @@
+{
+  "_comment": "scheduler.py 的快照任務。after_utc: 該市場收盤/日報公佈後的 UTC 時間(留了緩衝); weekdays: Python 慣例 Mon=0..Sun=6。冪等:每任務每天最多抓一次。加密 24/7 每天抓;傳統市場只在交易日抓(scheduler 不判斷各國假日,假日抓到的是最近交易日快照,冪等機制天然去重下一個交易日)。",
+  "jobs": [
+    { "symbol": "BTC", "source": "deribit", "after_utc": "00:10", "weekdays": [0, 1, 2, 3, 4, 5, 6] },
+    { "symbol": "ETH", "source": "deribit", "after_utc": "00:10", "weekdays": [0, 1, 2, 3, 4, 5, 6] },
+    { "symbol": "TXO", "source": "taifex", "after_utc": "06:00", "weekdays": [0, 1, 2, 3, 4] },
+    { "symbol": "510300", "source": "sina", "after_utc": "07:30", "weekdays": [0, 1, 2, 3, 4] },
+    { "symbol": "HSI", "source": "hkex", "after_utc": "12:00", "weekdays": [0, 1, 2, 3, 4] },
+    { "symbol": "SPX", "source": "cboe", "after_utc": "21:30", "weekdays": [0, 1, 2, 3, 4] },
+    { "symbol": "AAPL", "source": "cboe", "after_utc": "21:30", "weekdays": [0, 1, 2, 3, 4] }
+  ]
+}

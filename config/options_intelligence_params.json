@@ -1,0 +1,45 @@
+{
+  "schema_version": "options-intelligence-params/1.0",
+  "skew": {
+    "minimum_history": 20,
+    "delta_target_tolerance": 0.01,
+    "allow_delta_extrapolation": false
+  },
+  "forward_positioning": {
+    "atm_delta_target": 0.50,
+    "atm_delta_tolerance": 0.01,
+    "allow_atm_delta_extrapolation": false,
+    "atm_1y_target_dte": 365,
+    "minimum_history": 5,
+    "minimum_directional_coverage": 1.0,
+    "minimum_independent_expansion_signals": 2,
+    "minimum_persistent_observations": 2,
+    "minimum_directional_records": 2,
+    "minimum_directional_persistence_sessions": 2,
+    "minimum_metric_coverage": 0.5,
+    "hedging_minimum_volatility_signals": 2,
+    "eligibility": {
+      "minimum_dte": 270,
+      "minimum_oi": 1,
+      "minimum_volume": 1,
+      "maximum_bid_ask_width_pct": 0.5,
+      "maximum_bid_ask_width_abs": 5.0,
+      "maximum_quote_age_seconds": 900,
+      "exclude_adjusted_contracts_if_unreliable": true,
+      "metric_requirements": {
+        "oi": {"require_volume": false, "require_nonzero_quote": false, "enforce_quote_quality": false},
+        "delta": {"require_delta": true, "require_volume": false, "require_nonzero_quote": false, "enforce_quote_quality": false},
+        "vega": {"require_vega": true, "require_vega_unit": true, "require_volume": false, "require_nonzero_quote": false, "enforce_quote_quality": false},
+        "iv": {"require_valid_iv": true, "require_delta": true, "require_volume": false, "require_nonzero_quote": true, "enforce_quote_quality": true}
+      }
+    },
+    "calibration_status": "HEURISTIC_UNCALIBRATED"
+  },
+  "multi_leg": {
+    "candidate_window_ms": 100,
+    "implementation_status": "PARTIAL"
+  },
+  "trade_enrichment": {
+    "maximum_trade_greek_age_seconds": 300
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "_comment": "server.py API 層的參數。cache_ttl_seconds 按資料源設定:EOD 源(hkex)一天只更新一次、緩存久一點;即時/快照源緩存數分鐘,保護上游免費公開 API 不被高頻輪詢打爆。",
+  "host": "127.0.0.1",
+  "port": 8788,
+  "cache_ttl_seconds": {
+    "deribit": 300,
+    "okx": 300,
+    "taifex": 300,
+    "futu": 60,
+    "sina": 300,
+    "cboe": 900,
+    "hkex": 21600,
+    "default": 600
+  }
+}

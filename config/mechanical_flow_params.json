@@ -1,0 +1,50 @@
+{
+  "cta": {
+    "horizons": {"short": 21, "medium": 63, "long": 252},
+    "weights": {"short": 0.25, "medium": 0.50, "long": 0.25},
+    "k": 1.0,
+    "vol_floor": 0.05,
+    "scenarios": [-0.03, -0.02, -0.01, 0.0, 0.01, 0.02, 0.03]
+  },
+  "momentum": {
+    "lookback": 252,
+    "skip": 21,
+    "quantile": 0.20,
+    "score_weights": {
+      "negative_factor": 0.30,
+      "winner_drawdown": 0.20,
+      "loser_rebound": 0.15,
+      "breadth_deterioration": 0.20,
+      "dispersion": 0.15
+    },
+    "lifecycle": {
+      "strong": 0.75,
+      "positive": 0.25,
+      "acceleration": 0.35,
+      "reversal": -0.50,
+      "relative_strength": 0.0,
+      "volume_confirmation": 1.0
+    }
+  },
+  "deleveraging_weights": {
+    "cftc": 0.25,
+    "finra_margin": 0.20,
+    "leveraged_etf": 0.15,
+    "vol_var": 0.25,
+    "risk_appetite": 0.15
+  },
+  "composite_weights": {
+    "dealer_gamma": 0.20,
+    "cta": 0.20,
+    "momentum": 0.20,
+    "deleveraging": 0.25,
+    "liquidity": 0.15
+  },
+  "freshness": {
+    "finra": {"frequency": "monthly", "fresh_days": 45, "warning_days": 70, "stale_days": 90},
+    "cftc": {"frequency": "weekly", "fresh_days": 7, "warning_days": 14, "stale_days": 21},
+    "leveraged_etf": {"frequency": "daily", "fresh_days": 2, "warning_days": 3, "stale_days": 5},
+    "daily_prices": {"frequency": "daily", "fresh_days": 2, "warning_days": 3, "stale_days": 5},
+    "options": {"frequency": "intraday", "fresh_days": 0, "warning_days": 1, "stale_days": 2}
+  }
+}

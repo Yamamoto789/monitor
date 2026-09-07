@@ -1,0 +1,2 @@
+# Optional live Hong Kong stock-options adapter (Futu OpenD)
+futu-api>=9.2

@@ -1,0 +1,25 @@
+{
+  "schema_version": "macro-liquidity-config/1.0",
+  "composite_weights": {
+    "funding_stress": 0.20,
+    "reserve_scarcity": 0.17,
+    "fed_liquidity_proxy": 0.13,
+    "volatility_term": 0.18,
+    "rates_stress": 0.14,
+    "dollar_stress": 0.10,
+    "yen_carry": 0.08
+  },
+  "cross_regime_thresholds": {
+    "mechanical_high": 50,
+    "macro_high": 50
+  },
+  "score_label": "HEURISTIC_UNCALIBRATED",
+  "reference_lines": {
+    "sofr_iorb_bps": [0, 5],
+    "funding_z": [2, 3],
+    "vix_vix3m": [1.0],
+    "vx1_vx3": [1.0],
+    "us10y_pct": [5.0]
+  },
+  "reference_line_disclaimer": "Reference level only; not a validated standalone buy/sell trigger."
+}

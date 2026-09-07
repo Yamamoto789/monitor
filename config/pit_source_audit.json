@@ -1,0 +1,88 @@
+{
+  "schema_version": "pit-source-audit/1.0",
+  "generated_for_release": "2026-08-13",
+  "quality_enum": [
+    "ACTUAL_CALENDAR",
+    "OFFICIAL_RULE",
+    "CONSERVATIVE_ESTIMATE",
+    "USER_SUPPLIED",
+    "UNKNOWN"
+  ],
+  "sources": [
+    {
+      "component": "MOF JGB constant-maturity yields",
+      "policy": "MofJgbPublicationPolicy",
+      "observation_field": "observation_date",
+      "published_field": "published_at",
+      "available_field": "available_at",
+      "quality": "OFFICIAL_RULE",
+      "historical_revision_risk": false
+    },
+    {
+      "component": "BOJ final TONAR",
+      "policy": "BojTonarPublicationPolicy",
+      "observation_field": "observation_date",
+      "published_field": "published_at",
+      "available_field": "available_at",
+      "quality": "OFFICIAL_RULE",
+      "historical_revision_risk": false
+    },
+    {
+      "component": "BOJ Basic Discount and Basic Loan Rate context proxy",
+      "policy": "BojPolicyRatePublicationPolicy",
+      "observation_field": "observation_date",
+      "published_field": "published_at",
+      "available_field": "available_at",
+      "quality": "CONSERVATIVE_ESTIMATE",
+      "historical_revision_risk": false,
+      "semantic_limit": "Policy context proxy; not the BOJ operating target"
+    },
+    {
+      "component": "Federal Reserve H.8 commercial-bank assets",
+      "policy": "FedH8PublicationPolicy",
+      "actual_calendar": {
+        "calendar_start": "2009-12-23",
+        "calendar_end": "2025-12-31",
+        "coverage_type": "verified_exceptions_only",
+        "entry_count": 4,
+        "verified_exception_observations": [
+          "2009-12-23 -> 2009-12-31",
+          "2025-12-17 -> 2025-12-29",
+          "2025-12-24 -> 2026-01-02",
+          "2025-12-31 -> 2026-01-09"
+        ]
+      },
+      "quality_inside_actual_table": "ACTUAL_CALENDAR",
+      "quality_outside_actual_table": "OFFICIAL_RULE",
+      "historical_revision_risk": true
+    },
+    {
+      "component": "CFTC Traders in Financial Futures",
+      "policy": "CftcPublicationPolicy",
+      "actual_exception_calendar": "config/cftc_release_calendar.json",
+      "quality_for_mapped_exception": "ACTUAL_CALENDAR",
+      "quality_for_normal_week": "OFFICIAL_RULE",
+      "historical_revision_risk": false
+    },
+    {
+      "component": "FINRA margin statistics",
+      "policy": "FinraPublicationPolicy",
+      "quality": "CONSERVATIVE_ESTIMATE",
+      "historical_revision_risk": true,
+      "limit": "No complete official historical intraday release archive; month-end plus 30 days is used unless a user timestamp is supplied"
+    },
+    {
+      "component": "Direxion single-stock leveraged ETF observations",
+      "policy": "issuer trade date plus conservative New York end-of-day availability",
+      "quality": "CONSERVATIVE_ESTIMATE",
+      "source_quality": "issuer",
+      "historical_revision_risk": true,
+      "limit": "Live captures accumulate prospectively; no present-day holdings are backfilled into prior dates",
+      "corporate_action_policy": "verified issuer split_events adjust expected shares on first adjusted trading date",
+      "verified_split_events": [
+        "NVDD 2025-09-29 1-for-10 reverse",
+        "TSLS 2026-03-10 1-for-10 reverse"
+      ]
+    }
+  ]
+}

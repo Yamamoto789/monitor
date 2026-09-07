@@ -1,0 +1,10 @@
+{
+  "schema_version": "market-structure-input-config/1.0",
+  "enabled": false,
+  "csv_path": null,
+  "notes": [
+    "Set enabled=true and csv_path to a licensed or user-supplied long-form CSV.",
+    "MARKET_STRUCTURE_CSV may be used instead of csv_path.",
+    "Every channel is validated independently; one malformed channel does not remove the others."
+  ]
+}

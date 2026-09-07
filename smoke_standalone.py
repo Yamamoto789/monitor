@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Small no-dependency smoke test for the standalone Monitor checkout.
+
+The test starts this checkout's own server in a child process, so it also
+catches accidental imports or static paths that only work beside Option.
+It deliberately uses the local demo route for optional option-context coverage;
+it does not claim that any live provider was reachable.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def get(base: str, route: str, expected: int):
+    try:
+        with urlopen(base + route, timeout=8) as response:
+            body = response.read()
+            status = response.status
+            content_type = response.headers.get_content_type()
+    except HTTPError as error:
+        body = error.read()
+        status = error.code
+        content_type = error.headers.get_content_type()
+    if status != expected:
+        raise AssertionError(f"{route}: expected HTTP {expected}, got {status}")
+    return body, content_type
+
+
+def main() -> int:
+    port = free_port()
+    process = subprocess.Popen(
+        [sys.executable, "server.py", "--port", str(port)],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                body, content_type = get(base, "/health", 200)
+                if json.loads(body)["status"] != "ok":
+                    raise AssertionError("/health did not report status=ok")
+                break
+            except (AssertionError, URLError, ConnectionError):
+                time.sleep(0.1)
+        else:
+            raise AssertionError("standalone server did not become ready")
+
+        page, content_type = get(base, "/monitor", 200)
+        assert content_type == "text/html"
+        page_text = page.decode("utf-8")
+        assert 'data-app="monitor"' in page_text
+        assert "127.0.0.1:8787/options" in page_text
+
+        script, content_type = get(base, "/viz/app_boot.js", 200)
+        assert content_type == "application/javascript"
+        assert b"loadMonitorOptionContext" in script
+        get(base, "/options", 404)
+
+        positioning, content_type = get(
+            base,
+            "/api/options/positioning?market=US_EQUITY&symbol=SPX&fetch=false",
+            200,
+        )
+        positioning_payload = json.loads(positioning)
+        assert positioning_payload["market"] == "US_EQUITY"
+
+        demo, content_type = get(
+            base,
+            "/api/options/intelligence?symbol=SPX-DEMO&source=demo",
+            200,
+        )
+        assert json.loads(demo)["symbol"] == "SPX-DEMO"
+        print("standalone Monitor smoke: PASS (live providers not asserted)")
+        return 0
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

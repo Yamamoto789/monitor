@@ -1,0 +1,17 @@
+{
+  "_comment": "main.py 把 metrics/kurtosis/skew/PCR 綜合成 summary 區塊時用的門檻設定，不寫死在 main.py 邏輯裡。",
+
+  "market_expectation_thresholds": {
+    "bearish": 1.3,
+    "neutral_to_bearish": 1.05,
+    "neutral_to_bullish": 0.95,
+    "bullish": 0.7,
+    "description": "依 put_call_volume_ratio 判斷整體市場方向性偏向：>=bearish 門檻->bearish；>=neutral_to_bearish 門檻->neutral_to_bearish；<=bullish 門檻->bullish；<=neutral_to_bullish 門檻->neutral_to_bullish；其餘->neutral。這是整體部位流向的偏多/偏空判斷，跟 skew_direction(尾端避險方向)是兩個獨立維度，可能同時出現「整體偏多但仍在買 Put 避險」的情況"
+  },
+
+  "volatility_regime_thresholds": {
+    "low_pct": 0.3,
+    "high_pct": 0.7,
+    "description": "把整體平均 IV 在該市場 market_params.json 的 typical_iv_range 中所在的相對位置(0~1)分成三段：<=low_pct -> low；>=high_pct -> high；其餘 -> normal"
+  }
+}

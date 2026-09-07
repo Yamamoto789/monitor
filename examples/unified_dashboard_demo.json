@@ -1,0 +1,267 @@
+{
+  "schema_version": "2.0",
+  "symbol": "SPX-DEMO",
+  "instrument_id": "US_EQUITY:SPX-DEMO",
+  "market": "US_EQUITY",
+  "underlying_price": 6320.5,
+  "timestamp": "2026-07-16T15:00:00Z",
+  "provenance": {
+    "source": "synthetic_demo",
+    "source_timestamp": "2026-07-16T15:00:00Z",
+    "computed_at": "2026-07-16T15:01:00Z",
+    "analysis_mode": "FIXTURE / REPLAY",
+    "engine": "options-intelligence",
+    "analysis_price": {
+      "value": 6320.5,
+      "source_field": "demo.synthetic_spot",
+      "kind": "synthetic_demo",
+      "timestamp": "2026-07-16T15:00:00Z",
+      "is_fallback": false,
+      "intraday_eligible": true,
+      "label": "合成示範價"
+    }
+  },
+  "data_quality": {
+    "status": "demo",
+    "source": "synthetic_demo",
+    "delay_seconds": 60,
+    "stale": false,
+    "stale_after_seconds": 1200,
+    "contract_count": 1280,
+    "valid_iv_count": 1210,
+    "missing_iv_ratio": 0.055,
+    "missing_oi_ratio": 0.01,
+    "missing_bid_ask_ratio": 0.04,
+    "analysis_price": {
+      "value": 6320.5,
+      "source_field": "demo.synthetic_spot",
+      "kind": "synthetic_demo",
+      "timestamp": "2026-07-16T15:00:00Z",
+      "is_fallback": false,
+      "intraday_eligible": true,
+      "label": "合成示範價"
+    },
+    "warnings": ["FIXTURE / REPLAY - Synthetic demonstration only; values are not market data"]
+  },
+  "summary": {
+    "market_expectation": "neutral_to_bullish",
+    "tail_risk": "elevated",
+    "skew_direction": "put_skew",
+    "volatility_regime": "normal",
+    "description": "合成示例：近月期權呈中性偏多，左尾避險溢價仍在；日內模型以同一路徑估算區間與觸及概率。"
+  },
+  "intraday_outlook": {
+    "status": "available",
+    "session": {"state": "open", "timezone": "America/New_York", "minutes_to_close": 300, "wall_clock_minutes_to_close": 300, "scheduled_close_at": "2026-07-16T20:00:00Z", "high": 6342.7, "low": 6288.1, "previous_close": 6315.4},
+    "annualized_atm_iv": 0.184,
+    "volatility": {
+      "implied_annualized": 0.184,
+      "implied_source": "nearest-expiry inverse-distance ATM IV",
+      "fallback_used": false,
+      "realized_annualized": 0.151,
+      "realized_source": "log returns from realized_closes",
+      "iv_minus_rv": 0.033,
+      "variance_spread": 0.011
+    },
+    "implied_move": {"points": 52.4, "percent": 0.00829, "method": "atm_straddle_scaled_to_session"},
+    "range_90": [6233.2, 6406.8],
+    "range_50": [6287.4, 6354.1],
+    "median_close": 6321.2,
+    "most_likely_close": 6331.7,
+    "most_likely_method": "terminal-distribution histogram mode",
+    "terminal_distribution": [
+      {"lower": 6215, "upper": 6235, "midpoint": 6225, "count": 24, "probability": 0.02},
+      {"lower": 6235, "upper": 6255, "midpoint": 6245, "count": 48, "probability": 0.04},
+      {"lower": 6255, "upper": 6275, "midpoint": 6265, "count": 84, "probability": 0.07},
+      {"lower": 6275, "upper": 6295, "midpoint": 6285, "count": 132, "probability": 0.11},
+      {"lower": 6295, "upper": 6315, "midpoint": 6305, "count": 180, "probability": 0.15},
+      {"lower": 6315, "upper": 6335, "midpoint": 6325, "count": 216, "probability": 0.18},
+      {"lower": 6335, "upper": 6355, "midpoint": 6345, "count": 192, "probability": 0.16},
+      {"lower": 6355, "upper": 6375, "midpoint": 6365, "count": 144, "probability": 0.12},
+      {"lower": 6375, "upper": 6395, "midpoint": 6385, "count": 96, "probability": 0.08},
+      {"lower": 6395, "upper": 6415, "midpoint": 6405, "count": 48, "probability": 0.04},
+      {"lower": 6415, "upper": 6435, "midpoint": 6425, "count": 24, "probability": 0.02},
+      {"lower": 6435, "upper": 6455, "midpoint": 6445, "count": 12, "probability": 0.01}
+    ],
+    "cone": [
+      {"step": 0, "p05": 6320.5, "p25": 6320.5, "p50": 6320.5, "p75": 6320.5, "p95": 6320.5},
+      {"step": 4, "p05": 6305.8, "p25": 6314.7, "p50": 6320.5, "p75": 6326.3, "p95": 6335.2},
+      {"step": 8, "p05": 6291.4, "p25": 6309.0, "p50": 6320.6, "p75": 6332.1, "p95": 6349.7},
+      {"step": 12, "p05": 6276.9, "p25": 6303.2, "p50": 6320.7, "p75": 6337.9, "p95": 6364.3},
+      {"step": 16, "p05": 6262.3, "p25": 6297.5, "p50": 6320.9, "p75": 6343.7, "p95": 6378.8},
+      {"step": 20, "p05": 6247.8, "p25": 6292.0, "p50": 6321.0, "p75": 6348.9, "p95": 6392.9},
+      {"step": 24, "p05": 6233.2, "p25": 6287.4, "p50": 6321.2, "p75": 6354.1, "p95": 6406.8}
+    ],
+    "level_probabilities": [
+      {"label": "Put OI Wall", "type": "oi_wall_put", "price": 6250, "close_above_probability": 0.81, "close_below_probability": 0.19, "touch_probability": 0.28, "future_touch_probability": 0.28, "already_touched_in_session": false},
+      {"label": "Gamma Flip", "type": "gamma_flip", "price": 6295, "close_above_probability": 0.64, "close_below_probability": 0.36, "touch_probability": 0.55, "future_touch_probability": 0.55, "already_touched_in_session": true},
+      {"label": "Max Pain", "type": "max_pain", "price": 6350, "close_above_probability": 0.34, "close_below_probability": 0.66, "touch_probability": 0.47, "future_touch_probability": 0.47, "already_touched_in_session": false},
+      {"label": "Call OI Wall", "type": "oi_wall_call", "price": 6400, "close_above_probability": 0.09, "close_below_probability": 0.91, "touch_probability": 0.17, "future_touch_probability": 0.17, "already_touched_in_session": false}
+    ],
+    "pivots": {
+      "traditional": [{"label": "S1", "price": 6278}, {"label": "Pivot", "price": 6325}, {"label": "R1", "price": 6372}],
+      "intraday_dynamic": [{"label": "Intraday S1", "price": 6292}, {"label": "Intraday Pivot", "price": 6321}, {"label": "Intraday R1", "price": 6348}],
+      "option_derived": [{"label": "Gamma Flip", "type": "gamma_flip", "price": 6295}]
+    },
+    "simulation": {"model": "gbm", "paths": 1200, "steps": 24, "seed": 104729, "annual_drift": 0, "dealer_gamma_regime": "long", "regime_vol_scale": 0.9, "annual_vol_input": 0.184, "effective_annual_vol": 0.1656},
+    "model_validation": {"status": "passed", "valid": true, "errors": [], "checks": ["range nesting", "probability bounds", "touch-distance monotonicity"]},
+    "key_observations": ["日內波動率採用 nearest-expiry inverse-distance ATM IV。", "Dealer gamma regime 為 long；模擬波動率倍率 0.90。", "IV 高於 RV 3.30%，variance spread 已一併輸出供校準。"],
+    "warnings": ["Synthetic demonstration only"]
+  },
+  "metrics": {
+    "implied_volatility_term_structure": [
+      {"expiration": "2026-07-16", "atm_iv": 0.184, "avg_iv": 0.201, "contract_count": 420},
+      {"expiration": "2026-07-17", "atm_iv": 0.19, "avg_iv": 0.207, "contract_count": 510}
+    ],
+    "skew_by_expiration": [
+      {"expiration": "2026-07-16", "atm_iv": 0.184, "put_skew": 0.021, "call_skew": -0.008, "skew_direction": "put_skew", "otm_put": {"strike": 6250, "iv": 0.205, "delta": -0.25, "open_interest": 15000}, "otm_call": {"strike": 6400, "iv": 0.176, "delta": 0.24, "open_interest": 26000}, "description": "近月 Put IV 溢價高於 Call，左尾保護需求較強。"},
+      {"expiration": "2026-07-17", "atm_iv": 0.19, "put_skew": 0.014, "call_skew": 0.003, "skew_direction": "put_skew", "otm_put": {"strike": 6200, "iv": 0.204, "delta": -0.24, "open_interest": 10000}, "otm_call": {"strike": 6450, "iv": 0.193, "delta": 0.25, "open_interest": 18000}, "description": "Put skew 為正，市場為下行保護支付溢價。"}
+    ],
+    "kurtosis_by_expiration": [
+      {"expiration": "2026-07-16", "left_tail_risk": "elevated", "left_tail_risk_score": 52.4, "right_tail_risk": "low", "right_tail_risk_score": 28.1, "fat_tail_score": 40.25, "put_deep_otm_open_interest": 8700, "call_deep_otm_open_interest": 4200, "put_open_interest": 93000, "call_open_interest": 119400, "description": "左尾風險略升，深虛值 Put 活動高於 Call。"},
+      {"expiration": "2026-07-17", "left_tail_risk": "low", "left_tail_risk_score": 33.6, "right_tail_risk": "elevated", "right_tail_risk_score": 44.8, "fat_tail_score": 39.2, "put_deep_otm_open_interest": 5100, "call_deep_otm_open_interest": 7600, "put_open_interest": 72000, "call_open_interest": 95400, "description": "右尾 Call 活動略升，但仍需結合成交方向判讀。"}
+    ]
+  },
+  "exposure": {
+    "gamma_flip_level": 6295,
+    "total_gex_usd_per_pct": 185000000,
+    "total_open_interest": 212400,
+    "dealer_gamma_regime": "long",
+    "dealer_gamma_scenario": {
+      "kind": "assumption_driven",
+      "confidence": "low",
+      "observed_dealer_inventory": false,
+      "position_assumption": "所有有效 Call OI 視為 Dealer Long；所有有效 Put OI 視為 Dealer Short。",
+      "label": "Long Gamma Scenario｜假設驅動"
+    },
+    "coverage": {"open_interest": 212400, "contract_count": 930, "strike_count": 7, "expiration_count": 2},
+    "local_gamma": {
+      "basis": "share_of_gross_absolute_model_gex",
+      "spot_band_1pct_share": 0.4929,
+      "spot_band_2pct_share": 0.7893,
+      "near_7d_share": 1.0,
+      "gross_absolute_gex_usd_per_pct": 422000000
+    },
+    "market_significance": {
+      "status": "data_required",
+      "gex_to_adv_20d_ratio": null,
+      "gex_to_order_book_depth_1pct_ratio": null,
+      "gex_to_bid_depth_down_1pct_ratio": null,
+      "gex_to_ask_depth_up_1pct_ratio": null,
+      "average_daily_dollar_volume_20d": null,
+      "order_book_depth_usd_1pct": null,
+      "bid_depth_usd_down_1pct": null,
+      "ask_depth_usd_up_1pct": null,
+      "ask_to_bid_depth_ratio": null,
+      "limiting_depth_side": null,
+      "hedge_instrument": "SPY",
+      "hedge_instrument_kind": "etf_proxy",
+      "hedge_instrument_is_proxy": true,
+      "adv_metadata": null,
+      "order_book_status": "data_required",
+      "order_book_source": null,
+      "order_book_captured_at": null,
+      "interpretation": "GEX 正負只描述條件式對沖方向；ADV 衡量日級容量，方向性簿深衡量當下追買或拋售可立即遇到的流動性。"
+    },
+    "dealer_behavior": {
+      "hedging_behavior": "若持倉假設成立且 Dealer 動態進行 Delta 對沖，標的上漲時可能賣出標的或期貨，下跌時可能買入。",
+      "market_impact": "當潛在避險敏感度相對市場流動性足夠大時，逆勢對沖才可能壓低實現波動，增加均值回歸與價格釘住機率。",
+      "interpretation_limit": "這是依選定 dealer position model 產生的條件式情境，不是已觀測的做市商庫存、實際對沖交易量或市場 regime 識別。"
+    },
+    "per_expiration": [
+      {"expiration": "2026-07-16", "days_to_expiry": 0.21, "call_gex_usd_per_pct": 205000000, "put_gex_usd_per_pct": -92000000, "net_gex_usd_per_pct": 113000000, "absolute_gex_usd_per_pct": 297000000, "net_gex_contribution": 0.610811, "gross_gamma_share": 0.703791, "max_pain": 6300, "open_interest": 119400, "dealer_vanna": 18500, "dealer_charm_per_day": -4200, "skew_slope": -0.087, "skew_slope_n": 420, "contract_count": 420},
+      {"expiration": "2026-07-17", "days_to_expiry": 1.21, "call_gex_usd_per_pct": 94000000, "put_gex_usd_per_pct": -22000000, "net_gex_usd_per_pct": 72000000, "absolute_gex_usd_per_pct": 125000000, "net_gex_contribution": 0.389189, "gross_gamma_share": 0.296209, "max_pain": 6325, "open_interest": 93000, "dealer_vanna": 9200, "dealer_charm_per_day": -1700, "skew_slope": -0.054, "skew_slope_n": 510, "contract_count": 510}
+    ],
+    "opex_rolloff": {
+      "status": "available",
+      "analysis_scope": "current_snapshot_static_rolloff_sensitivity",
+      "stage": "expiry_day",
+      "front_expiration": "2026-07-16",
+      "front_days_to_expiry": 0.21,
+      "front_net_gex_usd_per_pct": 113000000,
+      "front_absolute_gex_usd_per_pct": 297000000,
+      "front_gross_gamma_share": 0.703791,
+      "next_expiration": "2026-07-17",
+      "next_days_to_expiry": 1.21,
+      "next_absolute_gex_usd_per_pct": 125000000,
+      "next_gross_gamma_share": 0.296209,
+      "next_to_front_absolute_ratio": 0.420875,
+      "front_absolute_gex_to_adv_20d_ratio": null,
+      "front_absolute_gex_to_order_book_depth_1pct_ratio": null,
+      "post_front_net_gex_usd_per_pct": 72000000,
+      "post_front_net_gex_to_adv_20d_ratio": null,
+      "liquidity_hedge_instrument": "SPY",
+      "current_regime": "long",
+      "post_front_regime": "long",
+      "regime_changes_on_static_rolloff": false,
+      "interpretation": "最近到期占過半總絕對 Gamma；即使 regime 不變，到期也可能明顯降低模型避險敏感度。",
+      "limitations": [
+        "移除最近到期是假設其他期限、IV、現價與持倉方向不變的靜態敏感度，不是到期後價格預測。",
+        "次期限相對規模不是已觀測移倉；至少兩份快照同時出現近月縮減與次期限增加，才能標記候選期限遷移。"
+      ]
+    },
+    "gex_by_strike": [
+      {"strike": 6200, "gex_usd_per_pct": -42000000, "open_interest": 14500, "call_open_interest": 4500, "put_open_interest": 10000},
+      {"strike": 6250, "gex_usd_per_pct": -68000000, "open_interest": 22000, "call_open_interest": 7000, "put_open_interest": 15000},
+      {"strike": 6275, "gex_usd_per_pct": -31000000, "open_interest": 12500, "call_open_interest": 5000, "put_open_interest": 7500},
+      {"strike": 6300, "gex_usd_per_pct": 22000000, "open_interest": 18000, "call_open_interest": 11000, "put_open_interest": 7000},
+      {"strike": 6325, "gex_usd_per_pct": 59000000, "open_interest": 21000, "call_open_interest": 15000, "put_open_interest": 6000},
+      {"strike": 6350, "gex_usd_per_pct": 88000000, "open_interest": 26000, "call_open_interest": 20000, "put_open_interest": 6000},
+      {"strike": 6400, "gex_usd_per_pct": 112000000, "open_interest": 30000, "call_open_interest": 26000, "put_open_interest": 4000}
+    ],
+    "gex_top_strikes": [
+      {"strike": 6200, "gex_usd_per_pct": -42000000, "open_interest": 14500, "call_open_interest": 4500, "put_open_interest": 10000},
+      {"strike": 6250, "gex_usd_per_pct": -68000000, "open_interest": 22000, "call_open_interest": 7000, "put_open_interest": 15000},
+      {"strike": 6275, "gex_usd_per_pct": -31000000, "open_interest": 12500, "call_open_interest": 5000, "put_open_interest": 7500},
+      {"strike": 6300, "gex_usd_per_pct": 22000000, "open_interest": 18000, "call_open_interest": 11000, "put_open_interest": 7000},
+      {"strike": 6325, "gex_usd_per_pct": 59000000, "open_interest": 21000, "call_open_interest": 15000, "put_open_interest": 6000},
+      {"strike": 6350, "gex_usd_per_pct": 88000000, "open_interest": 26000, "call_open_interest": 20000, "put_open_interest": 6000},
+      {"strike": 6400, "gex_usd_per_pct": 112000000, "open_interest": 30000, "call_open_interest": 26000, "put_open_interest": 4000}
+    ],
+    "dealer_position_model": "heuristic_dealer_long_call_short_put",
+    "assumptions": "Synthetic demo; Call OI is treated as Dealer Long and Put OI as Dealer Short; this is a low-confidence scenario, not observed inventory"
+  },
+  "oi_profile": {
+    "scope": "near_expiry_strike_side",
+    "near_days": 60,
+    "near_spot_pct": 0.05,
+    "as_of_date": "2026-07-16",
+    "expirations": ["2026-07-16", "2026-07-17"],
+    "expiration_count": 2,
+    "total_call_open_interest": 88500,
+    "total_put_open_interest": 55500,
+    "primary_put_wall": {"strike": 6250, "open_interest": 15000, "share_of_side_open_interest": 0.2703, "distance_from_spot": -0.011154},
+    "primary_call_wall": {"strike": 6400, "open_interest": 26000, "share_of_side_open_interest": 0.2938, "distance_from_spot": 0.012578},
+    "actionable_put_wall": {"strike": 6250, "open_interest": 15000, "share_of_side_open_interest": 0.2703, "distance_from_spot": -0.011154},
+    "actionable_call_wall": {"strike": 6400, "open_interest": 26000, "share_of_side_open_interest": 0.2938, "distance_from_spot": 0.012578},
+    "structural_put_wall": {"strike": 6250, "open_interest": 15000, "share_of_side_open_interest": 0.2703, "distance_from_spot": -0.011154},
+    "structural_call_wall": {"strike": 6400, "open_interest": 26000, "share_of_side_open_interest": 0.2938, "distance_from_spot": 0.012578},
+    "freshness_limit": "OI 是持倉存量；更新頻率取決於資料源，不應視為逐筆即時資金流。",
+    "strikes": [
+      {"strike": 6200, "call_open_interest": 4500, "put_open_interest": 10000, "open_interest": 14500},
+      {"strike": 6250, "call_open_interest": 7000, "put_open_interest": 15000, "open_interest": 22000},
+      {"strike": 6275, "call_open_interest": 5000, "put_open_interest": 7500, "open_interest": 12500},
+      {"strike": 6300, "call_open_interest": 11000, "put_open_interest": 7000, "open_interest": 18000},
+      {"strike": 6325, "call_open_interest": 15000, "put_open_interest": 6000, "open_interest": 21000},
+      {"strike": 6350, "call_open_interest": 20000, "put_open_interest": 6000, "open_interest": 26000},
+      {"strike": 6400, "call_open_interest": 26000, "put_open_interest": 4000, "open_interest": 30000}
+    ]
+  },
+  "levels": [
+    {"type": "oi_wall_put", "label": "Put OI Wall", "price": 6250, "strength": 1.0, "open_interest": 15000, "oi_scope": "near_expiry_strike_side"},
+    {"type": "gex_concentration", "label": "dealer gamma 集中履約價（負 GEX 68,000,000 USD/1%）", "price": 6250, "strength": 0.61, "open_interest": 22000, "oi_scope": "strike_total", "gex_usd_per_pct": -68000000},
+    {"type": "gamma_flip", "label": "Gamma Flip", "price": 6295, "strength": 1.0, "open_interest": null, "oi_scope": "not_applicable"},
+    {"type": "max_pain", "label": "2026-07-16 Max Pain", "price": 6350, "strength": 0.8, "expiration": "2026-07-16", "open_interest": 118000, "oi_scope": "expiration_total"},
+    {"type": "oi_wall_call", "label": "Call OI Wall", "price": 6400, "strength": 0.9, "open_interest": 26000, "oi_scope": "near_expiry_strike_side"},
+    {"type": "gex_concentration", "label": "dealer gamma 集中履約價（正 GEX 112,000,000 USD/1%）", "price": 6400, "strength": 1.0, "open_interest": 30000, "oi_scope": "strike_total", "gex_usd_per_pct": 112000000}
+  ],
+  "matrix": {"values": {}},
+  "signals": [
+    {"severity": "medium", "category_label": "尾部風險", "expiration": "2026-07-16", "description": "合成示例：近月深虛值 Put IV 與成交量高於同儕。"}
+  ],
+  "assumptions_and_limits": [
+    "This file is synthetic demo data and must not be used for trading",
+    "Dealer direction is a heuristic assumption",
+    "Probabilities are model estimates, not guarantees"
+  ]
+}

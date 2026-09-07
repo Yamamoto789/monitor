@@ -1,0 +1,163 @@
+{
+  "_comment": "情境：右尾行情活躍。近月(2026-08-26)遠虛值 Call 遭大資金掃盤，IV、Volume、OI 異常暴增，模擬瘋牛行情前夕的投機性佈局；現貨/期貨價格(3400)與 ATM 附近合約的 IV 維持與 scene_normal.json 相同，只放大遠虛值 Call 側訊號（put 側完全不動，做為對照組）。遠月(2026-09-25)刻意維持正常，用來測試 metrics.py 是否能按到期日正確拆分。與 scene_left_tail_elevated.json 互為鏡像情境，驗證 Kurtosis/Fat Tail Proxy 對稱地能同時偵測左尾與右尾異常。",
+  "symbol": "GC",
+  "market": "PRECIOUS_METAL_COMEX",
+  "underlying_price": 3400.0,
+  "timestamp": "2026-07-01T00:00:00Z",
+  "options": [
+    {
+      "expiration": "2026-08-26",
+      "strike": 3300,
+      "type": "put",
+      "bid": 21.5,
+      "ask": 23.0,
+      "mid": 22.25,
+      "iv": 0.135,
+      "volume": 410,
+      "open_interest": 2850
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3350,
+      "type": "put",
+      "bid": 33.0,
+      "ask": 35.0,
+      "mid": 34.0,
+      "iv": 0.132,
+      "volume": 520,
+      "open_interest": 3100
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3400,
+      "type": "put",
+      "bid": 48.5,
+      "ask": 50.5,
+      "mid": 49.5,
+      "iv": 0.128,
+      "volume": 890,
+      "open_interest": 4200
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3400,
+      "type": "call",
+      "bid": 47.0,
+      "ask": 49.0,
+      "mid": 48.0,
+      "iv": 0.129,
+      "volume": 870,
+      "open_interest": 4050
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3450,
+      "type": "call",
+      "bid": 32.0,
+      "ask": 34.0,
+      "mid": 33.0,
+      "iv": 0.131,
+      "volume": 560,
+      "open_interest": 3300
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3500,
+      "type": "call",
+      "bid": 20.5,
+      "ask": 22.0,
+      "mid": 21.25,
+      "iv": 0.134,
+      "volume": 430,
+      "open_interest": 2700
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 2900,
+      "type": "put",
+      "bid": 1.8,
+      "ask": 2.3,
+      "mid": 2.05,
+      "iv": 0.165,
+      "volume": 35,
+      "open_interest": 610
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 3900,
+      "type": "call",
+      "bid": 6.0,
+      "ask": 7.2,
+      "mid": 6.6,
+      "iv": 0.235,
+      "volume": 1800,
+      "open_interest": 3200
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 4100,
+      "type": "call",
+      "bid": 3.4,
+      "ask": 4.2,
+      "mid": 3.8,
+      "iv": 0.255,
+      "volume": 1400,
+      "open_interest": 2500
+    },
+    {
+      "expiration": "2026-08-26",
+      "strike": 4300,
+      "type": "call",
+      "bid": 1.6,
+      "ask": 2.2,
+      "mid": 1.9,
+      "iv": 0.270,
+      "volume": 900,
+      "open_interest": 1800
+    },
+    {
+      "expiration": "2026-09-25",
+      "strike": 3300,
+      "type": "put",
+      "bid": 38.0,
+      "ask": 40.5,
+      "mid": 39.25,
+      "iv": 0.140,
+      "volume": 210,
+      "open_interest": 1850
+    },
+    {
+      "expiration": "2026-09-25",
+      "strike": 3400,
+      "type": "put",
+      "bid": 66.0,
+      "ask": 69.0,
+      "mid": 67.5,
+      "iv": 0.136,
+      "volume": 480,
+      "open_interest": 2600
+    },
+    {
+      "expiration": "2026-09-25",
+      "strike": 3400,
+      "type": "call",
+      "bid": 64.5,
+      "ask": 67.5,
+      "mid": 66.0,
+      "iv": 0.137,
+      "volume": 465,
+      "open_interest": 2550
+    },
+    {
+      "expiration": "2026-09-25",
+      "strike": 3500,
+      "type": "call",
+      "bid": 32.5,
+      "ask": 35.0,
+      "mid": 33.75,
+      "iv": 0.139,
+      "volume": 300,
+      "open_interest": 1900
+    }
+  ]
+}

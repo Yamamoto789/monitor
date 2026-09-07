@@ -1,0 +1,10 @@
+{
+  "_comment": "費城半導體指數(SOX)成分股，人工整理於 2026-07-02。官方 Nasdaq factsheet 只公布前10大權重股，完整30檔清單被多個資料源鎖在付費牆後面，這份清單是交叉比對 Nasdaq 官方權重資料與 SOXX(追蹤 SOX 的ETF)持股湊出來的，可能漏掉1-2檔權重較小的成分股，需要定期手動核對更新。",
+  "name": "sox",
+  "description": "PHLX Semiconductor Sector Index 成分股",
+  "tickers": [
+    "AMD", "ADI", "AMAT", "ARM", "ASML", "ALAB", "AVGO", "COHR", "CRDO",
+    "ENTG", "GFS", "INTC", "KLAC", "LRCX", "MTSI", "MRVL", "MCHP", "MU",
+    "MPWR", "NVDA", "NXPI", "ON", "QCOM", "TER", "TXN", "TSM", "ASX", "UMC"
+  ]
+}

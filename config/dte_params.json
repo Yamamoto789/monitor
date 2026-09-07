@@ -1,0 +1,10 @@
+{
+  "schema_version": "dte-scope/1.0",
+  "default_buckets": [
+    {"id": "0", "label": "0DTE", "minimum_dte": 0, "maximum_dte": 0},
+    {"id": "1-7", "label": "1–7 DTE", "minimum_dte": 1, "maximum_dte": 7},
+    {"id": "8-30", "label": "8–30 DTE", "minimum_dte": 8, "maximum_dte": 30},
+    {"id": "31-90", "label": "31–90 DTE", "minimum_dte": 31, "maximum_dte": 90},
+    {"id": "91+", "label": "91+ DTE", "minimum_dte": 91, "maximum_dte": null}
+  ]
+}

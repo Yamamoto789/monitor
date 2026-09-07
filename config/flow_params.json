@@ -1,0 +1,5 @@
+{
+  "_comment": "資金流分析(src/flow.py)參數。deep_otm_moneyness: 逐筆判斷遠虛值的 |strike/index - 1| 門檻(與 normalize.py 的 DEEP_OTM 定義一致)。top_contracts: top_net_buys/sells 各保留前 N 檔。",
+  "deep_otm_moneyness": 0.20,
+  "top_contracts": 10
+}

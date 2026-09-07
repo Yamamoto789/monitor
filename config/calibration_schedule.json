@@ -1,0 +1,14 @@
+{
+  "_comment": "Forecasts are frozen during the session and settled after the close. Times are local to each job so DST is handled by zoneinfo.",
+  "jobs": [
+    {
+      "symbol": "SPX",
+      "source": "cboe",
+      "timezone": "America/New_York",
+      "record_after_local": "10:00",
+      "settle_after_local": "16:20",
+      "weekdays": [0, 1, 2, 3, 4],
+      "dealer_model": "heuristic_dealer_long_call_short_put"
+    }
+  ]
+}

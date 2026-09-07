@@ -1,0 +1,12 @@
+{
+  "effective_date": "2024-01-01",
+  "source": "Versioned static research universes; not reconstructed historical index membership",
+  "broad_us": {
+    "name": "Broad US large-cap research universe",
+    "tickers": ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "BRK.B", "AVGO", "JPM", "LLY", "V", "XOM", "UNH", "COST", "MA", "HD", "PG", "JNJ", "ABBV", "WMT", "BAC", "ORCL", "NFLX", "CRM", "KO"]
+  },
+  "semiconductor": {
+    "name": "US-listed semiconductor research universe",
+    "tickers": ["NVDA", "AVGO", "AMD", "QCOM", "TXN", "MU", "AMAT", "LRCX", "KLAC", "ADI", "INTC", "MRVL", "NXPI", "MCHP", "ON", "SWKS", "QRVO", "MPWR", "ARM", "TSM"]
+  }
+}

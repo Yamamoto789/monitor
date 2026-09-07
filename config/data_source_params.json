@@ -1,0 +1,50 @@
+{
+  "_comment": "外部真實資料源 adapter (src/data_sources/) 用的資料品質過濾門檻，不寫死在程式邏輯裡。",
+
+  "cboe": {
+    "max_reasonable_iv": 2.0,
+    "request_timeout_seconds": 30.0,
+    "request_max_attempts": 3,
+    "retry_backoff_seconds": 0.5,
+    "description": "Cboe 對深度價內/幾乎無成交的合約，隱含波動率反推常會失敗或不穩定，回傳異常大的 IV(觀察到實際數據裡有高達 519% 的殘值)，這種雜訊會嚴重污染 avg_iv/skew/kurtosis 等指標的計算。超過此門檻(200%)的合約視為不可信直接濾掉。已過期的到期日合約(expiration 早於資料時間戳當天)一律濾掉，不受此門檻影響，屬結構性正確性處理。Cboe 指數期權鏈體積較大，HTTP 請求使用 30 秒 timeout 與最多 3 次的有上限重試。"
+  },
+
+  "deribit": {
+    "max_reasonable_iv": 5.0,
+    "description": "加密期權的常態 IV 水位遠高於美股(BTC 平常就在 40%~120%，極端行情或極短天期可到 300%+)，門檻獨立設為 500%，只濾掉明顯是反推失敗的殘值，不要誤殺正常的高波動合約。"
+  },
+
+  "okx": {
+    "max_reasonable_iv": 5.0,
+    "description": "同 deribit，加密市場門檻獨立設定為 500%。"
+  },
+
+  "taifex": {
+    "max_reasonable_iv": 2.0,
+    "description": "台指選擇權常態 IV 在 12%~35%（見 market_params.json 的 typical_iv_range），MIS 不提供 IV、由 adapter 用 BSM 從報價中值反推，門檻 200% 只濾掉明顯是報價異常或反推失敗的殘值。bid=0 與反推無解（mid 貼內在價值的深度價內合約）在 adapter 內直接濾掉，理由同 cboe。"
+  },
+
+  "hkex": {
+    "max_reasonable_iv": 2.0,
+    "description": "HKEX 每日報告官方提供 IV%（整數百分比）。恒指期權常態 IV 在 15%~45%，門檻 200% 只防報告異常值。IV=0 代表該系列無可信 IV（未成交且無報價的深度系列），在 adapter 內直接濾掉；volume=0 且 OI=0 的佔位網格行也一併濾掉。"
+  },
+
+  "futu": {
+    "max_reasonable_iv": 2.0,
+    "option_chain_horizon_days": 269,
+    "option_chain_window_days": 30,
+    "snapshot_batch_size": 400,
+    "description": "Futu OpenD 港股個股期權 LV1 即時快照。期權鏈依官方每次最多 30 天分成 9 個窗口（合計約 9 個月），快照依官方每次最多 400 個代碼分批；IV 回傳為百分比，adapter 內除以 100。"
+  },
+
+  "sina_cn": {
+    "max_reasonable_iv": 2.0,
+    "description": "中國 ETF 期權（新浪行情源）。50ETF/300ETF 常態 IV 在 15%~45%，IV 由 adapter 用 BSM 從報價中值反推，門檻 200% 濾掉反推失敗或報價異常的殘值。非官方接口，欄位佈局變動時改 sina_cn.py 頂部的欄位索引常數。"
+  },
+
+  "cross_check": {
+    "max_abs_iv_diff": 0.05,
+    "max_avg_abs_iv_diff": 0.03,
+    "description": "兩個資料源交叉驗證(src/data_sources/cross_check.py)的門檻：單一合約兩源 IV 絕對差超過 max_abs_iv_diff(5 個 vol 點)列為 outlier，涉及的訊號建議人工複核；全部重疊合約的平均絕對差超過 max_avg_abs_iv_diff(3 個 vol 點)時整體判為 degraded，代表兩邊快照時間差過大或其中一源異常，整份分析結果應降低信心。兩家交易所各自獨立定價，小幅差異是常態，門檻不要設得太緊。"
+  }
+}

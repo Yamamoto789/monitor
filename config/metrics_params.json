@@ -1,0 +1,29 @@
+{
+  "_comment": "metrics.py 用的可調參數：Skew、Tail Activity Proxy 與 model-free moments 覆蓋門檻。",
+
+  "skew": {
+    "target_abs_delta": 0.25,
+    "description": "計算 Skew Proxy 時，價外(OTM)合約以 |delta| 最接近此目標值的合約為代表（業界慣例 25-delta skew）"
+  },
+
+  "tail_risk": {
+    "weights": {
+      "iv_premium": 0.4,
+      "volume_surge": 0.35,
+      "oi_concentration": 0.25
+    },
+    "volume_surge_cap": 4.0,
+    "thresholds": {
+      "elevated": 40,
+      "high": 70
+    },
+    "description": "Tail Activity Proxy 分數 = IV溢價幅度 + 成交量/未平倉比 + 未平倉集中度。這是活動強度，不是統計峰度。"
+  },
+
+  "model_free_moments": {
+    "min_strikes_per_side": 5,
+    "required_lower_strike_ratio": 0.80,
+    "required_upper_strike_ratio": 1.20,
+    "description": "BKM OTM option-price integration 的最低雙側履約價覆蓋。資料不足時輸出 unavailable，不外推尾翼。"
+  }
+}

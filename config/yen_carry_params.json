@@ -1,0 +1,74 @@
+{
+  "schema_version": "yen-carry-config/2.0",
+  "benchmark_notional_usd": 100000000,
+  "composite_weights": {
+    "fx": 0.40,
+    "funding": 0.25,
+    "duration": 0.25,
+    "resonance": 0.10
+  },
+  "fx": {
+    "horizons": [1, 5, 20],
+    "horizon_weights": {"1": 0.35, "5": 0.40, "20": 0.25},
+    "appreciation_score_weights": {"percentile": 0.55, "z_score": 0.25, "persistence": 0.20},
+    "fx_score_weights": {"appreciation": 0.70, "volatility": 0.30},
+    "rv_score_weights": {"percentile": 0.75, "persistence": 0.25},
+    "z_score_midpoint": 50,
+    "z_score_points_per_sigma": 20,
+    "non_stress_direction_multiplier": 0.25,
+    "persistence_window": 20,
+    "history_limit": 2520,
+    "rv_window": 20,
+    "annualization_sessions": 252
+  },
+  "funding": {
+    "input_weights": {"differential": 0.50, "tonar": 0.35, "jp_short_rate": 0.15},
+    "horizons": [1, 5, 20],
+    "horizon_weights": {"1": 0.30, "5": 0.45, "20": 0.25},
+    "score_weights": {"percentile": 0.65, "z_score": 0.25, "persistence": 0.10},
+    "z_score_midpoint": 50,
+    "z_score_points_per_sigma": 20,
+    "non_compression_multiplier": 0.25,
+    "persistence_window": 20,
+    "history_limit": 2520,
+    "minimum_history_observations": 20
+  },
+  "duration": {
+    "horizons": [1, 5, 20],
+    "horizon_weights": {"1": 0.25, "5": 0.45, "20": 0.30},
+    "market_weights": {"ust": 0.65, "jgb": 0.35},
+    "maturity_weights": {"2Y": 0.10, "5Y": 0.20, "10Y": 0.40, "30Y": 0.30},
+    "loss_direction_multiplier": 1.0,
+    "gain_direction_multiplier": 0.20,
+    "history_limit": 2520,
+    "modified_duration_proxies": {
+      "UST2Y": 1.9,
+      "UST5Y": 4.5,
+      "UST10Y": 8.0,
+      "UST30Y": 16.5,
+      "JGB2Y": 1.9,
+      "JGB5Y": 4.7,
+      "JGB10Y": 8.5,
+      "JGB30Y": 18.0
+    },
+    "series": {
+      "ust": {"2Y": "DGS2", "5Y": "DGS5", "10Y": "DGS10", "30Y": "DGS30"},
+      "jgb": {"2Y": "JP2Y", "5Y": "JP5Y", "10Y": "JP10Y", "30Y": "JP30Y"}
+    }
+  },
+  "resonance": {
+    "weights": {"fx_duration": 0.25, "fx_funding": 0.25, "fx_volatility": 0.20, "full": 0.30}
+  },
+  "direction": {"history_sessions": 5, "rising_threshold": 0.5, "falling_threshold": -0.5},
+  "quality": {
+    "official_public": 1.0,
+    "official_public_proxy": 0.85,
+    "official_public_current_vintage_release_lag_approximation": 0.9,
+    "licensed": 0.9,
+    "documented_proxy": 0.75,
+    "unknown": 0.6
+  },
+  "freshness": {"fresh_threshold": 80, "warning_threshold": 50},
+  "cross_asset_resonance_threshold": 50,
+  "model_validation": "UNAVAILABLE_PENDING_POINT_IN_TIME_BACKTEST"
+}

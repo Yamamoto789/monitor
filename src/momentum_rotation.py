@@ -1,0 +1,307 @@
+"""Deterministic, versioned Momentum 2.0 and leadership-rotation engine."""
+
+from __future__ import annotations
+
+import math
+from statistics import mean, pstdev
+
+
+def _percentile(value, sample):
+    clean = sorted(float(item) for item in sample if item is not None and math.isfinite(float(item)))
+    if value is None or not clean:
+        return None
+    return 100 * (sum(item < value for item in clean) + .5 * sum(item == value for item in clean)) / len(clean)
+
+
+def _zscore(value, sample):
+    clean = [float(item) for item in sample if item is not None and math.isfinite(float(item))]
+    deviation = pstdev(clean) if len(clean) > 1 else 0.0
+    return (value - mean(clean)) / deviation if deviation else 0.0
+
+
+def _aligned(*histories):
+    dates = sorted(set.intersection(*(set(history) for history in histories)))
+    return dates
+
+
+def _return(history, dates, start, end=-1):
+    return history[dates[end]]["close"] / history[dates[start]]["close"] - 1
+
+
+def _risk_adjusted(history, dates, lookback, skip=0):
+    end = len(dates) - 1 - skip
+    start = end - lookback
+    if start < 0:
+        return None, None, None
+    raw = history[dates[end]]["close"] / history[dates[start]]["close"] - 1
+    returns = [math.log(history[dates[index]]["close"] / history[dates[index - 1]]["close"])
+               for index in range(start + 1, end + 1)]
+    volatility = pstdev(returns) * math.sqrt(252) if len(returns) > 1 else None
+    adjusted = raw / volatility if volatility else None
+    return raw, volatility, adjusted
+
+
+def _historical_adjusted(history, dates, lookback, skip=0):
+    values = []
+    for endpoint in range(lookback + skip, len(dates)):
+        subset = dates[:endpoint + 1]
+        _raw, _vol, adjusted = _risk_adjusted(history, subset, lookback, skip)
+        if adjusted is not None:
+            values.append(adjusted)
+    return values
+
+
+def acceleration_state(acceleration: float, m3: float, m12: float, threshold: float = .35) -> str:
+    if m12 < 0 <= m3 and acceleration > threshold:
+        return "REACCELERATING"
+    if m12 > 0 >= m3 and acceleration < -threshold:
+        return "REVERSING"
+    if acceleration > threshold:
+        return "ACCELERATING"
+    if acceleration < -threshold:
+        return "DECELERATING"
+    return "STABLE"
+
+
+def lifecycle_state(metrics: dict, config: dict) -> str:
+    m3, m12, acceleration = (metrics.get(name) or 0.0 for name in
+                              ("momentum_3m_z", "momentum_12m_z", "acceleration"))
+    rs, volume = metrics.get("market_relative_strength_3m") or 0.0, metrics.get("volume_expansion")
+    strong, positive = config["strong"], config["positive"]
+    accel, reversal = config["acceleration"], config["reversal"]
+    if m3 <= reversal and acceleration <= -accel:
+        return "Unwind"
+    if m12 > strong and m3 <= 0 and acceleration <= -accel:
+        return "Exhaustion Candidate"
+    if m12 > positive and m3 > 0 and acceleration <= -accel:
+        return "Decelerating"
+    if m12 >= strong and abs(acceleration) < accel:
+        return "Mature"
+    if m12 < 0 <= m3 and acceleration > accel:
+        return "Recovery"
+    if m3 > positive and acceleration > accel and rs > config["relative_strength"]:
+        return "Accelerating" if m12 > positive else "Early"
+    if m12 <= positive and m3 > positive:
+        return "Early"
+    return "Mature" if m12 > 0 else "Recovery" if m3 > 0 else "Unwind"
+
+
+def calculate_security_momentum(symbol: str, history: dict, market_history: dict,
+                                sector_history: dict | None, config: dict) -> dict:
+    histories = [history, market_history] + ([sector_history] if sector_history else [])
+    dates = _aligned(*histories)
+    if len(dates) < 253:
+        raise ValueError(f"{symbol} requires 253 aligned sessions for Momentum 2.0")
+    raw3, vol3, adjusted3 = _risk_adjusted(history, dates, 63)
+    raw12, vol12, adjusted12 = _risk_adjusted(history, dates, 231, 21)
+    history3 = _historical_adjusted(history, dates, 63)[-756:]
+    history12 = _historical_adjusted(history, dates, 231, 21)[-2520:]
+    z3, z12 = _zscore(adjusted3, history3), _zscore(adjusted12, history12)
+    acceleration = z3 - z12
+    market3 = _return(market_history, dates, -64)
+    market12 = market_history[dates[-22]]["close"] / market_history[dates[-253]]["close"] - 1
+    sector3 = _return(sector_history, dates, -64) if sector_history else None
+    sector12 = (sector_history[dates[-22]]["close"] / sector_history[dates[-253]]["close"] - 1
+                if sector_history else None)
+    dollar_volume = [history[day]["close"] * history[day].get("volume", 0) for day in dates]
+    avg20, avg60 = mean(dollar_volume[-20:]), mean(dollar_volume[-60:])
+    volume_expansion = avg20 / avg60 if avg60 else None
+    metrics = {
+        "symbol": symbol, "as_of": dates[-1],
+        "momentum_3m_raw_return": raw3, "momentum_3m_volatility": vol3,
+        "momentum_3m_risk_adjusted": adjusted3, "momentum_3m_z": z3,
+        "momentum_3m_percentile": _percentile(adjusted3, history3),
+        "momentum_12m_raw_return": raw12, "momentum_12m_volatility": vol12,
+        "momentum_12m_risk_adjusted": adjusted12, "momentum_12m_z": z12,
+        "momentum_12m_percentile": _percentile(adjusted12, history12),
+        "acceleration": acceleration,
+        "acceleration_state": acceleration_state(acceleration, z3, z12, config["acceleration"]),
+        "absolute_momentum": {"three_month": raw3, "twelve_minus_one_month": raw12},
+        "sector_relative_strength_3m": raw3 - sector3 if sector3 is not None else None,
+        "sector_relative_strength_12m": raw12 - sector12 if sector12 is not None else None,
+        "market_relative_strength_3m": raw3 - market3,
+        "market_relative_strength_12m": raw12 - market12,
+        "volume_expansion": volume_expansion,
+        "volume_confirmation": "CONFIRMED" if volume_expansion is not None and volume_expansion >= config["volume_confirmation"] else
+                               "WEAK_CONFIRMATION" if volume_expansion is not None else "UNAVAILABLE",
+        "historical_window_sessions": len(dates),
+    }
+    metrics["lifecycle"] = lifecycle_state(metrics, config)
+    return metrics
+
+
+def _breadth(rows):
+    available = [row for row in rows if row]
+    if not available:
+        return None
+    return 100 * mean(row["momentum_3m_raw_return"] > 0 and row["market_relative_strength_3m"] > 0
+                      for row in available)
+
+
+def _mean_available(values):
+    available = [value for value in values if value is not None]
+    return mean(available) if available else None
+
+
+def momentum_coverage(requested_eligible: list[str] | set[str],
+                      successfully_calculated: list[str] | set[str]) -> dict:
+    """Coverage of unique requested eligible securities, excluding helpers."""
+    requested = {str(symbol).upper() for symbol in requested_eligible if symbol}
+    calculated = {str(symbol).upper() for symbol in successfully_calculated if symbol}
+    covered = requested & calculated
+    ratio = len(covered) / len(requested) if requested else 0.0
+    return {"coverage": min(1.0, max(0.0, ratio)), "numerator": len(covered),
+            "denominator": len(requested), "covered": sorted(covered),
+            "missing": sorted(requested - covered)}
+
+
+def momentum_transition_event(current: dict, previous: dict | None) -> dict:
+    """Emit only lifecycle transitions; ordinary numeric refreshes are silent."""
+    from cross_strategy import build_momentum_agent_event
+    state = str(current.get("lifecycle") or "UNAVAILABLE")
+    prior = str((previous or {}).get("lifecycle") or "UNAVAILABLE")
+    event = None
+    if state in {"Unwind", "Exhaustion Candidate"} and prior not in {"Unwind", "Exhaustion Candidate"}:
+        event = "MOMENTUM_EXHAUSTION_RISK"
+    elif state == "Accelerating" and prior != "Accelerating":
+        event = "PRICE_MOMENTUM_CONFIRMED"
+    elif state in {"Early", "Recovery"} and prior not in {"Early", "Recovery"}:
+        event = "OPTIONS_LED_EARLY_MOMENTUM" if current.get("forward_options_regime") == "CONFIRMED_ACCUMULATION" else None
+    evidence = {
+        "price_regime": state,
+        "momentum_acceleration": current.get("acceleration"),
+        "relative_strength": current.get("market_relative_strength_3m"),
+        "forward_options_regime": current.get("forward_options_regime"),
+    }
+    drivers = [f"Price Momentum changed from {prior} to {state}"] if state != prior else []
+    contrary = list(current.get("contrary_evidence") or [])
+    record = build_momentum_agent_event(
+        event=event, underlying=current.get("symbol", "UNKNOWN"),
+        sector=current.get("sector"), previous_state=prior, current_state=state,
+        evidence=evidence, drivers=drivers, contrary_evidence=contrary,
+        coverage=current.get("coverage"),
+        confidence={"type": "EVIDENCE_QUALITY_NOT_DIRECTION_PROBABILITY",
+                    "data_quality": current.get("coverage"),
+                    "regime_persistence": current.get("regime_persistence"),
+                    "independent_confirmation": bool(current.get("forward_options_regime"))},
+        as_of=current.get("as_of"),
+        previous_state_hash=(previous or {}).get("state_hash"),
+    )
+    record["state"] = state
+    record["transition"] = state != prior
+    return record
+
+
+def build_rotation_engine(histories: dict[str, dict], universe: dict, config: dict) -> dict:
+    market_symbol = universe["market_benchmark"]
+    market = histories.get(market_symbol)
+    if not market:
+        return {"status": "UNAVAILABLE", "reason": f"{market_symbol} history missing"}
+    securities, sector_rows = {}, []
+    ticker_sector = {ticker: sector for sector in universe["sectors"] for ticker in sector["tickers"]}
+    semiconductor_tickers = {row["ticker"] for row in universe["semiconductor_classifications"]}
+    for symbol, history in histories.items():
+        if symbol == market_symbol:
+            continue
+        sector = ticker_sector.get(symbol)
+        # SOXX is the sector benchmark for the semiconductor taxonomy even when a
+        # name is intentionally absent from the broad Technology constituent set.
+        sector_history = (histories.get(sector["benchmark"]) if sector else
+                          histories.get("SOXX") if symbol in semiconductor_tickers else None)
+        try:
+            securities[symbol] = calculate_security_momentum(
+                symbol, history, market, sector_history, config)
+            securities[symbol]["sector"] = sector["name"] if sector else (
+                "Semiconductors" if symbol in semiconductor_tickers else None)
+        except ValueError:
+            continue
+    for sector in universe["sectors"]:
+        benchmark = securities.get(sector["benchmark"])
+        constituents = [securities.get(ticker) for ticker in sector["tickers"]]
+        if not benchmark:
+            continue
+        sector_rows.append({
+            "sector": sector["name"], "benchmark": sector["benchmark"],
+            "momentum_3m": benchmark["momentum_3m_z"], "momentum_12m": benchmark["momentum_12m_z"],
+            "acceleration": benchmark["acceleration"],
+            "market_relative_strength": benchmark["market_relative_strength_3m"],
+            "breadth": _breadth(constituents), "volume_confirmation": benchmark["volume_confirmation"],
+            "momentum_percentile": benchmark["momentum_3m_percentile"],
+            "lifecycle": benchmark["lifecycle"],
+        })
+    sector_rows.sort(key=lambda row: (row["momentum_3m"], row["market_relative_strength"]), reverse=True)
+    for rank, row in enumerate(sector_rows, 1):
+        row["ranking"] = rank
+        row["ranking_change_1m"] = None  # requires a saved PIT snapshot; never inferred from today's ranking.
+
+    classifications = universe["semiconductor_classifications"]
+    category_rows = []
+    for category in dict.fromkeys(row["category"] for row in classifications):
+        members = [row for row in classifications if row["category"] == category]
+        metrics = [securities.get(row["ticker"]) for row in members]
+        metrics = [row for row in metrics if row]
+        if not metrics:
+            continue
+        category_rows.append({
+            "category": category, "tickers": [row["symbol"] for row in metrics],
+            "momentum_3m": mean(row["momentum_3m_z"] for row in metrics),
+            "momentum_12m": mean(row["momentum_12m_z"] for row in metrics),
+            "acceleration": mean(row["acceleration"] for row in metrics),
+            "rs_vs_soxx": _mean_available(row["sector_relative_strength_3m"] for row in metrics),
+            "rs_vs_spx": mean(row["market_relative_strength_3m"] for row in metrics),
+            "breadth": _breadth(metrics),
+            "volume_expansion": _mean_available(row["volume_expansion"] for row in metrics),
+            "lifecycle": max((row["lifecycle"] for row in metrics),
+                             key=lambda state: ["Unwind", "Exhaustion Candidate", "Decelerating", "Mature",
+                                                "Recovery", "Early", "Accelerating"].index(state)),
+            "classification_effective_date": max(row["effective_date"] for row in members),
+            "classification_source": sorted(set(row["source"] for row in members)),
+        })
+    category_rows.sort(key=lambda row: (row["momentum_3m"], row["rs_vs_spx"]), reverse=True)
+    for rank, row in enumerate(category_rows, 1):
+        row["ranking"] = rank
+    stressed = [row for row in sector_rows if row["lifecycle"] in
+                {"Decelerating", "Exhaustion Candidate", "Unwind"}]
+    emerging = [row for row in sector_rows if row["lifecycle"] in {"Early", "Accelerating", "Recovery"}]
+    rotation_risk = 100 * len(stressed) / len(sector_rows) if sector_rows else None
+    return {
+        "status": "AVAILABLE", "as_of": max(row["as_of"] for row in securities.values()),
+        "label": "Leadership Rotation", "not_capital_flow": True,
+        "methodology": {
+            "formulae": [
+                {"id": "raw_3m", "expression": "Raw3M = P_t / P_(t-63) - 1", "units": "return"},
+                {"id": "vol_3m", "expression": "Vol3M = std(log returns over 63 sessions) * sqrt(252)", "units": "annualized volatility"},
+                {"id": "risk_adjusted_3m", "expression": "RiskAdjusted3M = Raw3M / Vol3M", "units": "risk-adjusted return"},
+                {"id": "m3_z", "expression": "M3M_Z = Z(RiskAdjusted3M, historical RiskAdjusted3M)", "units": "z-score"},
+                {"id": "raw_12_1", "expression": "Raw12-1 = P_(t-21) / P_(t-252) - 1", "units": "return"},
+                {"id": "risk_adjusted_12_1", "expression": "RiskAdjusted12-1 = Raw12-1 / annualized volatility over the same 231-session return window", "units": "risk-adjusted return"},
+                {"id": "m12_z", "expression": "M12_Z = Z(RiskAdjusted12-1, historical RiskAdjusted12-1)", "units": "z-score"},
+                {"id": "acceleration", "expression": "Momentum Acceleration = M3M_Z - M12_Z", "units": "z-score difference"},
+                {"id": "relative_strength", "expression": "RS_sector_3M = Raw3M_stock - Raw3M_sector; RS_market_3M = Raw3M_stock - Raw3M_SPX", "units": "return spread"},
+                {"id": "volume_expansion", "expression": "VolumeExpansion = Avg20D(Close * Volume) / Avg60D(Close * Volume)", "units": "ratio"},
+                {"id": "breadth", "expression": "Breadth = 100 * mean(Raw3M > 0 and RS_market_3M > 0)", "units": "%"},
+            ],
+            "parameters": {"lookback_3m_sessions": 63, "lookback_12m_sessions": 231,
+                           "skip_12m_sessions": 21, "lifecycle_thresholds": dict(config)},
+            "lifecycle_order": ["Early", "Accelerating", "Mature", "Decelerating",
+                                "Exhaustion Candidate", "Unwind", "Recovery"],
+            "calibration_status": "HEURISTIC_UNCALIBRATED",
+        },
+        "securities": securities, "sector_rotation": sector_rows,
+        "semiconductor_rotation": category_rows,
+        "rotation_summary": {
+            "risk_score": rotation_risk,
+            "direction": "DETERIORATING" if len(stressed) > len(emerging) else
+                         "IMPROVING" if len(emerging) > len(stressed) else "MIXED",
+            "stressed_sectors": [row["sector"] for row in stressed],
+            "emerging_leadership": [row["sector"] for row in emerging],
+            "historical_percentile": None,
+            "percentile_reason": "Saved point-in-time rotation snapshots are required",
+        },
+        "classification_effective_date": universe["effective_date"],
+        "classification_source": universe["source"],
+        "earnings_revision_breadth": {"status": "UNAVAILABLE",
+            "reason": "Licensed point-in-time analyst-estimate revisions are not configured"},
+        "fundamental_momentum": {"status": "UNAVAILABLE",
+            "reason": "Low-frequency SEC/XBRL confirmation pipeline is reserved and remains separate from price momentum"},
+    }
