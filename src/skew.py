@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from datetime import date, datetime, timezone
 import math
 from zoneinfo import ZoneInfo
@@ -13,7 +14,7 @@ from market_calendar import listed_expiry_date, year_fraction_to_expiry, session
 TARGET_MATURITIES = (7, 30, 90)
 
 
-def _as_datetime(value) -> datetime:
+def _as_datetime(value: Any) -> datetime:
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     if parsed.tzinfo is None:
         raise ValueError("skew timestamps must be timezone-aware")
@@ -125,7 +126,8 @@ def _constant_iv(nodes: list[dict], field: str, target_dte: int) -> tuple[float 
 
 
 def _constant_node(nodes: list[dict], dte: int) -> dict:
-    values, methods = {}, set()
+    values: dict = {}
+    methods = set()
     for field in ("call_10d_iv", "put_10d_iv", "call_25d_iv", "put_25d_iv", "atm_iv"):
         values[field], method = _constant_iv(nodes, field, dte)
         methods.add(method)
@@ -239,7 +241,7 @@ def _peer_basket_context(constant: dict, items: list[dict], as_of: datetime) -> 
             "eligible_constituents": sorted(symbol for symbol in eligible_symbols if symbol),
             "aggregation_method": "EQUAL_WEIGHTED_MEAN_RR25",
             "coverage": len(eligible_symbols) / len(constituents) if constituents else 0,
-            "as_of": max((item.get("as_of") for item in constituents), default=None),
+            "as_of": max((item["as_of"] for item in constituents if item.get("as_of")), default=None),
             "constant_maturity": output}
 
 
@@ -247,7 +249,7 @@ def compute_skew(snapshot: dict, minimum_history: int = 20,
                  allow_delta_extrapolation: bool = False,
                  delta_target_tolerance: float = .01,
                  market_holidays: list[str] | None = None) -> dict:
-    grouped = {}
+    grouped: dict = {}
     for contract in snapshot.get("contracts", []):
         grouped.setdefault(contract["expiration"], []).append(contract)
     as_of = _as_datetime(snapshot["as_of"])
@@ -265,7 +267,7 @@ def compute_skew(snapshot: dict, minimum_history: int = 20,
                 history.append(item)
         except (KeyError, TypeError, ValueError):
             continue
-    percentiles = {}
+    percentiles: dict = {}
     historical_metrics = {}
     for dte in TARGET_MATURITIES:
         key = str(dte)
@@ -286,9 +288,9 @@ def compute_skew(snapshot: dict, minimum_history: int = 20,
         holidays = {date.fromisoformat(str(value)[:10]) for value in (market_holidays or [])}
         for days in (1, 5, 20):
             cutoff = session_cutoff(as_of.date(), days, holidays)
-            eligible = [item for item in dated if item[0].date() <= cutoff]
-            prior = eligible[-1][1] if eligible else None
-            value = constant[key].get("rr25") - prior if prior is not None and constant[key].get("rr25") is not None else None
+            eligible_dates = [item for item in dated if item[0].date() <= cutoff]
+            prior = eligible_dates[-1][1] if eligible_dates else None
+            value = constant[key]["rr25"] - prior if prior is not None and constant[key].get("rr25") is not None else None
             deltas[f"delta_{days}d"] = value
             deltas[f"rr25_delta_{days}d"] = value
         historical_metrics[key] = {**deltas, "z_score": _zscore(constant[key].get("rr25"), rr_samples, minimum_history),
@@ -308,7 +310,7 @@ def compute_skew(snapshot: dict, minimum_history: int = 20,
     if eligible:
         benchmark = max(eligible, key=lambda item: _as_datetime(
             item.get("benchmark_as_of") or item["as_of"]))
-    relative = {"status": "UNAVAILABLE", "benchmark": None, "constant_maturity": {}}
+    relative: dict = {"status": "UNAVAILABLE", "benchmark": None, "constant_maturity": {}}
     if benchmark:
         relative.update({"status": "AVAILABLE", "benchmark": benchmark.get("symbol")})
         for dte in TARGET_MATURITIES:

@@ -33,6 +33,7 @@ import json
 import math
 import re
 import urllib.request
+from data_sources.http_client import urlopen
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -68,7 +69,7 @@ def load_data_source_params() -> dict:
 
 def _http_get_json(url: str, timeout: float) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -141,7 +142,7 @@ def convert_to_standard_schema(
     raw: dict,
     market: str = "CRYPTO",
     skip_zero_iv: bool = True,
-    max_reasonable_iv: float = None,
+    max_reasonable_iv: float | None = None,
     skip_zero_bid: bool = True,
 ) -> dict:
     """
@@ -225,7 +226,8 @@ def fetch_and_convert(currency: str, market: str = "CRYPTO") -> dict:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     currency = sys.argv[1] if len(sys.argv) > 1 else "BTC"
     standardized = fetch_and_convert(currency)
     print(json.dumps(standardized, indent=2, ensure_ascii=False))

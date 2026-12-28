@@ -10,13 +10,14 @@ from macro.core import change, component, direction, percentile, pit, zscore
 def calculate_rates_stress(series: dict[str, list[dict]], as_of: str) -> dict:
     names = ("DGS10", "DFII10", "T10YIE", "DGS2")
     rows = {name: pit(series.get(name, []), as_of) for name in names}
-    metrics, scores, source_rows = {}, [], []
+    metrics: dict[str, dict] = {}
+    scores, source_rows = [], []
     for name in names:
         sample = [float(row["value"]) for row in rows[name]]
         if not sample:
             metrics[name] = {"status": "UNAVAILABLE"}
             continue
-        changes = {f"{days}d_bps": change(sample, days) * 100 if change(sample, days) is not None else None
+        changes = {f"{days}d_bps": delta * 100 if (delta := change(sample, days)) is not None else None
                    for days in (1, 5, 20)}
         shock_history = [(sample[index] - sample[index - 5]) * 100 for index in range(5, len(sample))]
         rank = percentile(changes["5d_bps"], shock_history[-2520:], absolute=True)
@@ -27,7 +28,7 @@ def calculate_rates_stress(series: dict[str, list[dict]], as_of: str) -> dict:
         if name in {"DGS10", "DFII10"} and changes["5d_bps"] is not None:
             # Upward yield shocks are the stress side; falling yields do not receive the same score.
             if rank is not None:
-                scores.append(rank if changes["5d_bps"] > 0 else (100 - rank) * .25)
+                scores.append(rank if changes["5d_bps"] > 0 else 0.0)
     real_change = metrics.get("DFII10", {}).get("changes", {}).get("5d_bps")
     nominal_change = metrics.get("DGS10", {}).get("changes", {}).get("5d_bps")
     breakeven_change = metrics.get("T10YIE", {}).get("changes", {}).get("5d_bps")

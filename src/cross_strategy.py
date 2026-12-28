@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from typing import Any
 from hashlib import sha256
+from collections.abc import Mapping
 import json
 
 
@@ -14,7 +16,7 @@ MOMENTUM_EVENT_TAXONOMY = {
 }
 
 
-def _field(row: dict, *names):
+def _field(row: dict, *names: str) -> Any:
     for name in names:
         if row.get(name) is not None:
             return row[name]
@@ -22,7 +24,7 @@ def _field(row: dict, *names):
 
 
 def build_momentum_cross_strategy_contract(*, underlying: str, sector: str | None,
-                                            as_of: str, price_momentum: dict | None,
+                                            as_of: str | None, price_momentum: dict | None,
                                             forward_options: dict | None,
                                             leadership: dict | None = None,
                                             breadth: dict | None = None) -> dict:
@@ -79,11 +81,11 @@ def build_momentum_cross_strategy_contract(*, underlying: str, sector: str | Non
     }
 
 
-def build_momentum_agent_event(*, event: str | None, underlying: str, sector: str | None,
+def build_momentum_agent_event(*, event: str | None, underlying: str | None, sector: str | None,
                                previous_state: str | None, current_state: str,
                                evidence: dict, drivers: list, contrary_evidence: list,
                                coverage: float | None, confidence: dict | float | None,
-                               as_of: str, previous_state_hash: str | None = None,
+                               as_of: str | None, previous_state_hash: str | None = None,
                                threshold_crossing: bool = False,
                                persistence_satisfied: bool = True) -> dict:
     payload = {
@@ -99,7 +101,7 @@ def build_momentum_agent_event(*, event: str | None, underlying: str, sector: st
     state_hash = sha256(json.dumps(hash_payload, sort_keys=True, default=str,
                                    separators=(",", ":")).encode()).hexdigest()[:20]
     changed = previous_state != current_state
-    valid_event = (event in MOMENTUM_EVENT_TAXONOMY and persistence_satisfied
+    valid_event = (bool(underlying and as_of) and event in MOMENTUM_EVENT_TAXONOMY and persistence_satisfied
                    and (changed or threshold_crossing))
     deduplicated = previous_state_hash == state_hash or not valid_event
     return {
@@ -190,17 +192,20 @@ def momentum_event_from_contract(contract: dict, previous: dict | None = None) -
     )
 
 
-def build_cross_strategy_evidence(*, momentum: dict | None = None,
-                                  forward_options: dict | None = None,
-                                  momentum_contract: dict | None = None,
-                                  incremental_flow: dict | None = None,
-                                  dealer: dict | None = None,
-                                  cta: dict | None = None,
-                                  breadth: dict | None = None,
-                                  mechanical: dict | None = None,
-                                  previous: dict | None = None,
-                                  minimum_confirmations: int = 2,
-                                  raw_deleverage_progress=None) -> dict:
+def build_cross_strategy_evidence(
+    *,
+    momentum: dict | None = None,
+    forward_options: dict | None = None,
+    momentum_contract: dict | None = None,
+    incremental_flow: dict | None = None,
+    dealer: dict | None = None,
+    cta: dict | None = None,
+    breadth: dict | None = None,
+    mechanical: Mapping[str, object] | None = None,
+    previous: dict | None = None,
+    minimum_confirmations: int = 2,
+    raw_deleverage_progress: float | None = None,
+) -> dict:
     if momentum_contract:
         momentum = momentum_contract.get("price_momentum") or {}
         forward_options = momentum_contract.get("forward_options") or {}

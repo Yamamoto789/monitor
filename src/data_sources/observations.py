@@ -71,7 +71,7 @@ def point_in_time_series(observations: list[dict], timestamp: str | date | datet
         (row for row in observations if row.get("status") == "AVAILABLE" and available_at(row, timestamp)),
         key=lambda row: (
             str(row.get("observation_date") or ""),
-            normalize_utc(row.get("available_at") or row.get("published_at")).timestamp()),
+            normalize_utc(row.get("available_at") or row["published_at"]).timestamp()),
     )
 
 

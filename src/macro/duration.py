@@ -35,7 +35,7 @@ def calculate_duration_instrument(
     eligible = pit(rows, as_of)
     values = [float(row["value"]) for row in eligible if row.get("value") is not None]
     latest = eligible[-1] if eligible else None
-    base = {
+    base: dict = {
         "id": instrument_id, "market": market, "maturity": maturity,
         "status": "UNAVAILABLE", "score": None, "level": "UNAVAILABLE",
         "current_yield_pct": values[-1] if values else None,

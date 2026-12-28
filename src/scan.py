@@ -10,6 +10,7 @@ scan.py
   股票的完整分析結果」，不 import main.py，維持 main.py 依賴 src/ 而非反過來的方向
 """
 
+from collections.abc import Callable
 import json
 import re
 from datetime import datetime
@@ -36,7 +37,7 @@ _TAIL_RISK_WEIGHT = {"high": 2, "elevated": 1, "normal": 0}
 _SIGNAL_SEVERITY_WEIGHT = {"high": 2, "medium": 1}
 
 
-def _rank_key(result: dict):
+def _rank_key(result: dict) -> tuple[int, int, int]:
     tail_risk = result["summary"]["tail_risk"]
     signals = result["signals"]
     tail_risk_weight = _TAIL_RISK_WEIGHT.get(tail_risk, -1)
@@ -95,7 +96,9 @@ def _validate_result_shape(result: dict) -> None:
     _ = result["signals"]
 
 
-def run_scan(tickers: list, fetch_fn, snapshot_dir: Path, now_fn=datetime.now) -> dict:
+def run_scan(
+    tickers: list, fetch_fn: Callable, snapshot_dir: Path, now_fn: Callable[[], datetime] = datetime.now
+) -> dict:
     """
     逐檔呼叫 fetch_fn(ticker)：成功寫快照檔並收進排序結果，失敗記錄錯誤並繼續，
     不中斷整個掃描。同時把排序結果 + 失敗清單寫成 _scan_summary.json(輕量摘要，

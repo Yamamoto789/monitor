@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import json
 import math
 from pathlib import Path
@@ -37,16 +38,16 @@ def _latest(rows: list[dict]) -> dict | None:
     return rows[-1] if rows else None
 
 
-def _freshness(observations: list[dict], config: dict) -> float:
+def _freshness(observations: Sequence[dict | None], config: dict) -> float:
     available = [row for row in observations if row and row.get("status") == "AVAILABLE"]
     if not available:
         return 0.0
-    scores = [observation_freshness_score(row) for row in available]
-    scores = [score for score in scores if score is not None]
+    all_scores = (observation_freshness_score(row) for row in available)
+    scores = [score for score in all_scores if score is not None]
     return mean(scores) / 100 if scores else 0.0
 
 
-def _source_quality(observations: list[dict], config: dict) -> float:
+def _source_quality(observations: Sequence[dict | None], config: dict) -> float:
     available = [row for row in observations if row and row.get("status") == "AVAILABLE"]
     if not available:
         return 0.0
@@ -55,16 +56,15 @@ def _source_quality(observations: list[dict], config: dict) -> float:
                 for row in available)
 
 
-def _quality_contract(observations: list[dict | None], expected: list[str], config: dict) -> dict:
+def _quality_contract(observations: Sequence[dict | None], expected: list[str], config: dict) -> dict:
     available_rows = [row for row in observations if row and row.get("status") == "AVAILABLE"]
     observed = {str(row.get("series_id")) for row in available_rows if row.get("series_id")}
     missing = [series_id for series_id in expected if series_id not in observed]
     freshness_detail = freshness_contract(available_rows)
     stale = sorted({str(row.get("series_id")) for row in available_rows
-                    if observation_freshness_score(row) is not None
-                    and observation_freshness_score(row) < 50 and row.get("series_id")})
+                    if (freshness := observation_freshness_score(row)) is not None
+                    and freshness < 50 and row.get("series_id")})
     completeness = (len(expected) - len(missing)) / len(expected) if expected else 0.0
-    freshness = freshness_detail["score"]
     source_quality = _source_quality(available_rows, config) * 100 if available_rows else None
     result = {
         "availability": "AVAILABLE" if completeness == 1 else "PARTIAL" if available_rows else "UNAVAILABLE",
@@ -376,7 +376,7 @@ def _duration_component(series: dict[str, list[dict]], as_of: str, config: dict)
         **_quality_contract(duration_observations, expected_series, config),
         "id": "duration", "name": "Global Duration Stress", "status": status,
         "score": score, "level": level(score), "direction": direction(mean([
-            item.get("duration_shock_5d_pct") for item in markets.values()
+            item["duration_shock_5d_pct"] for item in markets.values()
             if item.get("duration_shock_5d_pct") is not None
         ]) if any(item.get("duration_shock_5d_pct") is not None for item in markets.values()) else None,
         inverse=True),
@@ -412,7 +412,7 @@ def _resonance_component(fx: dict, funding: dict, duration: dict,
         "fx_funding": resonance_score(s_fx, s_funding) if s_fx is not None and s_funding is not None else None,
         "fx_volatility": resonance_score(s_fx, volatility) if s_fx is not None and volatility is not None else None,
         "full": (s_fx * s_funding * s_duration * volatility) ** (1 / 4)
-        if all(value is not None for value in (s_fx, s_funding, s_duration, volatility)) else None,
+        if s_fx is not None and s_funding is not None and s_duration is not None and volatility is not None else None,
     }
     score, weighting = _weighted(terms, config["resonance"]["weights"])
     available_inputs = sum(value is not None for value in (s_fx, s_funding, s_duration, volatility))
@@ -465,7 +465,7 @@ def _resonance_component(fx: dict, funding: dict, duration: dict,
 
 def calculate_yen_carry(series: dict[str, list[dict]], as_of: str,
                         portfolio: dict | None = None,
-                        composite_history: list[float | dict] | None = None) -> dict:
+                        composite_history: Sequence[float | dict] | None = None) -> dict:
     config = _config()
     fx_rows = pit(series.get("DEXJPUS", []), as_of)
     fx = _fx_component(fx_rows, config)
@@ -507,16 +507,15 @@ def calculate_yen_carry(series: dict[str, list[dict]], as_of: str,
     overall_confidence = mean([coverage, freshness, completeness, source_quality]) * 100
     jpy_5d = fx.get("metrics", {}).get("jpy_appreciation_5d", {})
     funding_5d = funding.get("metrics", {}).get("spread_change_5d_pct", {})
-    jgb10 = next((item for item in duration["jgb"]["instruments"] if item["maturity"] == "10Y"), {})
+    jgb10: dict = next((item for item in duration["jgb"]["instruments"] if item["maturity"] == "10Y"), {})
     jgb10_5d = jgb10.get("shocks", {}).get("5d", {})
     portfolio_yield_change = next((item.get("shocks", {}).get("5d", {}).get("yield_change_bp")
                                    for item in duration["ust"]["instruments"] if item["maturity"] == "10Y"), None)
     fx_return = -(jpy_5d.get("value")) if jpy_5d.get("value") is not None else None
-    history_values = [float(item.get("score")) if isinstance(item, dict) else float(item)
-                      for item in (composite_history or [])
-                      if (item.get("score") if isinstance(item, dict) else item) is not None]
+    from macro.history import session_reference
     history_sessions = int(config["direction"]["history_sessions"])
-    score_change = score - history_values[-history_sessions] if score is not None and len(history_values) >= history_sessions else None
+    reference = session_reference(composite_history or [], as_of, history_sessions)
+    score_change = score - reference if score is not None and reference is not None else None
     direction_value = ("RISING" if score_change is not None and score_change >= config["direction"]["rising_threshold"] else
                        "FALLING" if score_change is not None and score_change <= config["direction"]["falling_threshold"] else
                        "STABLE" if score_change is not None else "UNAVAILABLE")

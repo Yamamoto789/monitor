@@ -14,6 +14,8 @@ from datetime import date, datetime, timezone
 from statistics import mean, pstdev
 from typing import Any
 
+from market_stats import midrank_ratio
+
 
 CHANNEL_STATUSES = {
     "live", "delayed", "proxy", "proprietary_unavailable",
@@ -21,10 +23,10 @@ CHANNEL_STATUSES = {
 }
 ASSESSMENT_STATUSES = {"COMPLETE", "PARTIAL", "DEGRADED", "UNAVAILABLE"}
 AVAILABLE_STATUSES = {"live", "delayed", "proxy", "stale"}
-STALE_THRESHOLDS = {"daily": 5, "weekly": 14, "monthly": 75, "quarterly": 140, "annual": 550}
+STALE_THRESHOLDS = {"daily": 5, "weekly": 14, "semiweekly": 14, "monthly": 75, "quarterly": 140, "annual": 550}
 
 
-def _finite(value):
+def finite(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -32,6 +34,11 @@ def _finite(value):
     except (TypeError, ValueError):
         return None
     return value if math.isfinite(value) else None
+
+
+def percent_to_ratio(value: Any) -> float | None:
+    value = finite(value)
+    return None if value is None else value / 100
 
 
 def parse_as_of(value: str | None) -> date | None:
@@ -54,6 +61,14 @@ def stale_days(as_of: str | None, today: date | None = None) -> int | None:
     if parsed is None:
         return None
     return max(0, ((today or datetime.now(timezone.utc).date()) - parsed).days)
+
+
+def staleness_note(status: str, frequency: str, age: int | None) -> str | None:
+    """Explain why an available channel is too old for its native frequency."""
+    threshold = STALE_THRESHOLDS.get(str(frequency).lower())
+    if status not in AVAILABLE_STATUSES - {"stale"} or threshold is None or age is None or age <= threshold:
+        return None
+    return f"stale_days={age} exceeds {frequency} threshold {threshold}"
 
 
 @dataclass
@@ -90,23 +105,20 @@ class LeverageChannelResult:
     derived_metrics: dict[str, Any] = field(default_factory=dict)
     evidence: list[dict] = field(default_factory=list)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.status not in CHANNEL_STATUSES:
             raise ValueError(f"unsupported channel status: {self.status}")
         for name in (
             "current_value", "previous_value", "change", "percentile", "zscore",
             "peak", "baseline", "deleveraging_progress",
         ):
-            setattr(self, name, _finite(getattr(self, name)))
+            setattr(self, name, finite(getattr(self, name)))
         if self.fetched_at is None:
             self.fetched_at = datetime.now(timezone.utc).isoformat()
-        threshold = STALE_THRESHOLDS.get(self.frequency)
-        if (self.status in {"live", "delayed", "proxy"} and threshold is not None
-                and self.stale_days is not None and self.stale_days > threshold):
+        note = staleness_note(self.status, self.frequency, self.stale_days)
+        if note:
             self.status = "stale"
-            self.coverage_notes.append(
-                f"stale_days={self.stale_days} exceeds {self.frequency} threshold {threshold}"
-            )
+            self.coverage_notes.append(note)
         if self.status not in AVAILABLE_STATUSES and self.current_value is not None:
             raise ValueError("unavailable/error channels cannot carry a current value")
 
@@ -114,9 +126,9 @@ class LeverageChannelResult:
         return asdict(self)
 
 
-def channel_normalization_progress(peak, current, baseline) -> dict:
-    peak, current, baseline = map(_finite, (peak, current, baseline))
-    if None in (peak, current, baseline):
+def channel_normalization_progress(peak: float | None, current: float | None, baseline: float | None) -> dict:
+    peak, current, baseline = map(finite, (peak, current, baseline))
+    if peak is None or current is None or baseline is None:
         return {"status": "unavailable", "progress": None,
                 "reason": "peak/current/baseline must all be finite"}
     if peak <= baseline:
@@ -133,12 +145,12 @@ def channel_normalization_progress(peak, current, baseline) -> dict:
     }
 
 
-def percentile_and_zscore(current, history: list[float]) -> tuple[float | None, float | None]:
-    current = _finite(current)
-    values = [item for item in (_finite(value) for value in history or []) if item is not None]
+def percentile_and_zscore(current: float | None, history: list[float]) -> tuple[float | None, float | None]:
+    current = finite(current)
+    values = [item for item in (finite(value) for value in history or []) if item is not None]
     if current is None or not values:
         return None, None
-    percentile = (sum(v < current for v in values) + .5 * sum(v == current for v in values)) / len(values)
+    percentile = midrank_ratio(current, values)
     deviation = pstdev(values) if len(values) > 1 else 0.0
     return percentile, ((current - mean(values)) / deviation if deviation else None)
 
@@ -155,7 +167,7 @@ def aggregate_cftc_contracts(rows: list[dict]) -> list[dict]:
         name = str(row.get("market_name") or "").strip()
         if not as_of or not name:
             continue
-        values = {key: _finite(row.get(key)) for key in numeric}
+        values = {key: finite(row.get(key)) for key in numeric}
         if any(value is None for value in values.values()) or not values["open_interest"]:
             continue
         bucket = grouped.setdefault(as_of, {"as_of": as_of, "contracts": [], **{key: 0.0 for key in numeric}})
@@ -179,20 +191,22 @@ def aggregate_cftc_contracts(rows: list[dict]) -> list[dict]:
     return output
 
 
-def equity_ls_beta_proxy(zscore) -> float | None:
-    zscore = _finite(zscore)
+def equity_ls_beta_proxy(zscore: float | None) -> float | None:
+    zscore = finite(zscore)
     return None if zscore is None else min(1.0, max(0.0, 0.5 + zscore / 6.0))
 
 
-def estimated_rebalance_notional(leverage_multiple, aum, underlying_return) -> dict:
+def estimated_rebalance_notional(
+    leverage_multiple: float | None, aum: float | None, underlying_return: float | None
+) -> dict:
     """Exact one-period target-reset estimate under a constant daily leverage target.
 
     Signed notional = L * AUM * (L - 1) * return.  Capital flow and market P&L
     are deliberately separate outputs; they cannot be inferred from AUM change alone.
     """
     leverage_multiple, aum, underlying_return = map(
-        _finite, (leverage_multiple, aum, underlying_return))
-    if None in (leverage_multiple, aum, underlying_return) or aum < 0:
+        finite, (leverage_multiple, aum, underlying_return))
+    if leverage_multiple is None or aum is None or underlying_return is None or aum < 0:
         raise ValueError("leverage_multiple, non-negative AUM and return are required")
     pnl = leverage_multiple * aum * underlying_return
     return {
@@ -204,16 +218,21 @@ def estimated_rebalance_notional(leverage_multiple, aum, underlying_return) -> d
     }
 
 
+def _finite_returns(values: list[float]) -> list[float]:
+    result = [v for item in values if (v := finite(item)) is not None]
+    if len(result) != len(values):
+        raise ValueError("returns must be finite")
+    return result
+
+
 def risk_parity_implied_leverage(
     fund_returns: list[float], benchmark_returns: list[float], window: int = 63,
 ) -> dict:
     """Three-month realised-volatility ratio disclosed in the JPM framework."""
     if len(fund_returns) != len(benchmark_returns) or len(fund_returns) < window:
         raise ValueError(f"aligned return arrays with at least {window} observations are required")
-    fund = [_finite(value) for value in fund_returns[-window:]]
-    benchmark = [_finite(value) for value in benchmark_returns[-window:]]
-    if any(value is None for value in fund + benchmark):
-        raise ValueError("returns must be finite")
+    fund = _finite_returns(fund_returns[-window:])
+    benchmark = _finite_returns(benchmark_returns[-window:])
     benchmark_vol = pstdev(benchmark)
     return {
         "implied_leverage": pstdev(fund) / benchmark_vol if benchmark_vol else None,
@@ -229,11 +248,9 @@ def bivariate_beta(fund_returns: list[float], equity_returns: list[float], bond_
     """OLS with intercept: fund = alpha + beta_equity*equity + beta_bond*bond."""
     if not (len(fund_returns) == len(equity_returns) == len(bond_returns)) or len(fund_returns) < 3:
         raise ValueError("aligned return arrays with at least three observations are required")
-    y = [_finite(v) for v in fund_returns]
-    x1 = [_finite(v) for v in equity_returns]
-    x2 = [_finite(v) for v in bond_returns]
-    if any(v is None for v in y + x1 + x2):
-        raise ValueError("returns must be finite")
+    y = _finite_returns(fund_returns)
+    x1 = _finite_returns(equity_returns)
+    x2 = _finite_returns(bond_returns)
     my, m1, m2 = mean(y), mean(x1), mean(x2)
     s11 = sum((v - m1) ** 2 for v in x1)
     s22 = sum((v - m2) ** 2 for v in x2)
@@ -250,12 +267,19 @@ def bivariate_beta(fund_returns: list[float], equity_returns: list[float], bond_
             "sample_size": len(y), "window": "42_trading_days_when_production"}
 
 
+def momentum_state(value: float) -> tuple[str, str]:
+    """Directional state and the trading pressure it implies."""
+    if abs(value) < .25:
+        return "neutral", "none"
+    return ("long", "buy") if value > 0 else ("short", "sell")
+
+
 def cta_momentum_signal(prices: list[float], short_lookback: int = 84, long_lookback: int = 315) -> dict:
-    values = [_finite(value) for value in prices]
-    if any(value is None or value <= 0 for value in values) or len(values) <= long_lookback:
+    values = [v for item in prices if (v := finite(item)) is not None and v > 0]
+    if len(values) != len(prices) or len(values) <= long_lookback:
         return {"status": "unavailable", "reason": f"requires > {long_lookback} positive prices"}
     returns = [math.log(values[i] / values[i - 1]) for i in range(1, len(values))]
-    def signal(lookback):
+    def signal(lookback: int) -> float:
         sample = returns[-lookback:]
         vol = pstdev(sample)
         return sum(sample) / (vol * math.sqrt(lookback)) if vol else 0.0
@@ -264,12 +288,12 @@ def cta_momentum_signal(prices: list[float], short_lookback: int = 84, long_look
     # Extreme signals are damped because the disclosed framework applies a
     # mean-reversion filter instead of treating ever-larger z as linear exposure.
     filtered = math.copysign(3 + (abs(combined) - 3) * .25, combined) if abs(combined) > 3 else combined
-    state = "neutral" if abs(filtered) < .25 else ("long" if filtered > 0 else "short")
+    state, pressure = momentum_state(filtered)
     return {
         "status": "proxy", "short_signal": short_z, "long_signal": long_z,
         "combined_zscore": combined, "filtered_zscore": filtered,
         "directional_state": state, "distance_to_flip": abs(filtered),
-        "estimated_pressure_direction": "buy" if state == "long" else ("sell" if state == "short" else "none"),
+        "estimated_pressure_direction": pressure,
         "methodology_type": "model_proxy", "lookbacks": [short_lookback, long_lookback],
     }
 
@@ -326,14 +350,16 @@ def _change_phrase(channel: dict, change: float) -> str:
     return f"{label}：{selected[0 if positive else 1]} ({change:+.3g})"
 
 
-def generate_narrative(market: str, channels: list[dict], coverage: dict, long_term: dict | None = None) -> dict:
+def generate_narrative(
+    market: str, channels: list[dict], coverage: dict, long_term: dict | None = None
+) -> dict:
     observed, estimated, proxies, unavailable, stale = [], [], [], [], []
     for channel in channels:
         label = channel.get("channel_name") or channel.get("channel_id")
         status = channel.get("status")
-        change = _finite(channel.get("change"))
-        percentile = _finite(channel.get("percentile"))
-        progress = _finite(channel.get("deleveraging_progress"))
+        change = finite(channel.get("change"))
+        percentile = finite(channel.get("percentile"))
+        progress = finite(channel.get("deleveraging_progress"))
         fact = f"{label}：{status}"
         if percentile is not None:
             fact += f"，歷史分位 {percentile * 100:.0f}%"
@@ -351,24 +377,22 @@ def generate_narrative(market: str, channels: list[dict], coverage: dict, long_t
             unavailable.append(fact)
         if channel.get("methodology_type") in {"estimated", "model_proxy"}:
             estimated.append(fact)
-    elevated = sorted(
-        [c for c in channels if (_finite(c.get("percentile")) if _finite(c.get("percentile")) is not None else 0) >= .8],
-        key=lambda c: (_finite(c.get("percentile")) if _finite(c.get("percentile")) is not None else 0), reverse=True,
-    )
+    # A failed channel may still carry context metrics; it is never evidence.
+    available = [c for c in channels if c.get("status") in AVAILABLE_STATUSES]
+    elevated = max((c for c in available if (finite(c.get("percentile")) or 0) >= .8),
+                   key=lambda c: float(c["percentile"]), default=None)
     change_facts = [
         _change_phrase(channel, change)
-        for channel in channels
-        if channel.get("status") in AVAILABLE_STATUSES
-        and (change := _finite(channel.get("change"))) not in (None, 0)
+        for channel in available
+        if (change := finite(channel.get("change"))) not in (None, 0)
     ]
-    normalized = [c for c in channels if (_finite(c.get("deleveraging_progress"))
-                  if _finite(c.get("deleveraging_progress")) is not None else 0) >= .8]
+    normalized = [c for c in available if (finite(c.get("deleveraging_progress")) or 0) >= .8]
     synthesis = (
         f"{market} 槓桿評估為 {coverage['assessment_status']}，覆蓋 "
         f"{coverage['available_channels']}/{coverage['total_channels']} 個渠道。"
     )
     if elevated:
-        synthesis += f"最高擁擠證據來自 {elevated[0]['channel_name']}。"
+        synthesis += f"最高擁擠證據來自 {elevated['channel_name']}。"
     if change_facts:
         synthesis += "；".join(change_facts[:4]) + "。"
     if normalized:

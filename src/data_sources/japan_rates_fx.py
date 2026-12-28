@@ -5,8 +5,10 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import urllib.parse
 import urllib.request
+from data_sources.http_client import urlopen
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
@@ -68,7 +70,7 @@ def parse_mof_jgb_csv(payload: str | bytes, *, as_of: str | date | None = None,
     earliest = _start_day(start_date)
     supported_years = MOF_POLICY.calendar.supported_years
     tenors = {"2Y": "jp2y", "5Y": "jp5y", "10Y": "jp10y", "30Y": "jp30y"}
-    output = {target: [] for target in tenors.values()}
+    output: dict = {target: [] for target in tenors.values()}
     for raw in csv.DictReader(io.StringIO("\n".join(lines[header_index:]))):
         try:
             observed = datetime.strptime(str(raw.get("Date") or "").strip(), "%Y/%m/%d").date()
@@ -88,8 +90,12 @@ def parse_mof_jgb_csv(payload: str | bytes, *, as_of: str | date | None = None,
         age = (as_of_day - published_day).days
         for tenor, target in tenors.items():
             try:
-                value = float(raw.get(tenor))
+                if raw.get(tenor) is None:
+                    continue
+                value = float(raw[tenor])
             except (TypeError, ValueError):
+                continue
+            if not math.isfinite(value):
                 continue
             output[target].append(Observation(
                 value=value, observation_date=observed.isoformat(), published_at=published_at,
@@ -129,10 +135,12 @@ def parse_boj_payload(payload: str | bytes, *, provider_key: str,
             value = float(raw_value)
         except (TypeError, ValueError):
             continue
+        if not math.isfinite(value):
+            continue
         # TONAR and the basic-loan-rate context have separate release policies.
         policy = BOJ_TONAR_POLICY if provider_key == "tonar" else BOJ_POLICY_RATE_POLICY
         timing = policy.resolve(observed)
-        published_at = timing.available_at.isoformat()
+        published_at = timing.require_available_at().isoformat()
         published_day = datetime.fromisoformat(published_at).date()
         if datetime.fromisoformat(published_at) > as_of_instant:
             continue
@@ -163,7 +171,7 @@ def parse_boj_payload(payload: str | bytes, *, provider_key: str,
 
 def _fetch(url: str, timeout: int) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "options-intelligence-macro/1.0"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return response.read()
 
 

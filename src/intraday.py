@@ -82,7 +82,11 @@ def _session_context(normalized: dict) -> dict:
     }
 
 
-def _pivot_rows(high, low, close, *, prefix: str, level_type: str) -> list[dict]:
+def _pivot_rows(
+    high: float | None, low: float | None, close: float | None, *, prefix: str, level_type: str
+) -> list[dict]:
+    if high is None or low is None or close is None:
+        return []
     if not all(isinstance(value, (int, float)) and value > 0 for value in (high, low, close)) or high < low:
         return []
     pivot = (high + low + close) / 3.0
@@ -160,7 +164,8 @@ def _already_touched(price: float, session: dict) -> bool | None:
 def _validate_outlook(outlook: dict, spot: float) -> dict:
     errors = []
     range_90, range_50 = outlook.get("range_90"), outlook.get("range_50")
-    if not (range_90[0] <= range_50[0] <= range_50[1] <= range_90[1]):
+    if not (isinstance(range_90, (tuple, list)) and isinstance(range_50, (tuple, list))
+            and len(range_90) == len(range_50) == 2 and range_90[0] <= range_50[0] <= range_50[1] <= range_90[1]):
         errors.append("50% range must be nested inside the 90% range")
     for row in outlook.get("level_probabilities", []):
         for key in ("close_above_probability", "close_below_probability", "touch_probability"):
@@ -211,7 +216,7 @@ def _post_close_review(normalized: dict, session: dict, session_status_row: dict
     )
     change_percent = (
         change_points / previous_close
-        if change_points is not None and previous_close > 0
+        if change_points is not None and previous_close is not None and previous_close > 0
         else None
     )
     return {
@@ -248,7 +253,7 @@ def build_intraday_outlook(
     horizon_metadata = remaining_session_horizon(timestamp, market)
     horizon = horizon_metadata["years"]
     expiration = _nearest_expiration(normalized["options"], timestamp, market)
-    warnings = []
+    warnings: list[str] = []
     pivots = build_pivots(normalized, levels)
     base = {
         "status": "available",
@@ -268,7 +273,7 @@ def build_intraday_outlook(
         "warnings": warnings,
     }
     if horizon <= 0:
-        result = {
+        result: dict = {
             **base,
             "status": "unavailable",
             "reason": "regular session has closed or market is not open",

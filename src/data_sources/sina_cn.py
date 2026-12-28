@@ -38,6 +38,7 @@ delta 填 null 走 normalize.py fallback。
 
 import json
 import urllib.request
+from data_sources.http_client import urlopen
 from datetime import date, datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -78,7 +79,7 @@ def _http_get(codes: str, timeout: float) -> str:
         SINA_HQ_ENDPOINT.format(codes=codes),
         headers={"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         # 回應是 GBK；只有合約中文簡稱欄位非 ASCII，本 adapter 不使用該欄位，
         # 用 latin-1 無損解碼避免編碼錯誤
         return resp.read().decode("latin-1")
@@ -106,7 +107,7 @@ def underlying_hq_code(etf_code: str) -> str:
 def fetch_raw(etf_code: str = "510300", months_ahead: int = 12, timeout: float = 15.0) -> dict:
     """抓合約代碼（逐月試探）+ 批量報價 + 標的現價，回傳原始欄位資料"""
     today = date.today()
-    contract_codes = []
+    contract_codes: list[str] = []
     for offset in range(months_ahead):
         month_total = today.year * 12 + (today.month - 1) + offset
         ym = f"{month_total // 12 % 100:02d}{month_total % 12 + 1:02d}"
@@ -136,7 +137,7 @@ def fetch_raw(etf_code: str = "510300", months_ahead: int = 12, timeout: float =
 def convert_to_standard_schema(
     raw: dict,
     market: str = "CN_EQUITY",
-    max_reasonable_iv: float = None,
+    max_reasonable_iv: float | None = None,
     skip_zero_bid: bool = True,
 ) -> dict:
     """
@@ -237,7 +238,8 @@ def fetch_and_convert(etf_code: str = "510300", market: str = "CN_EQUITY") -> di
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     etf_code = sys.argv[1] if len(sys.argv) > 1 else "510300"
     standardized = fetch_and_convert(etf_code)
     print(json.dumps(standardized, indent=2, ensure_ascii=False))

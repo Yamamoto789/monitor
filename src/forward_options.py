@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 import math
-from typing import Any
+from typing import Any, TypeGuard
 
 from market_sessions import session_cutoff
 
@@ -15,7 +15,7 @@ FILTER_REASONS = (
     "stale_quote", "adjusted_contract_unreliable",
 )
 
-DEFAULT_ELIGIBILITY = {
+DEFAULT_ELIGIBILITY: dict = {
     "minimum_dte": 270,
     "minimum_oi": 1,
     "minimum_volume": 1,
@@ -42,7 +42,7 @@ DEFAULT_ELIGIBILITY = {
 }
 
 
-def _dt(value) -> datetime:
+def _dt(value: Any) -> datetime:
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     if parsed.tzinfo is None:
         raise ValueError("forward-options timestamps must be timezone-aware")
@@ -65,7 +65,7 @@ def _vega_per_point(contract: dict) -> float | None:
     return None
 
 
-def _number(value: Any) -> bool:
+def _number(value: Any) -> TypeGuard[float]:
     return isinstance(value, (int, float)) and math.isfinite(float(value))
 
 
@@ -128,11 +128,11 @@ class ForwardOptionsEligibilityFilter:
                 reasons.append("adjusted_contract_unreliable")
         if requirements.get("enforce_quote_quality") or requirements.get("require_nonzero_quote"):
             bid, ask = row.get("bid"), row.get("ask")
-            valid_quote = _number(bid) and _number(ask) and float(bid) >= 0 and float(ask) >= float(bid)
+            valid_quote = _number(bid) and _number(ask) and bid >= 0 and ask >= bid
             if requirements.get("require_nonzero_quote") and (
-                    not valid_quote or (float(bid) == 0 and float(ask) == 0)):
+                    not valid_quote or (bid == 0 and ask == 0)):
                 reasons.append("zero_quote")
-            if valid_quote and requirements.get("enforce_quote_quality"):
+            if valid_quote and bid is not None and ask is not None and requirements.get("enforce_quote_quality"):
                 width = float(ask) - float(bid)
                 midpoint = (float(ask) + float(bid)) / 2
                 max_abs = self.config.get("maximum_bid_ask_width_abs")
@@ -155,7 +155,7 @@ class ForwardOptionsEligibilityFilter:
                     candidates.append(row)
             except (KeyError, TypeError, ValueError):
                 continue
-        eligible = {}
+        eligible: dict = {}
         metric_reasons = {}
         for metric in self.metric_requirements:
             eligible[metric] = []
@@ -200,6 +200,13 @@ class ForwardOptionsEligibilityFilter:
         }
 
 
+def _delta(row: dict) -> float:
+    value = (row.get("greeks") or {}).get("delta", row.get("delta"))
+    if not _number(value):
+        raise ValueError("Eligible delta contract requires a finite delta")
+    return float(value)
+
+
 def _aggregate(rows: list[dict], spot: float, delta_rows: list[dict] | None = None,
                vega_contracts: list[dict] | None = None) -> dict:
     delta_rows = rows if delta_rows is None else delta_rows
@@ -207,11 +214,10 @@ def _aggregate(rows: list[dict], spot: float, delta_rows: list[dict] | None = No
     oi = sum(float(row["open_interest"]) for row in rows)
     call_oi = sum(float(row["open_interest"]) for row in rows if row["type"] == "call")
     valid_spot = _number(spot) and float(spot) > 0
-    delta_equivalent = sum(abs(float((row.get("greeks") or {}).get("delta", row.get("delta"))))
+    delta_equivalent = sum(abs(_delta(row))
                            * float(row.get("open_interest") or 0)
                            * float(row["multiplier"]) * float(spot) for row in delta_rows) if valid_spot else None
-    vega_rows = [(row, _vega_per_point(row)) for row in vega_contracts]
-    vega_rows = [(row, vega) for row, vega in vega_rows if vega is not None]
+    vega_rows = [(row, vega) for row in vega_contracts if (vega := _vega_per_point(row)) is not None]
     vega = sum(vega * float(row.get("open_interest") or 0) * float(row.get("multiplier", 100))
                for row, vega in vega_rows)
     return {
@@ -241,7 +247,7 @@ def long_dated_footprint(contracts: list[dict], spot: float, as_of: str | dateti
         "270_364d": [row for row in oi_rows if minimum_dte <= _dte(row["expiration"], as_of_dt) < 365],
         "365d_plus": [row for row in oi_rows if _dte(row["expiration"], as_of_dt) >= 365],
     }
-    def metric_bucket(metric_rows, bucket_rows):
+    def metric_bucket(metric_rows: list, bucket_rows: list) -> list[dict]:
         keys = {(row.get("expiration"), row.get("strike"), row.get("type")) for row in bucket_rows}
         return [row for row in metric_rows
                 if (row.get("expiration"), row.get("strike"), row.get("type")) in keys]
@@ -282,7 +288,7 @@ def _opening_directional_details(records: list[dict], metric: str,
     unit = "SHARES" if metric == "delta" else "USD_PER_1_VOL_POINT"
     missing_key = f"missing_{metric}_records"
     if data_mode != "DIRECTIONAL_OPEN_CLOSE_MODE":
-        result = {"value": None, "partial_value": None, "total": None,
+        result: dict = {"value": None, "partial_value": None, "total": None,
                 "status": "UNAVAILABLE", "reason": "DIRECTIONAL_OPEN_CLOSE_MODE_REQUIRED",
                 "eligible_records": 0, missing_key: 0, "coverage": None,
                 "by_participant": {}, "participant_coverage": None, "unit": unit}
@@ -378,9 +384,8 @@ def _opening_directional_details(records: list[dict], metric: str,
     known_open_close = total_records - counts["excluded_missing_open_close"]
     side_known = sum(str(row.get("side") or "").lower() in {"buy", "sell"}
                      for row in opening_candidates)
-    valid_sizes = sum(_number(row.get("contracts", row.get("amount", row.get("size"))))
-                      and float(row.get("contracts", row.get("amount", row.get("size")))) > 0
-                      for row in opening_candidates)
+    sizes = (row.get("contracts", row.get("amount", row.get("size"))) for row in opening_candidates)
+    valid_sizes = sum(_number(size) and size > 0 for size in sizes)
     coverage_components = {
         "open_close_coverage": known_open_close / total_records if total_records else None,
         "side_classification_coverage": side_known / denominator if denominator else None,
@@ -624,7 +629,7 @@ def constant_one_year_atm_iv_details(contracts: list[dict], as_of: datetime, *,
             "lower_dte": left[0], "upper_dte": right[0], **diagnostic}
 
 
-def constant_one_year_atm_iv(contracts: list[dict], as_of: datetime, **kwargs) -> float | None:
+def constant_one_year_atm_iv(contracts: list[dict], as_of: datetime, **kwargs: Any) -> float | None:
     return constant_one_year_atm_iv_details(contracts, as_of, **kwargs)["value"]
 
 
@@ -673,7 +678,7 @@ def _historical_footprints(snapshot: dict, as_of: datetime,
     return sorted(deduped, key=lambda item: item[0]), missing_spot, snapshot_count
 
 
-def _change(current, prior) -> tuple[float | None, float | None, str | None]:
+def _change(current: float | None, prior: float | None) -> tuple[float | None, float | None, str | None]:
     if not _number(current) or not _number(prior):
         return None, None, "UNAVAILABLE"
     absolute = float(current) - float(prior)
@@ -682,7 +687,9 @@ def _change(current, prior) -> tuple[float | None, float | None, str | None]:
     return absolute, float(current) / float(prior) - 1, None
 
 
-def _prior(rows, as_of: datetime, sessions: int, holidays: set[date] | None = None):
+def _prior(
+    rows: list[tuple], as_of: datetime, sessions: int, holidays: set[date] | None = None
+) -> tuple | None:
     cutoff = session_cutoff(as_of.date(), sessions, holidays)
     eligible = [row for row in rows if row[0].date() <= cutoff]
     return eligible[-1] if eligible else None
@@ -690,7 +697,7 @@ def _prior(rows, as_of: datetime, sessions: int, holidays: set[date] | None = No
 
 def _directional_windows(snapshot: dict, as_of: datetime,
                          current_details: dict) -> list[dict]:
-    windows = []
+    windows: list[dict] = []
     for item in snapshot.get("historical_directional", []):
         try:
             observed = _dt(item["as_of"])
@@ -791,7 +798,7 @@ def compute_forward_options(snapshot: dict, minimum_history: int = 5,
         snapshot.get("open_close", []), source_data_mode)
     directional_delta = directional_details["value"]
     directional = directional_details["status"] == "AVAILABLE"
-    recent = expansion["5d"]
+    recent: dict = expansion["5d"]
     evidence_fields = ("oi_growth_pct", "delta_oi_growth_pct", "vega_growth_pct")
     expansion_support = sum(isinstance(recent.get(name), (int, float)) and recent[name] > 0
                             for name in evidence_fields)
@@ -825,7 +832,7 @@ def compute_forward_options(snapshot: dict, minimum_history: int = 5,
     volatility_demand_signals = sum((
         isinstance(recent.get("vega_oi_per_vol_point"), (int, float))
         and recent["vega_oi_per_vol_point"] > 0,
-        isinstance(iv_momentum.get("5d"), (int, float)) and iv_momentum["5d"] > 0,
+        _number(iv_change := iv_momentum.get("5d")) and iv_change > 0,
         isinstance(directional_vega_details.get("value"), (int, float))
         and directional_vega_details["value"] > 0,
     ))

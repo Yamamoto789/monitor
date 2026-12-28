@@ -12,9 +12,10 @@ IV/VIX 只用作成本與風險濾網。方向由呼叫者選定的 playbook 表
 
 from __future__ import annotations
 
+from typing import Any
 import json
 import math
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from market_calendar import year_fraction_to_expiry
@@ -31,7 +32,7 @@ def load_strategy_params() -> dict:
         return json.load(handle)
 
 
-def _number(value, default=0.0) -> float:
+def _number(value: Any, default: float = 0.0) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return float(default)
     number = float(value)
@@ -137,7 +138,8 @@ def select_contract(
     """選出最低分的合約；分數越低代表越接近目標且價差越窄。"""
     as_of = normalized["timestamp"]
     market = normalized["market"]
-    candidates, rejected = [], Counter()
+    candidates = []
+    rejected: Counter[str] = Counter()
     for option in normalized.get("options") or []:
         if expiration is not None and option.get("expiration") != expiration:
             continue
@@ -153,7 +155,7 @@ def select_contract(
             selector=selector,
         )
         if candidate is None:
-            rejected[reason] += 1
+            rejected[reason or "unspecified"] += 1
         else:
             candidates.append(candidate)
     candidates.sort(key=lambda row: (
@@ -179,7 +181,7 @@ def _select_risk_reversal_pair(normalized: dict, config: dict, target_dte: int) 
         if option.get("expiration")
     })
     pairs = []
-    rejected = Counter()
+    rejected: Counter[str] = Counter()
     for expiration in by_expiration:
         try:
             dte = _days_to_expiry(expiration, as_of, market)
@@ -370,7 +372,7 @@ def _aggregate_greeks(
     black76: bool,
     underlying_units: float = 0,
 ) -> dict:
-    totals = Counter()
+    totals: dict[str, float] = defaultdict(float)
     totals["delta"] = underlying_units
     for leg in legs:
         option = leg["option"]
@@ -596,7 +598,7 @@ def plan_strategy(
                 "selection_audit": selection_audit,
             }
 
-    def premium_per_unit(row, side):
+    def premium_per_unit(row: dict, side: int) -> float:
         execution_quote = row["quote"]["ask"] if side > 0 else row["quote"]["bid"]
         return _premium_unit_value(execution_quote, spot, quote_mode)
 

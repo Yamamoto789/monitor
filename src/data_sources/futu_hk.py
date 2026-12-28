@@ -15,6 +15,8 @@ standard-library-only core.
 
 from __future__ import annotations
 
+from typing import Any
+from collections.abc import Iterator
 import json
 import math
 import os
@@ -66,7 +68,7 @@ def canonical_symbol(symbol: str) -> str:
     return f"{code:04d}.HK"
 
 
-def _records(value) -> list[dict]:
+def _records(value: Any) -> list[dict]:
     """Accept a pandas DataFrame or already-materialized records."""
     if value is None:
         return []
@@ -86,12 +88,13 @@ def _ensure_ok(result: tuple, action: str) -> list[dict]:
     return _records(data)
 
 
-def _open_quote_context():
+def _open_quote_context() -> Any:
+    from importlib import import_module
     try:
-        from futu import OpenQuoteContext
+        OpenQuoteContext = import_module("futu").OpenQuoteContext
     except ImportError:
         try:
-            from moomoo import OpenQuoteContext
+            OpenQuoteContext = import_module("moomoo").OpenQuoteContext
         except ImportError as exc:
             raise RuntimeError(
                 "尚未安裝 Futu/Moomoo OpenAPI SDK；請執行 `python3 -m pip install futu-api`，"
@@ -115,7 +118,7 @@ def _open_quote_context():
         ) from exc
 
 
-def _batches(values: list[str], size: int):
+def _batches(values: list[str], size: int) -> Iterator[list[str]]:
     for index in range(0, len(values), size):
         yield values[index:index + size]
 
@@ -123,7 +126,7 @@ def _batches(values: list[str], size: int):
 def fetch_raw(
     symbol: str,
     *,
-    quote_ctx=None,
+    quote_ctx: Any = None,
     as_of: date | None = None,
     horizon_days: int | None = None,
     snapshot_batch_size: int | None = None,
@@ -197,7 +200,7 @@ def fetch_raw(
             context.close()
 
 
-def _float(value):
+def _float(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -207,12 +210,12 @@ def _float(value):
     return parsed if math.isfinite(parsed) else None
 
 
-def _integer(value, default=0) -> int:
+def _integer(value: Any, default: int = 0) -> int:
     parsed = _float(value)
     return int(parsed) if parsed is not None and parsed >= 0 else default
 
 
-def _option_type(value) -> str | None:
+def _option_type(value: Any) -> str | None:
     normalized = str(value).strip().upper()
     if normalized in {"CALL", "C", "1", "OPTIONTYPE.CALL"}:
         return "call"
@@ -221,7 +224,7 @@ def _option_type(value) -> str | None:
     return None
 
 
-def _date(value) -> str | None:
+def _date(value: Any) -> str | None:
     if value is None:
         return None
     text = str(value).strip().replace("/", "-")
@@ -231,7 +234,7 @@ def _date(value) -> str | None:
         return None
 
 
-def _timestamp(value, fallback: str) -> str:
+def _timestamp(value: Any, fallback: str) -> str:
     if not value or str(value).upper() == "N/A":
         return fallback
     text = str(value).strip().replace(" ", "T")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import tzinfo
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
@@ -14,9 +15,12 @@ NEW_YORK = ZoneInfo("America/New_York")
 TOKYO = ZoneInfo("Asia/Tokyo")
 
 
-def parse_market_timestamp(value: str | date | datetime, *,
-                           default_timezone=UTC,
-                           date_only_time: time = time(23, 59, 59, 999999)) -> datetime:
+def parse_market_timestamp(
+    value: str | date | datetime,
+    *,
+    default_timezone: tzinfo = UTC,
+    date_only_time: time = time(23, 59, 59, 999999),
+) -> datetime:
     """Parse a market timestamp without losing its time or UTC offset.
 
     Legacy date-only records use an explicit end-of-day fallback in the
@@ -40,17 +44,24 @@ def parse_market_timestamp(value: str | date | datetime, *,
     return parsed
 
 
-def normalize_utc(value: str | date | datetime, *, default_timezone=UTC,
-                  date_only_time: time = time(23, 59, 59, 999999)) -> datetime:
+def normalize_utc(
+    value: str | date | datetime,
+    *,
+    default_timezone: tzinfo = UTC,
+    date_only_time: time = time(23, 59, 59, 999999),
+) -> datetime:
     return parse_market_timestamp(
         value, default_timezone=default_timezone,
         date_only_time=date_only_time).astimezone(UTC)
 
 
-def is_available_at(available_value: str | date | datetime | None,
-                    as_of_timestamp: str | date | datetime,
-                    *, publication_timezone=UTC,
-                    as_of_timezone=UTC) -> bool:
+def is_available_at(
+    available_value: str | date | datetime | None,
+    as_of_timestamp: str | date | datetime,
+    *,
+    publication_timezone: tzinfo = UTC,
+    as_of_timezone: tzinfo = UTC,
+) -> bool:
     if available_value is None or str(available_value).strip() == "":
         return False
     return normalize_utc(available_value, default_timezone=publication_timezone) <= normalize_utc(
@@ -74,6 +85,11 @@ class PublicationTiming:
     available_at: datetime | None
     publication_quality: str
     policy_name: str
+
+    def require_available_at(self) -> datetime:
+        if self.available_at is None:
+            raise ValueError(f"No availability timestamp for {self.policy_name} on {self.observation_date}")
+        return self.available_at
 
     def as_dict(self) -> dict:
         return {
@@ -274,7 +290,7 @@ class FedH8PublicationPolicy:
     business_calendar: UsFederalCalendar = UsFederalCalendar()
     policy_quality: str = PublicationQuality.OFFICIAL_RULE.value
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.release_calendar is None:
             object.__setattr__(self, "release_calendar", FedH8ReleaseCalendar())
 
@@ -282,10 +298,10 @@ class FedH8PublicationPolicy:
         actual = self.release_calendar.release_for(observation_date)
         if actual is not None:
             return datetime.combine(actual, time(16, 15), NEW_YORK)
-        # H.8 observations are Wednesday levels released on the associated
+        # H.8 observations are Wednesday levels released on the following week’s
         # Friday. When Friday is a federal holiday, the official rule moves
         # the release to Thursday at the same time.
-        friday = observation_date + timedelta(days=(4 - observation_date.weekday()) % 7)
+        friday = observation_date + timedelta(days=7 + (4 - observation_date.weekday()) % 7)
         release_day = friday if self.business_calendar.is_business_day(friday) else friday - timedelta(days=1)
         while not self.business_calendar.is_business_day(release_day):
             release_day -= timedelta(days=1)

@@ -10,8 +10,9 @@ volume masquerade as executable liquidity:
 
 from __future__ import annotations
 
+from typing import Any
 import math
-from datetime import datetime, timezone
+from datetime import tzinfo, datetime, timezone
 from statistics import mean
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -25,7 +26,7 @@ US_HEDGE_INSTRUMENTS = {
 def hedge_instrument(symbol: str, source: str) -> dict:
     """Resolve the tradable instrument used to measure hedge liquidity."""
     root = str(symbol).strip().upper().lstrip("_^")
-    if source == "cboe":
+    if source in {"cboe","marketdata"}:
         instrument = US_HEDGE_INSTRUMENTS.get(root, root)
         return {
             "symbol": instrument,
@@ -39,7 +40,7 @@ def hedge_instrument(symbol: str, source: str) -> dict:
     return {"symbol": root, "kind": "underlying", "is_proxy": False}
 
 
-def _instant(value) -> datetime | None:
+def _instant(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
@@ -47,7 +48,7 @@ def _instant(value) -> datetime | None:
     return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
 
 
-def _positive(value) -> float | None:
+def _positive(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     number = float(value)
@@ -74,6 +75,7 @@ def average_daily_dollar_volume(
     as_of = _instant(as_of_timestamp)
     if as_of is None:
         raise ValueError("invalid ADV as-of timestamp")
+    market_timezone: tzinfo
     try:
         market_timezone = ZoneInfo(str(history.get("timezone") or "UTC"))
     except (ZoneInfoNotFoundError, ValueError):
@@ -149,7 +151,7 @@ def order_book_depth_within_band(
     if quantity_unit not in {"base", "quote"}:
         raise ValueError("quantity_unit must be base or quote")
 
-    def levels(rows):
+    def levels(rows: list) -> list[tuple[float, float]]:
         parsed = []
         for row in rows or []:
             try:
@@ -171,7 +173,7 @@ def order_book_depth_within_band(
 
     lower, upper = reference * (1 - band), reference * (1 + band)
 
-    def notional(price, size):
+    def notional(price: float, size: float) -> float:
         return price * size if quantity_unit == "base" else size
 
     bid_depth = sum(notional(price, size) for price, size in bid_levels if lower <= price <= reference)

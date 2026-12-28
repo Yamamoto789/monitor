@@ -68,6 +68,8 @@ Monitor 可獨立運行。頁面中的 Option 連結指向另一個本機服務�
 ### 讀取真實資料前
 
 - 查看每個區塊的來源、觀測日、發布時間與覆蓋率。`PARTIAL` 表示資料不完整，`UNAVAILABLE` 表示無可用結果。缺值不能當作零。
+- 在本機頁面按「查看 SPX 未平倉量與成交量」可讀取 OCC 公開報表。若要計算 Gamma 或 GEX，請按[期權報價設定](MAINTENANCE.md#spx-公開資料與授權報價)接入授權期權鏈。OCC 摘要缺少逐合約買賣報價和隱含波動率。
+- 執行 `python3 -B scripts/check_market_data.py` 可連線檢查 SPX、SPY 和 VIX 日線是否更新至最近已收盤的交易日。這項檢查不寫入快照。
 - [市場結構 CSV](examples/market_structure_inputs_template.csv) 和 [槓桿 ETF CSV](examples/leveraged_etf_inputs_template.csv) 提供匯入格式範例。授權檔與憑證請留在本機。
 - 公開資料可能延遲或修訂。CTA 和 ETF 賣壓含模型假設，無法直接觀察機構的實際交易。分數未經完整歷史績效校準。
 

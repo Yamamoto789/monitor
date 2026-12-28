@@ -13,12 +13,13 @@ input schema（normalize.py 吃的格式）。
 - IB_BAO 同一時間只會盯著一檔 symbol，所以每次呼叫都要先切換，不能省略；
   切換本身需要幾秒鐘（IB_BAO 要重新跟 IBKR 訂閱新合約），比 cboe.py 慢
 - IB_BAO 服務沒開、或 IBKR Gateway 沒連線時，watch/metrics 兩個請求都會失敗，
-  這個 adapter 只負責誠實丟出例外，退回 cboe 的決定留給呼叫端（main.py）
+  失敗時回報錯誤，避免把不同來源的資料混入 IBKR 快取
 """
 
 import json
 import urllib.error
 import urllib.request
+from data_sources.http_client import urlopen
 
 IB_BAO_BASE_URL = "http://127.0.0.1:8000"
 WATCH_TIMEOUT_SECONDS = 30.0
@@ -29,12 +30,12 @@ def _switch_symbol(symbol: str, timeout: float = WATCH_TIMEOUT_SECONDS) -> None:
     url = f"{IB_BAO_BASE_URL}/api/watch/{symbol.strip().upper()}"
     req = urllib.request.Request(url, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urlopen(req, timeout=timeout) as resp:
             resp.read()
     except urllib.error.HTTPError as exc:
         try:
             detail = json.loads(exc.read().decode("utf-8")).get("detail", str(exc))
-        except (TimeoutError, json.JSONDecodeError) as e:
+        except (TimeoutError, json.JSONDecodeError):
             detail = str(exc)
         raise RuntimeError(f"IB_BAO 無法切換到 '{symbol}': {detail}") from exc
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
@@ -47,7 +48,7 @@ def fetch_raw(symbol: str, timeout: float = METRICS_TIMEOUT_SECONDS) -> list:
 
     url = f"{IB_BAO_BASE_URL}/api/metrics?symbol={symbol.strip().upper()}"
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
+        with urlopen(url, timeout=timeout) as resp:
             rows = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"IB_BAO 服務無法連線（{IB_BAO_BASE_URL}）：{exc}") from exc
@@ -167,7 +168,8 @@ def fetch_and_convert(symbol: str, market: str = "US_EQUITY") -> dict:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     symbol = sys.argv[1] if len(sys.argv) > 1 else "AAPL"
     standardized = fetch_and_convert(symbol)
     print(json.dumps(standardized, indent=2, ensure_ascii=False))

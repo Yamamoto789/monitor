@@ -37,7 +37,7 @@ def _oi_walls(options: list, as_of_date: str, near_days: int | None, top_n: int,
               spot: float, near_spot_pct: float, market: str = "US_EQUITY",
               minimum_dte: int = 0) -> list:
     """近端到期日且位於現價帶內，Put/Call 各取前 top_n 大 OI。"""
-    walls = {}
+    walls: dict = {}
     for opt in options:
         exp = opt.get("expiration", "")
         oi = opt.get("open_interest") or 0
@@ -138,7 +138,8 @@ def _cluster_oi_zones(strikes: list[dict], side: str, spot: float,
     gaps = [right - left for left, right in zip(all_strikes, all_strikes[1:]) if right > left]
     typical_gap = sorted(gaps)[len(gaps) // 2] if gaps else 0
     adjacency = typical_gap * float(params.get("oi_zone_adjacency_multiple", 1.5))
-    clusters, current = [], []
+    clusters = []
+    current: list = []
     for row in selected:
         if current and row["strike"] - current[-1]["strike"] > adjacency:
             clusters.append(current)
@@ -196,7 +197,7 @@ def _horizon_oi_profile(normalized: dict, horizon: str, scope: dict,
     minimum_dte = int(scope.get("minimum_dte", 0))
     maximum_dte = (None if scope.get("maximum_dte") is None
                    else int(scope["maximum_dte"]))
-    by_strike = {}
+    by_strike: dict = {}
     expirations = set()
     oi_available_at = []
     for option in normalized.get("options", []):
@@ -237,7 +238,7 @@ def _horizon_oi_profile(normalized: dict, horizon: str, scope: dict,
     call_wall_row = max(call_candidates, key=lambda row: row["call_open_interest"], default=None)
     put_wall_row = max(put_candidates, key=lambda row: row["put_open_interest"], default=None)
 
-    def wall(row, side, total):
+    def wall(row: dict | None, side: str, total: float) -> dict | None:
         if row is None or row[f"{side}_open_interest"] <= 0:
             return None
         value = row[f"{side}_open_interest"]
@@ -249,7 +250,7 @@ def _horizon_oi_profile(normalized: dict, horizon: str, scope: dict,
 
     call_wall = wall(call_wall_row, "call", call_total)
     put_wall = wall(put_wall_row, "put", put_total)
-    gamma_by_strike = {}
+    gamma_by_strike: dict[float, float] = {}
     for option in normalized.get("options", []):
         gamma = (option.get("greeks") or {}).get("gamma", option.get("gamma"))
         if isinstance(gamma, (int, float)):
@@ -286,7 +287,7 @@ def _horizon_oi_profile(normalized: dict, horizon: str, scope: dict,
     }
 
 
-def build_oi_profile(normalized: dict, params: dict = None,
+def build_oi_profile(normalized: dict, params: dict | None = None,
                      context: dict | None = None) -> dict:
     """建立與 OI Wall 相同近端期限口徑的逐履約價 Call/Put OI 分布。"""
     if params is None:
@@ -301,11 +302,10 @@ def build_oi_profile(normalized: dict, params: dict = None,
     # scope_normalized_chain already selected the contracts. A second legacy
     # near-expiry cap would make 91+ and exact-expiry profiles appear empty.
     if selected_mode != "all":
-        selected_minimum = selected_scope.get("minimum_dte")
-        selected_minimum = 0 if selected_minimum is None else int(selected_minimum)
+        selected_minimum = int(selected_scope.get("minimum_dte") or 0)
         selected_maximum = selected_scope.get("maximum_dte")
     near_spot_pct = float(params.get("oi_wall_near_spot_pct", 0.05))
-    by_strike = {}
+    by_strike: dict = {}
     expirations = set()
     for opt in normalized.get("options", []):
         expiration = opt.get("expiration", "")
@@ -353,7 +353,7 @@ def build_oi_profile(normalized: dict, params: dict = None,
     actionable_call_wall = max(
         actionable_call_candidates, key=lambda row: row["call_open_interest"], default=None)
 
-    def primary_wall(row, side, side_total):
+    def primary_wall(row: dict | None, side: str, side_total: float) -> dict | None:
         if row is None:
             return None
         oi = row[f"{side}_open_interest"]
@@ -408,7 +408,7 @@ def build_oi_profile(normalized: dict, params: dict = None,
     }
 
 
-def build_levels(normalized: dict, exposure: dict, params: dict = None) -> list:
+def build_levels(normalized: dict, exposure: dict, params: dict | None = None) -> list:
     """
     主入口:吃 normalize_options_chain() 輸出與 compute_exposure() 輸出,
     回傳統一形狀的 levels[]（依 price 升冪排序）。
@@ -467,8 +467,7 @@ def build_levels(normalized: dict, exposure: dict, params: dict = None) -> list:
     wall_minimum = 0
     wall_maximum = params["oi_wall_near_days"]
     if selected_mode != "all":
-        wall_minimum = selected_scope.get("minimum_dte")
-        wall_minimum = 0 if wall_minimum is None else int(wall_minimum)
+        wall_minimum = int(selected_scope.get("minimum_dte") or 0)
         wall_maximum = selected_scope.get("maximum_dte")
     levels.extend(_oi_walls(
         normalized["options"], as_of_date, wall_maximum,

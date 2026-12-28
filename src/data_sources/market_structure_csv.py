@@ -7,26 +7,29 @@ unrelated channels onto a shared date or frequency.
 
 from __future__ import annotations
 
+from typing import Any
 import csv
 import math
 from pathlib import Path
 
+from data_sources.publication import normalize_utc
 from market_structure import parse_as_of
+from structure.contracts import ConfiguredInputs, ConfiguredPayload, InputRow
 
 
 REQUIRED_FIELDS = {"market", "channel_id", "metric", "as_of", "value"}
 SUPPORTED_MARKETS = {"US_EQUITY", "KR_EQUITY"}
 
 
-def _clean_text(value) -> str:
+def _clean_text(value: Any) -> str:
     return str(value or "").strip()
 
 
-def load_market_structure_csv(path) -> dict:
+def load_market_structure_csv(path: str | Path) -> ConfiguredInputs:
     """Load valid channels while retaining channel-local validation errors.
 
     Required columns are ``market,channel_id,metric,as_of,value``. Optional
-    columns: ``entity,unit,source_name,frequency,methodology_type,limitations``.
+    columns: ``published_at,entity,unit,source_name,frequency,methodology_type,limitations``.
     Duplicate channel/entity/metric/date rows are rejected within that channel.
     """
     csv_path = Path(path)
@@ -41,7 +44,7 @@ def load_market_structure_csv(path) -> dict:
     if not source_rows:
         raise ValueError("market-structure CSV 沒有資料列")
 
-    grouped: dict[str, list[dict]] = {}
+    grouped: dict[str, list[InputRow]] = {}
     errors: dict[str, list[str]] = {}
     seen: dict[str, set[tuple[str, str, str]]] = {}
     for line_number, row in enumerate(source_rows, start=2):
@@ -57,6 +60,12 @@ def load_market_structure_csv(path) -> dict:
                 raise ValueError("metric is blank")
             if parse_as_of(as_of) is None:
                 raise ValueError(f"invalid as_of {as_of or 'blank'}")
+            published = _clean_text(row.get("published_at"))
+            if published:
+                try:
+                    normalize_utc(published)
+                except ValueError as exc:
+                    raise ValueError(f"invalid published_at {published}") from exc
             value = float(row.get("value", ""))
             if not math.isfinite(value):
                 raise ValueError("value must be finite")
@@ -64,7 +73,7 @@ def load_market_structure_csv(path) -> dict:
             if identity in seen.setdefault(channel_id, set()):
                 raise ValueError(f"duplicate entity/metric/as_of {identity}")
             seen[channel_id].add(identity)
-            grouped.setdefault(channel_id, []).append({
+            observation: InputRow = {
                 "market": market,
                 "channel_id": channel_id,
                 "metric": metric,
@@ -76,11 +85,14 @@ def load_market_structure_csv(path) -> dict:
                 "frequency": _clean_text(row.get("frequency")) or "daily",
                 "methodology_type": _clean_text(row.get("methodology_type")) or "user_supplied_observed",
                 "limitations": [item.strip() for item in _clean_text(row.get("limitations")).split("|") if item.strip()],
-            })
+            }
+            if published:
+                observation["published_at"] = published
+            grouped.setdefault(channel_id, []).append(observation)
         except (TypeError, ValueError) as exc:
             errors.setdefault(channel_id, []).append(f"line {line_number}: {exc}")
 
-    channels = {}
+    channels: dict[str, ConfiguredPayload] = {}
     for channel_id, rows in grouped.items():
         if channel_id in errors:
             continue

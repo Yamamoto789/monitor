@@ -5,19 +5,26 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import os
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any
 
+from data_sources.http_client import urlopen
 from data_sources.observations import Observation, unavailable_observation
-from data_sources.publication import FedH8PublicationPolicy, UTC
-
+from data_sources.publication import (
+    NEW_YORK,
+    UTC,
+    FedH8PublicationPolicy,
+    UsFederalCalendar,
+)
 
 FRED_API = "https://api.stlouisfed.org/fred/series/observations"
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 
-SERIES_REGISTRY = {
+SERIES_REGISTRY: dict[str, dict] = {
     "SOFR": {"units": "percent", "frequency": "daily", "release_lag_business_days": 1, "fresh_days": 3},
     "IORB": {"units": "percent", "frequency": "daily", "release_lag_business_days": 0, "fresh_days": 3},
     "EFFR": {"units": "percent", "frequency": "daily", "release_lag_business_days": 1, "fresh_days": 3},
@@ -46,15 +53,15 @@ def _business_day_add(day: date, count: int) -> date:
     added = 0
     while added < count:
         result += timedelta(days=1)
-        if result.weekday() < 5:
+        if UsFederalCalendar().is_business_day(result):
             added += 1
     return result
 
 
-def _number(value):
+def _number(value: Any) -> float | None:
     try:
         parsed = float(value)
-        return parsed if parsed == parsed else None
+        return parsed if math.isfinite(parsed) else None
     except (TypeError, ValueError):
         return None
 
@@ -68,11 +75,17 @@ def _observation(series_id: str, raw_date: str, value: float, *, realtime_start:
     # vintage endpoint is configured, both API and CSV use the conservative lag.
     if spec.get("publication_policy") == "FED_H8":
         timing = H8_POLICY.resolve(observed)
-        published = timing.available_at
+        published = timing.require_available_at()
         publication_quality = timing.publication_quality
         publication_policy = (
             "verified Federal Reserve H.8 actual-release exceptions first; "
-            "otherwise official Friday 16:15 America/New_York rule with holiday adjustment")
+            "otherwise following week Friday 16:15 America/New_York rule with holiday adjustment")
+    elif series_id in {"DTWEXBGS", "DEXJPUS"}:
+        monday = observed + timedelta(days=7 - observed.weekday())
+        release = _business_day_add(monday - timedelta(days=1), 1)
+        published = datetime.combine(release, time(16, 15), NEW_YORK)
+        publication_quality = "OFFICIAL_RULE"
+        publication_policy = "Fed H.10, following Monday 16:15 ET or next business day"
     else:
         published_day = _business_day_add(observed, spec["release_lag_business_days"])
         published = datetime.combine(published_day, datetime.max.time(), UTC)
@@ -125,7 +138,7 @@ def parse_fred_payload(series_id: str, payload: str | bytes, *, api_json: bool,
     return sorted(rows, key=lambda row: row["observation_date"])
 
 
-def fetch_fred_series(series_id: str, *, timeout: int = 10,
+def fetch_fred_series(series_id: str, *, timeout: float = 10,
                       observation_start: str | None = None) -> list[dict]:
     if series_id not in SERIES_REGISTRY:
         raise KeyError(f"unregistered FRED series: {series_id}")
@@ -137,14 +150,14 @@ def fetch_fred_series(series_id: str, *, timeout: int = 10,
             query["observation_start"] = observation_start
         request = urllib.request.Request(FRED_API + "?" + urllib.parse.urlencode(query),
                                          headers={"User-Agent": "options-intelligence-macro/1.0"})
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urlopen(request, timeout=timeout) as response:
             return parse_fred_payload(series_id, response.read(), api_json=True)
     query = {"id": series_id}
     if observation_start:
         query["cosd"] = observation_start
     request = urllib.request.Request(FRED_CSV + "?" + urllib.parse.urlencode(query),
                                      headers={"User-Agent": "options-intelligence-macro/1.0"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return parse_fred_payload(series_id, response.read(), api_json=False)
 
 

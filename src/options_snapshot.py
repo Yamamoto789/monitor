@@ -6,6 +6,7 @@ need to, but analytics receive one normalized chain and explicit provenance.
 
 from __future__ import annotations
 
+from typing import Any
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -25,7 +26,7 @@ STRICT_RESEARCH_PIT = "STRICT_RESEARCH_PIT"
 PIT_MODES = {LIVE_DESCRIPTIVE, STRICT_RESEARCH_PIT}
 
 
-def _aware_iso(value, source_timezone: str | None = None) -> str | None:
+def _aware_iso(value: Any, source_timezone: str | None = None) -> str | None:
     if value in (None, ""):
         return None
     if isinstance(value, (int, float)):
@@ -38,6 +39,13 @@ def _aware_iso(value, source_timezone: str | None = None) -> str | None:
             raise ValueError("timezone-naive source timestamp requires source_timezone")
         parsed = parsed.replace(tzinfo=ZoneInfo(source_timezone))
     return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _required_timestamp(value: Any, source_timezone: str | None) -> str:
+    timestamp = _aware_iso(value, source_timezone)
+    if timestamp is None:
+        raise ValueError("Snapshot timestamp is required")
+    return timestamp
 
 
 def provider_roles(raw: dict | None) -> dict:
@@ -61,7 +69,7 @@ def _known_by_cutoff(record: dict, cutoff_dt: datetime,
     for field in ("published_at", "available_at", "fetched_at"):
         value = record.get(field)
         if value and datetime.fromisoformat(
-                _aware_iso(value, source_timezone).replace("Z", "+00:00")) > cutoff_dt:
+                _required_timestamp(value, source_timezone).replace("Z", "+00:00")) > cutoff_dt:
             return False
     return True
 
@@ -108,7 +116,7 @@ def _sanitize_oi_record(record: dict, cutoff_dt: datetime, source_timezone: str 
     known = _oi_available_at(output)
     try:
         if known and datetime.fromisoformat(
-                _aware_iso(known, source_timezone).replace("Z", "+00:00")) > cutoff_dt:
+                _required_timestamp(known, source_timezone).replace("Z", "+00:00")) > cutoff_dt:
             output["open_interest"] = None
             output["oi_pit_status"] = "NOT_YET_AVAILABLE"
         elif output.get("open_interest") is not None:
@@ -192,7 +200,7 @@ def _eligible_scheduled_events(records: list[dict], cutoff: str,
         try:
             known = record.get("published_at") or record.get("available_at") or record.get("fetched_at")
             if known and datetime.fromisoformat(
-                    _aware_iso(known, source_timezone).replace("Z", "+00:00")) > cutoff_dt:
+                    _required_timestamp(known, source_timezone).replace("Z", "+00:00")) > cutoff_dt:
                 continue
         except (TypeError, ValueError):
             continue
@@ -221,7 +229,7 @@ def _canonical_contract(option: dict, symbol: str, market: str) -> tuple[dict | 
                      or option.get("adjusted_contract_reliable") is False):
         return None, "adjusted_contract_unreliable_multiplier"
     if supplied_multiplier is None and market == "US_EQUITY":
-        multiplier = 100
+        multiplier = 100.0
         multiplier_source = "US_STANDARD_CONTRACT_CONVENTION"
     elif supplied_multiplier is None:
         return None, "missing_multiplier"
@@ -297,7 +305,7 @@ def _enrich_trades(trades: list[dict], contracts: list[dict], symbol: str,
                 (datetime.fromisoformat(observed_at.replace("Z", "+00:00")), contract))
     for rows in observations.values():
         rows.sort(key=lambda item: item[0])
-    diagnostics = {
+    diagnostics: dict = {
         "trade_count": len(trades), "matched_contract_count": 0,
         "greek_enriched_trade_count": 0, "future_greek_rejected_count": 0,
         "stale_greek_rejected_count": 0, "standard_contract_count": 0,
@@ -367,7 +375,7 @@ def _enrich_trades(trades: list[dict], contracts: list[dict], symbol: str,
                     value = (match.get("greeks") or {}).get(alias, match.get(alias))
                     if isinstance(value, (int, float)):
                         break
-            if isinstance(value, (int, float)):
+            if isinstance(value, (int, float)) and match_time is not None:
                 trade[name] = value
                 trade[f"{name}_source"] = "CHAIN_SNAPSHOT"
                 trade[f"{name}_as_of"] = match_time.isoformat().replace("+00:00", "Z")
@@ -381,7 +389,7 @@ def _enrich_trades(trades: list[dict], contracts: list[dict], symbol: str,
             trade["underlying_price"] = match.get("underlying_price") or match.get("spot")
         if match and trade.get("vega_unit") is None:
             trade["vega_unit"] = match.get("vega_unit")
-        if enriched_any:
+        if enriched_any and match_time is not None:
             diagnostics["greek_enriched_trade_count"] += 1
             trade["greeks_source"] = "CHAIN_SNAPSHOT"
             trade["greeks_as_of"] = match_time.isoformat().replace("+00:00", "Z")
@@ -412,29 +420,30 @@ def build_options_analytics_snapshot(normalized: dict, raw: dict | None = None, 
     source_timezone = (raw.get("source_timezone")
                        or (raw.get("source_metadata") or {}).get("source_timezone")
                        or (raw.get("source_metadata") or {}).get("timezone"))
-    as_of = _aware_iso(normalized["timestamp"], source_timezone)
+    as_of = _required_timestamp(normalized["timestamp"], source_timezone)
     fetched_at = _aware_iso(
         raw.get("fetched_at") or (raw.get("source_metadata") or {}).get("fetched_at") or as_of,
         source_timezone,
     )
 
     cutoff_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
-    contracts, exclusions = [], {}
+    contracts = []
+    exclusions: dict = {}
     for original in normalized.get("options", []):
         option = dict(original)
         try:
             revision_known = option.get("fetched_at")
-            if revision_known and datetime.fromisoformat(_aware_iso(revision_known, source_timezone).replace("Z", "+00:00")) > cutoff_dt:
+            if revision_known and datetime.fromisoformat(_required_timestamp(revision_known, source_timezone).replace("Z", "+00:00")) > cutoff_dt:
                 exclusions["revision_after_cutoff"] = exclusions.get("revision_after_cutoff", 0) + 1
                 continue
-            option = _sanitize_oi_record(
+            sanitized = _sanitize_oi_record(
                 option, cutoff_dt, source_timezone, pit_mode == STRICT_RESEARCH_PIT)
-            if option is None:
+            if sanitized is None:
                 raise ValueError("invalid OI availability timestamp")
         except (TypeError, ValueError):
             exclusions["invalid_contract_timestamp"] = exclusions.get("invalid_contract_timestamp", 0) + 1
             continue
-        contract, reason = _canonical_contract(option, symbol, market)
+        contract, reason = _canonical_contract(sanitized, symbol, market)
         if contract is None:
             exclusions[reason] = exclusions.get(reason, 0) + 1
         else:
@@ -496,9 +505,9 @@ def build_options_analytics_snapshot(normalized: dict, raw: dict | None = None, 
     source_metadata = raw.get("source_metadata") or {}
     chain_received = source_metadata.get("received_at_utc") or source_metadata.get("fetched_at") or fetched_at
     chain_source_as_of = source_metadata.get("source_timestamp_utc") or as_of
-    trade_times = [trade.get("trade_timestamp_utc") or _trade_time(trade, source_timezone)
+    timestamps = [trade.get("trade_timestamp_utc") or _trade_time(trade, source_timezone)
                    for trade in trades]
-    trade_times = [value for value in trade_times if value]
+    trade_times = [value for value in timestamps if value]
     open_close_times = []
     for row in open_close:
         try:
@@ -516,11 +525,11 @@ def build_options_analytics_snapshot(normalized: dict, raw: dict | None = None, 
                    "observed_latency_seconds": source_metadata.get("observed_latency_seconds")},
         "trades": {
             "as_of": max(trade_times, default=None),
-            "received_at_utc": max((trade.get("received_at_utc") for trade in trades
+            "received_at_utc": max((trade["received_at_utc"] for trade in trades
                                     if trade.get("received_at_utc")), default=None),
-            "fetched_at": max((trade.get("received_at_utc") for trade in trades
+            "fetched_at": max((trade["received_at_utc"] for trade in trades
                                if trade.get("received_at_utc")), default=None),
-            "observed_latency_seconds": max((trade.get("observed_latency_seconds") for trade in trades
+            "observed_latency_seconds": max((trade["observed_latency_seconds"] for trade in trades
                                              if isinstance(trade.get("observed_latency_seconds"), (int, float))),
                                             default=None),
         },
@@ -582,8 +591,8 @@ def build_options_analytics_snapshot(normalized: dict, raw: dict | None = None, 
             list(raw.get("historical_options") or []), as_of, source_timezone,
             pit_mode == STRICT_RESEARCH_PIT),
         "historical_directional": _pit_eligible_records(list(raw.get("historical_directional") or []), as_of, source_timezone),
-        "earnings_event": (_eligible_scheduled_events(
-            [raw["earnings_event"]], as_of, source_timezone) or [None])[0]
+        "earnings_event": next(iter(_eligible_scheduled_events(
+            [raw["earnings_event"]], as_of, source_timezone)), None)
         if raw.get("earnings_event") else None,
         "earnings_history": _pit_eligible_records(list(raw.get("earnings_history") or []), as_of, source_timezone),
         "consensus": (_pit_eligible_records([raw["consensus"]], as_of, source_timezone) or [None])[0] if raw.get("consensus") else None,

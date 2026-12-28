@@ -4,9 +4,6 @@
 set -u
 
 PROJECT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
-PORT=8788
-TARGET_URL="http://127.0.0.1:${PORT}/monitor"
-HEALTH_URL="http://127.0.0.1:${PORT}/health"
 LOG_FILE="$PROJECT_DIR/server.log"
 
 pause_and_exit() {
@@ -20,14 +17,18 @@ if [[ ! -f "$PROJECT_DIR/server.py" ]]; then
 fi
 
 VENV_PYTHON="$PROJECT_DIR/.venv/bin/python"
-if [[ -x "$VENV_PYTHON" ]] && "$VENV_PYTHON" -c 'import sys' >/dev/null 2>&1; then
+if [[ -x "$VENV_PYTHON" ]] && "$VENV_PYTHON" -c 'import sys; sys.exit(sys.version_info < (3,10))' >/dev/null 2>&1; then
   PYTHON_BIN="$VENV_PYTHON"
-elif command -v python3 >/dev/null 2>&1 && "$(command -v python3)" -c 'import sys' >/dev/null 2>&1; then
+elif command -v python3 >/dev/null 2>&1 && "$(command -v python3)" -c 'import sys; sys.exit(sys.version_info < (3,10))' >/dev/null 2>&1; then
   PYTHON_BIN="$(command -v python3)"
 else
-  echo "Monitor 啟動失敗：找不到可執行的 Python 3。"
+  echo "Monitor 啟動失敗：需要 Python 3.10 或更新版本。"
   pause_and_exit
 fi
+
+PORT="$("$PYTHON_BIN" -c 'import json, sys; print(int(json.load(open(sys.argv[1]))["port"]))' "$PROJECT_DIR/config/server_params.json")" || pause_and_exit
+TARGET_URL="http://127.0.0.1:${PORT}/monitor"
+HEALTH_URL="http://127.0.0.1:${PORT}/health"
 
 http_status() {
   curl -sS -o /dev/null -w '%{http_code}' --max-time 1 "$1" 2>/dev/null || true
@@ -41,7 +42,7 @@ if [[ "$health_status" != "000" ]]; then
     open "$TARGET_URL"
     exit 0
   fi
-  echo "Monitor 啟動失敗：8788 上已有服務回應（/health HTTP $health_status），但監控頁面不可用（HTTP $page_status）。"
+  echo "Monitor 啟動失敗：${PORT} 上已有服務回應（/health HTTP $health_status），但監控頁面不可用（HTTP $page_status）。"
   pause_and_exit
 fi
 

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import math
-from datetime import datetime, timezone
+from datetime import timezone
 
 from market_calendar import parse_timestamp
 
 
-def assess_data_quality(normalized: dict, source: str, params: dict, evaluated_at=None) -> dict:
+def assess_data_quality(
+    normalized: dict, source: str, params: dict, evaluated_at: str | datetime | None = None
+) -> dict:
     options = normalized.get("options", [])
     count = len(options)
     evaluated = parse_timestamp(evaluated_at or normalized["timestamp"])

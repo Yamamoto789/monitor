@@ -42,10 +42,12 @@ TAIFEX 特定格式知識（不可外洩到核心模組）：
   convert_to_standard_schema 與下游完全不用動。
 """
 
+from typing import Any
 import calendar
 import json
 import re
 import urllib.request
+from data_sources.http_client import urlopen
 from datetime import date, datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -101,7 +103,7 @@ def fetch_raw(product_id: str = "TXO", timeout: float = 15.0) -> dict:
         MIS_QUOTE_ENDPOINT, data=payload,
         headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
     if raw.get("RtCode") != "0" or not (raw.get("RtData") or {}).get("QuoteList"):
         raise ValueError(f"TAIFEX MIS 回傳異常 (RtCode={raw.get('RtCode')}, RtMsg={raw.get('RtMsg')})")
@@ -168,14 +170,14 @@ def resolve_expiration(disp_name: str, month: int, year_digit: int, as_of_year: 
 # 轉換主流程（IV 反推共用 data_sources/iv_inversion.py，MIS 不提供 IV）
 # ---------------------------------------------------------------------------
 
-def _to_float(value) -> float:
+def _to_float(value: Any) -> float:
     try:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
 
 
-def _quote_timestamp(summary_row: dict, quote_list: list) -> tuple:
+def _quote_timestamp(summary_row: dict | None, quote_list: list) -> tuple:
     """取快照時間戳：優先用彙總列的 CDate/CTime，缺 CTime 時以日盤收盤 13:45 代替"""
     cdate = (summary_row or {}).get("CDate") or max(
         (q.get("CDate") or "" for q in quote_list), default="")
@@ -194,7 +196,7 @@ def _quote_timestamp(summary_row: dict, quote_list: list) -> tuple:
 def convert_to_standard_schema(
     raw: dict,
     market: str = "TW_EQUITY",
-    max_reasonable_iv: float = None,
+    max_reasonable_iv: float | None = None,
     skip_zero_bid: bool = True,
 ) -> dict:
     """
@@ -314,7 +316,8 @@ def fetch_time_and_sales(product_id: str = "TXO") -> list:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     product = sys.argv[1] if len(sys.argv) > 1 else "TXO"
     standardized = fetch_and_convert(product)
     print(json.dumps(standardized, indent=2, ensure_ascii=False))

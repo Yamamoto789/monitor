@@ -1,5 +1,6 @@
 {
   "schema_version": "macro-liquidity-config/1.0",
+  "minimum_effective_coverage": 0.5,
   "composite_weights": {
     "funding_stress": 0.20,
     "reserve_scarcity": 0.17,

@@ -43,6 +43,7 @@ from zoneinfo import ZoneInfo
 import re
 import urllib.error
 import urllib.request
+from data_sources.http_client import urlopen
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -69,11 +70,11 @@ def load_data_source_params() -> dict:
 
 def _http_get_text(url: str, timeout: float) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("iso-8859-1", errors="replace")
 
 
-def fetch_raw(symbol: str = "HSI", as_of: date = None,
+def fetch_raw(symbol: str = "HSI", as_of: date | None = None,
               lookback_days: int = 8, timeout: float = 20.0) -> dict:
     """抓最近一個交易日的期權日報 + 期貨日報（往回找跳過週末/假日）"""
     report_map = {"HSI": ("hsio", "hsif")}  # 之後擴充：MHI/HTI/個股期權報告代碼
@@ -127,7 +128,7 @@ def second_last_weekday(year: int, month: int) -> date:
         day -= timedelta(days=1)
 
 
-def parse_series_line(line: str) -> dict:
+def parse_series_line(line: str) -> dict | None:
     """解析期權日報的單一系列行，回傳 dict；非系列行回傳 None。
     欄位取日盤時段的 O.Q.P./IV%/量與合併段的 OI。"""
     match = _SERIES_LINE_RE.match(line)
@@ -177,7 +178,7 @@ def parse_front_settlement(futures_report: str) -> float:
 def convert_to_standard_schema(
     raw: dict,
     market: str = "HK_EQUITY",
-    max_reasonable_iv: float = None,
+    max_reasonable_iv: float | None = None,
 ) -> dict:
     """
     把日報文本轉成標準 input schema（純函數，不打網路）。
@@ -256,7 +257,8 @@ def fetch_and_convert(symbol: str = "HSI", market: str = "HK_EQUITY") -> dict:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     symbol = sys.argv[1] if len(sys.argv) > 1 else "HSI"
     standardized = fetch_and_convert(symbol)
     print(json.dumps(standardized, indent=2, ensure_ascii=False))

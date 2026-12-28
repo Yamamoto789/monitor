@@ -2,7 +2,7 @@
 
 [返回專案首頁](README.md) · [操作線上 Demo](https://yamamoto789.github.io/monitor/)
 
-> **版本範圍**　這份文件保留從 `e020901` 開始的重構紀錄、開發版操作說明與本機驗證結果。Demo 和 README 可獨立更新。部分開發版模組、收集工具與測試可能尚未併入你下載的版本，請以所在分支的檔案為準。線上 Demo 僅提供合成資料。
+> **版本範圍**　這份文件記錄從 `e020901` 開始的重構、資料源修復與本機驗證結果。完整監控服務、[收集工具](scripts/)與[回歸測試](tests/)隨原始碼提供。線上 Demo 僅提供合成資料，本機快照與授權報價不隨倉庫分發。
 
 這個資料夾是可獨立執行的 Monitor 專案，服務資金流、槓桿、Momentum & Leadership、Market Structure 與宏觀流動性頁面。它使用自己的 `src/`、`config/`、`server.py` 與 `viz/`；這些檔案是從 Option 專案在建立時固定的引擎快照，之後可各自演進。Monitor 執行時不會從 Option 資料夾匯入程式、讀取其快取，或透過 symlink 依賴 Option。
 

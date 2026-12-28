@@ -18,6 +18,11 @@ def load_cftc_release_calendar(path: Path = CONFIG_PATH) -> dict:
     return payload
 
 
+def cftc_frequency(observation_date: str) -> str:
+    start = load_cftc_release_calendar()["semiweekly_start"]
+    return "semiweekly" if observation_date >= start else "weekly"
+
+
 def _in_protected_window(day: date, calendar: dict) -> bool:
     return any(date.fromisoformat(row["start"]) <= day <= date.fromisoformat(row["end"])
                for row in calendar.get("protected_exception_windows", []))
@@ -31,10 +36,10 @@ def cftc_publication_datetime(observation_date: str, calendar: dict | None = Non
     if release is None:
         if _in_protected_window(observed, calendar):
             raise ValueError(f"CFTC protected exception date is unmapped: {observation_date}")
-        if observed.weekday() != 1:
-            raise ValueError(
-                f"CFTC non-Tuesday observation requires an explicit release mapping: {observation_date}")
-        release = (observed + timedelta(days=3)).isoformat()
+        semiweekly = observed >= date.fromisoformat(calendar.get("semiweekly_start", "2026-12-14"))
+        if observed.weekday() not in ((0, 2) if semiweekly else (1,)):
+            raise ValueError(f"CFTC observation requires an explicit release mapping: {observation_date}")
+        release = (observed + timedelta(days=2 if semiweekly else 3)).isoformat()
     release_day = date.fromisoformat(release)
     release_time = time.fromisoformat(calendar.get("normal_release_time", "15:30:00"))
     return datetime.combine(release_day, release_time, ZoneInfo(calendar.get("timezone", "America/New_York")))

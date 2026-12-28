@@ -10,6 +10,8 @@ from data_sources.observations import point_in_time_series
 from data_sources.publication import normalize_utc
 from macro.methodology import component_id, methodology_for
 
+from market_stats import percentile as percentile
+
 
 SOURCE_QUALITY_SCORES = {
     "official_public": 1.0,
@@ -37,8 +39,11 @@ def pit(rows: list[dict] | None, as_of: str) -> list[dict]:
         if copy.get("published_at") and fresh_days is not None:
             age = (as_of_day - calendar_day(copy["published_at"])).days
             copy["age_days"] = age
-            copy["stale"] = age > int(fresh_days)
-            copy["freshness_score"] = observation_freshness_score(copy)
+            fallback = copy.get("provider_status") == "LAST_KNOWN_GOOD"
+            copy["stale"] = fallback or age > int(fresh_days)
+            copy.pop("freshness_score", None)
+            score = observation_freshness_score(copy)
+            copy["freshness_score"] = min(score or 0, 25) if fallback else score
         output.append(copy)
     return output
 
@@ -63,14 +68,14 @@ def observation_freshness_score(row: dict) -> float | None:
 
 def freshness_contract(rows: list[dict]) -> dict:
     available = [row for row in rows if row.get("status") == "AVAILABLE"]
-    scored = [(row, observation_freshness_score(row)) for row in available]
-    scored = [(row, score) for row, score in scored if score is not None]
+    candidates = ((row, observation_freshness_score(row)) for row in available)
+    scored = [(row, score) for row, score in candidates if score is not None]
     if not scored:
         return {"status": "UNAVAILABLE", "score": None, "stale": None,
                 "freshest_input": None, "stalest_input": None}
     score = mean(item[1] for item in scored)
     status = "FRESH" if score >= 80 else "WARNING" if score >= 50 else "STALE"
-    def detail(item):
+    def detail(item: tuple[dict, float]) -> dict:
         row, row_score = item
         return {"series_id": row.get("series_id"), "score": row_score,
                 "age_days": row.get("age_days"),
@@ -84,17 +89,6 @@ def freshness_contract(rows: list[dict]) -> dict:
 
 def values(rows: list[dict] | None, as_of: str) -> list[float]:
     return [float(row["value"]) for row in pit(rows, as_of) if row.get("value") is not None]
-
-
-def percentile(value: float | None, sample: list[float], *, absolute: bool = False) -> float | None:
-    if value is None:
-        return None
-    clean = sorted(abs(float(item)) if absolute else float(item) for item in sample
-                   if item is not None and math.isfinite(float(item)))
-    if not clean:
-        return None
-    target = abs(value) if absolute else value
-    return 100 * (sum(item < target for item in clean) + .5 * sum(item == target for item in clean)) / len(clean)
 
 
 def zscore(value: float | None, sample: list[float]) -> float | None:
@@ -152,7 +146,9 @@ def metric(value: float | None, sample: list[float], *, units: str, direction_de
     }
 
 
-def weighted_score(components: dict[str, float | None], weights: dict[str, float]) -> tuple[float | None, dict]:
+def weighted_score(
+    components: dict[str, float | None], weights: dict[str, float]
+) -> tuple[float | None, dict]:
     available = {name: float(value) for name, value in components.items()
                  if value is not None and name in weights}
     denominator = sum(weights[name] for name in available)
@@ -172,7 +168,7 @@ def component(name: str, score: float | None, *, direction_value: str, metrics: 
     latest = max((row for row in observations if row.get("status") == "AVAILABLE"
                   and (row.get("available_at") or row.get("published_at"))),
                  key=lambda row: normalize_utc(
-                     row.get("available_at") or row.get("published_at")).timestamp(),
+                     row.get("available_at") or row["published_at"]).timestamp(),
                  default=None)
     status = status or ("AVAILABLE" if score is not None else "UNAVAILABLE")
     method = methodology_for(name)
@@ -183,8 +179,8 @@ def component(name: str, score: float | None, *, direction_value: str, metrics: 
     freshness = freshness_contract(observations)
     stale = {str(row.get("series_id")) for row in observations
              if row.get("status") == "AVAILABLE"
-             and observation_freshness_score(row) is not None
-             and observation_freshness_score(row) < 50 and row.get("series_id")}
+             and (row_score := observation_freshness_score(row)) is not None
+             and row_score < 50 and row.get("series_id")}
     available_count = len(set(expected) & observed) if expected else len(observed)
     expected_count = len(expected) if expected else len(observed)
     completeness = available_count / expected_count if expected_count else (1.0 if score is not None else 0.0)

@@ -46,7 +46,7 @@ def build_market_positioning(
     market: str,
     symbol: str | None = None,
     *,
-    csv_path=None,
+    csv_path: str | Path | None = None,
     market_cap_usd: float | None = None,
     fetch_public: bool = True,
     fetchers: dict | None = None,

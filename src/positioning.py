@@ -7,11 +7,13 @@ so that downstream research can test those relationships without look-ahead clai
 
 from __future__ import annotations
 
+from typing import Any
 import math
+from market_stats import midrank_ratio
 from statistics import mean, median, pstdev
 
 
-def _number(value):
+def _number(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -21,7 +23,7 @@ def _number(value):
     return result if math.isfinite(result) else None
 
 
-def historical_statistics(current, history: list, minimum_history: int = 5) -> dict:
+def historical_statistics(current: float | None, history: list, minimum_history: int = 5) -> dict:
     """Return transparent percentile/z-score statistics without synthetic history."""
     current_value = _number(current)
     values = []
@@ -30,7 +32,7 @@ def historical_statistics(current, history: list, minimum_history: int = 5) -> d
         candidate = _number(candidate)
         if candidate is not None:
             values.append(candidate)
-    result = {
+    result: dict = {
         "sample_size": len(values),
         "minimum_history": minimum_history,
         "status": "insufficient_history",
@@ -45,9 +47,7 @@ def historical_statistics(current, history: list, minimum_history: int = 5) -> d
     result["standard_deviation"] = pstdev(values) if len(values) > 1 else 0.0
     if len(values) < minimum_history:
         return result
-    below = sum(value < current_value for value in values)
-    equal = sum(value == current_value for value in values)
-    result["percentile"] = (below + 0.5 * equal) / len(values)
+    result["percentile"] = midrank_ratio(current_value, values)
     if result["standard_deviation"]:
         result["zscore"] = (
             current_value - result["mean"]
@@ -56,14 +56,14 @@ def historical_statistics(current, history: list, minimum_history: int = 5) -> d
     return result
 
 
-def estimate_unwind_progress(peak, current, baseline) -> dict:
+def estimate_unwind_progress(peak: float | None, current: float | None, baseline: float | None) -> dict:
     """Estimate distance travelled from a leverage peak to a stated baseline.
 
     This reproduces the transparent part of the JPM-style framing.  It is not the
     bank's proprietary progress estimate and must not be labelled as such.
     """
     peak_value, current_value, baseline_value = map(_number, (peak, current, baseline))
-    if None in (peak_value, current_value, baseline_value):
+    if peak_value is None or current_value is None or baseline_value is None:
         return {"status": "unavailable", "progress": None,
                 "reason": "peak、current、baseline 必須都是有限數值"}
     distance = peak_value - baseline_value
@@ -83,7 +83,7 @@ def estimate_unwind_progress(peak, current, baseline) -> dict:
     }
 
 
-def classify_unwind(progress, thresholds: dict | None = None) -> str:
+def classify_unwind(progress: float | None, thresholds: dict | None = None) -> str:
     value = _number(progress)
     if value is None:
         return "unknown"
@@ -114,7 +114,7 @@ def summarize_korea_retail_leverage(observations: list[dict]) -> dict | None:
     if not relevant_ids.intersection(by_metric):
         return None
 
-    def value(metric_id):
+    def value(metric_id: str) -> float | None:
         return _number(by_metric.get(metric_id, {}).get("value"))
 
     thermometer = value("kr.retail_leverage_thermometer")

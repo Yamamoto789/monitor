@@ -37,13 +37,13 @@ def _moneyness_zone(trade: dict, deep_otm_threshold: float) -> str:
     )
 
 
-def _fmt_ts(ms) -> str:
+def _fmt_ts(ms: float) -> str:
     if not ms:
         return "?"
     return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def aggregate_flow(trades: list, params: dict = None) -> dict:
+def aggregate_flow(trades: list, params: dict | None = None) -> dict:
     """
     主入口：逐筆成交 -> 資金流報告。
     net_taker_volume = 主動買量 − 主動賣量（正 = 買方主動、追價掃貨）。
@@ -61,8 +61,8 @@ def aggregate_flow(trades: list, params: dict = None) -> dict:
 
     totals = {"buy_volume": 0.0, "sell_volume": 0.0, "block_volume": 0.0,
               "block_count": 0, "liquidation_count": 0, "sweep_volume": 0.0}
-    sweep_ids = set()  # 掃單以「簇」計數（一組跨所掃單 = 多筆成交）
-    by_contract = {}
+    sweep_ids: set = set()  # 掃單以「簇」計數（一組跨所掃單 = 多筆成交）
+    by_contract: dict = {}
     tail = {"left": {"net": 0.0, "buy": 0.0, "block": 0.0},   # 遠虛值 Put
             "right": {"net": 0.0, "buy": 0.0, "block": 0.0}}  # 遠虛值 Call
 
@@ -125,8 +125,9 @@ def aggregate_flow(trades: list, params: dict = None) -> dict:
     )[:top_n]
 
     net_total = totals["buy_volume"] - totals["sell_volume"]
+    span = f"{window['from']} ~ {window['to']}" if window else "時間不可用"
     parts = [
-        f"視窗內 {len(trades)} 筆成交（{window['from']} ~ {window['to']}），"
+        f"視窗內 {len(trades)} 筆成交（{span}），"
         f"taker 淨方向 {'買' if net_total >= 0 else '賣'}方主動 {abs(net_total):,.1f} 張"
         f"（大宗 {totals['block_count']} 筆 / {totals['block_volume']:,.1f} 張）"
     ]
@@ -163,7 +164,8 @@ def aggregate_flow(trades: list, params: dict = None) -> dict:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from data_sources.deribit_trades import fetch_and_convert
 

@@ -28,24 +28,24 @@ from market_calendar import year_fraction_to_expiry
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 
 
-def load_metrics_params():
+def load_metrics_params() -> dict:
     with open(CONFIG_DIR / "metrics_params.json", "r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def _group_by_expiration(options):
-    groups = {}
+def _group_by_expiration(options: list[dict]) -> dict:
+    groups: dict = {}
     for opt in options:
         groups.setdefault(opt["expiration"], []).append(opt)
     return dict(sorted(groups.items()))
 
 
-def _avg_iv(options):
+def _avg_iv(options: list[dict]) -> float | None:
     ivs = [o["iv"] for o in options if o.get("iv") is not None]
     return mean(ivs) if ivs else None
 
 
-def _atm_iv(options):
+def _atm_iv(options: list[dict]) -> float | None:
     atm = [o for o in options if o.get("moneyness_zone") == "ATM"]
     if atm:
         return _avg_iv(atm)
@@ -142,7 +142,7 @@ def determine_term_structure_shape(term_structure: list) -> dict:
 # 2. Skew Proxy
 # ---------------------------------------------------------------------------
 
-def _closest_by_target_delta(options: list, option_type: str, target_abs_delta: float):
+def _closest_by_target_delta(options: list, option_type: str, target_abs_delta: float) -> dict | None:
     candidates = [
         o for o in options
         if (
@@ -156,14 +156,22 @@ def _closest_by_target_delta(options: list, option_type: str, target_abs_delta: 
     return min(candidates, key=lambda o: abs(abs(o["greeks"]["delta"]) - target_abs_delta))
 
 
-def _build_skew_description(expiration, atm_iv, otm_put, otm_call, put_skew, call_skew, skew_direction):
-    if skew_direction == "put_skew":
+def _build_skew_description(
+    expiration: str,
+    atm_iv: float | None,
+    otm_put: dict | None,
+    otm_call: dict | None,
+    put_skew: float | None,
+    call_skew: float | None,
+    skew_direction: str,
+) -> str:
+    if skew_direction == "put_skew" and otm_put is not None:
         return (
             f"{expiration} 到期：約 delta {otm_put['greeks']['delta']:.2f} 的價外 Put"
             f"（履約價 {otm_put['strike']}）IV {otm_put['iv']:.1%} 高於 ATM IV {atm_iv:.1%}，"
             "且溢價幅度高於對應價外 Call，顯示市場為左尾（下跌）風險支付較高的保護成本"
         )
-    if skew_direction == "call_skew":
+    if skew_direction == "call_skew" and otm_call is not None:
         return (
             f"{expiration} 到期：約 delta {otm_call['greeks']['delta']:.2f} 的價外 Call"
             f"（履約價 {otm_call['strike']}）IV {otm_call['iv']:.1%} 高於 ATM IV {atm_iv:.1%}，"
@@ -174,7 +182,7 @@ def _build_skew_description(expiration, atm_iv, otm_put, otm_call, put_skew, cal
     return f"{expiration} 到期：缺少足夠的價外合約或 ATM IV 資料，無法計算 Skew"
 
 
-def compute_skew_by_expiration(options: list, metrics_params: dict = None) -> list:
+def compute_skew_by_expiration(options: list, metrics_params: dict | None = None) -> list:
     metrics_params = metrics_params or load_metrics_params()
     target_abs_delta = metrics_params["skew"]["target_abs_delta"]
 
@@ -224,7 +232,7 @@ def compute_skew_by_expiration(options: list, metrics_params: dict = None) -> li
 # 3. Tail Activity Proxy（不是統計峰度）
 # ---------------------------------------------------------------------------
 
-def _observed_total(options: list, field: str):
+def _observed_total(options: list, field: str) -> float | None:
     values = [row.get(field) for row in options]
     if not values or any(not isinstance(value, (int, float)) or isinstance(value, bool)
                          or not math.isfinite(value) or value < 0 for value in values):
@@ -240,7 +248,7 @@ def _volume_oi_ratio(opt: dict) -> float:
     return vol / oi
 
 
-def _tail_side_metrics(deep_otm_opts: list, all_side_opts: list, atm_iv):
+def _tail_side_metrics(deep_otm_opts: list, all_side_opts: list, atm_iv: float | None) -> dict | None:
     if not deep_otm_opts or any(_observed_total(all_side_opts, field) is None for field in ("open_interest", "volume")):
         return None
 
@@ -256,6 +264,8 @@ def _tail_side_metrics(deep_otm_opts: list, all_side_opts: list, atm_iv):
 
     deep_oi_total = _observed_total(deep_otm_opts, "open_interest")
     side_oi_total = _observed_total(all_side_opts, "open_interest")
+    if side_oi_total is None or deep_oi_total is None:
+        return None
     oi_concentration = (deep_oi_total / side_oi_total) if side_oi_total > 0 else 0.0
 
     return {
@@ -269,7 +279,7 @@ def _tail_side_metrics(deep_otm_opts: list, all_side_opts: list, atm_iv):
     }
 
 
-def _tail_risk_score(side_metrics, weights: dict, volume_surge_cap: float):
+def _tail_risk_score(side_metrics: dict | None, weights: dict, volume_surge_cap: float) -> float | None:
     if side_metrics is None:
         return None
     iv_component = max(0.0, min(side_metrics["iv_premium_pct"], 1.0))
@@ -283,7 +293,7 @@ def _tail_risk_score(side_metrics, weights: dict, volume_surge_cap: float):
     return round(score * 100, 2)
 
 
-def _risk_level(score, thresholds: dict) -> str:
+def _risk_level(score: float | None, thresholds: dict) -> str:
     if score is None:
         return "unknown"
     if score >= thresholds["high"]:
@@ -293,7 +303,15 @@ def _risk_level(score, thresholds: dict) -> str:
     return "low"
 
 
-def _build_tail_description(expiration, left_level, right_level, left_score, right_score, put_metrics, call_metrics):
+def _build_tail_description(
+    expiration: str,
+    left_level: str,
+    right_level: str,
+    left_score: float | None,
+    right_score: float | None,
+    put_metrics: dict | None,
+    call_metrics: dict | None,
+) -> str:
     prefix = f"{expiration} 到期："
     if left_level == "low" and right_level == "low":
         return prefix + "左右尾均未偵測到異常的遠虛值 IV 溢價、成交量或未平倉集中度，尾部風險正常"
@@ -326,7 +344,7 @@ def _build_tail_description(expiration, left_level, right_level, left_score, rig
     return prefix + "；".join(sentences)
 
 
-def compute_tail_activity_by_expiration(options: list, metrics_params: dict = None) -> list:
+def compute_tail_activity_by_expiration(options: list, metrics_params: dict | None = None) -> list:
     metrics_params = metrics_params or load_metrics_params()
     tail_cfg = metrics_params["tail_risk"]
     weights = tail_cfg["weights"]
@@ -381,7 +399,7 @@ def compute_tail_activity_by_expiration(options: list, metrics_params: dict = No
     return results
 
 
-def compute_kurtosis_by_expiration(options: list, metrics_params: dict = None) -> list:
+def compute_kurtosis_by_expiration(options: list, metrics_params: dict | None = None) -> list:
     """Backward-compatible alias; use compute_tail_activity_by_expiration()."""
     return compute_tail_activity_by_expiration(options, metrics_params)
 
@@ -405,7 +423,7 @@ def _valid_mid(option: dict) -> float | None:
 
 def _integrate_strike(points: list[tuple[float, float]]) -> float:
     """Trapezoidal integration after consolidating duplicate strikes."""
-    by_strike = {}
+    by_strike: dict = {}
     for strike, value in points:
         by_strike.setdefault(float(strike), []).append(float(value))
     ordered = sorted(
@@ -461,7 +479,7 @@ def _model_free_moment_integrals(
 
 
 def compute_model_free_moments_by_expiration(
-    normalized_data: dict, metrics_params: dict = None
+    normalized_data: dict, metrics_params: dict | None = None
 ) -> list:
     """Estimate standardized risk-neutral moments from OTM option prices.
 
@@ -494,7 +512,7 @@ def compute_model_free_moments_by_expiration(
         forward = spot * math.exp((risk_free_rate - dividend_yield) * time_to_expiry)
         puts = []
         calls = []
-        quote_by_strike = {}
+        quote_by_strike: dict = {}
         for option in options:
             strike = option.get("strike")
             price = _valid_mid(option)
@@ -677,7 +695,8 @@ def compute_all_metrics(normalized_data: dict) -> dict:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from normalize import normalize_options_chain
 

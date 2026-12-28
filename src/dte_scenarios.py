@@ -1,4 +1,5 @@
 """Expiry removal and elapsed-time repricing are separate conditional scenarios."""
+from collections.abc import Sequence
 from copy import deepcopy
 from datetime import timedelta, timezone
 import math
@@ -8,7 +9,9 @@ from exposure import compute_exposure, load_exposure_params
 from market_calendar import parse_timestamp
 
 
-def time_decay_scenarios(normalized: dict, hours=(1, 6, 24), dealer_model=None) -> dict:
+def time_decay_scenarios(
+    normalized: dict, hours: Sequence[float] = (1, 6, 24), dealer_model: str | None = None
+) -> dict:
     if not hours or len(hours) > 6 or any(isinstance(h, bool) or not isinstance(h, (int, float))
                                          or not math.isfinite(h) or h <= 0 or h > 168 for h in hours):
         raise ValueError("hours must contain 1–6 finite values in (0, 168]")
@@ -22,7 +25,7 @@ def time_decay_scenarios(normalized: dict, hours=(1, 6, 24), dealer_model=None) 
                           if expiry_info(base_time, row["expiration"], market)["is_active"]]
     baseline = compute_exposure(current, params)
     base_net = baseline.get("total_gex_usd_per_pct")
-    result = {"status": "AVAILABLE" if base_net is not None else "UNAVAILABLE",
+    result: dict = {"status": "AVAILABLE" if base_net is not None else "UNAVAILABLE",
               "as_of": base_time.isoformat(), "structural_scope": normalized.get("dte_scope"),
               "dealer_position_model": baseline.get("dealer_position_model"),
               "baseline_net_gex_usd_per_pct": base_net,

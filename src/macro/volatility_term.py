@@ -16,7 +16,8 @@ def calculate_volatility_term(volatility: dict, as_of: str) -> dict:
     ratios = [float(vix_by_day[day]["value"]) / float(vix3m_by_day[day]["value"])
               for day in common if float(vix3m_by_day[day]["value"])]
     contracts = select_standard_monthly_vx(volatility.get("vx_contracts", []), as_of)
-    source_rows, scores, metrics = [], [], {}
+    metrics: dict[str, dict] = {}
+    source_rows, scores = [], []
     if ratios:
         ratio = ratios[-1]
         metrics["vix_vix3m"] = {

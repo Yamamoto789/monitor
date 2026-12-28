@@ -9,6 +9,7 @@ expiries are interpreted at the market's regular close, which keeps same-day
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -31,6 +32,7 @@ MARKET_SESSIONS = {
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 
 
+@lru_cache(maxsize=1)
 def load_market_holidays() -> dict:
     path = CONFIG_DIR / "market_holidays.json"
     if not path.exists():
@@ -48,6 +50,21 @@ def calendar_override(market: str, session_date: date) -> dict:
         "source": calendar.get("source"),
         "source_url": calendar.get("source_url"),
     }
+
+
+def is_us_session(day: date) -> bool:
+    return day.weekday() < 5 and not calendar_override("US_EQUITY", day)["closed"]
+
+
+def last_completed_us_session(now: datetime | None = None) -> date:
+    local = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    day = local.date()
+    close = calendar_override("US_EQUITY", day)["close"] or "16:00"
+    if local.time() < time.fromisoformat(close):
+        day -= timedelta(days=1)
+    while not is_us_session(day):
+        day -= timedelta(days=1)
+    return day
 
 
 def parse_timestamp(value: str | datetime) -> datetime:

@@ -8,11 +8,14 @@ payload as a direct official feed.
 
 from __future__ import annotations
 
+from typing import Any
+from collections.abc import Callable
 import json
 import math
 from copy import deepcopy
 import urllib.parse
 import urllib.request
+from data_sources.http_client import urlopen
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
@@ -27,7 +30,7 @@ ETF_FIELDS = (
 )
 
 
-def _number(value):
+def _number(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -37,12 +40,12 @@ def _number(value):
     return result if math.isfinite(result) else None
 
 
-def _ratio_from_percent(value):
+def _ratio_from_percent(value: Any) -> float | None:
     value = _number(value)
     return value / 100 if value is not None else None
 
 
-def _date(value):
+def _date(value: Any) -> str | None:
     text = str(value or "")
     if len(text) == 8 and text.isdigit():
         return f"{text[:4]}-{text[4:6]}-{text[6:]}"
@@ -54,7 +57,7 @@ def _fetch_json(url: str, timeout: int = 15) -> dict:
         "Accept": "application/json",
         "User-Agent": "options-intelligence-positioning/1.0 research",
     })
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -135,7 +138,7 @@ def to_dashboard_payload(summary: dict, series: dict, etf: dict | None = None) -
 
 
 def fetch_dashboard_components(
-    base_url: str = BASE_URL, timeout: int = 15, *, fetch_json=None,
+    base_url: str = BASE_URL, timeout: int = 15, *, fetch_json: Callable | None=None,
 ) -> dict:
     """Fetch every public endpoint independently so one failure stays local."""
     root = base_url.rstrip("/")
@@ -163,7 +166,9 @@ def fetch_dashboard_components(
     return results
 
 
-def fetch_dashboard_payload(base_url: str = BASE_URL, timeout: int = 15, *, fetch_json=None) -> dict:
+def fetch_dashboard_payload(
+    base_url: str = BASE_URL, timeout: int = 15, *, fetch_json: Callable | None = None
+) -> dict:
     """Expose a stable UI contract while retaining component-level failures."""
     components = fetch_dashboard_components(base_url, timeout, fetch_json=fetch_json)
     summary = components["summary"]["data"] or {}
@@ -243,7 +248,7 @@ def _history(data: dict, field: str, *, window: int | None = None) -> list[float
     return [value for value in (_number(item) for item in values[:-1]) if value is not None]
 
 
-def _latest(data: dict, field: str):
+def _latest(data: dict, field: str) -> float | None:
     values = data.get(field, [])
     return _number(values[-1]) if values else None
 
@@ -252,7 +257,7 @@ def to_observations(summary: dict, series: dict) -> list[dict]:
     """Convert KimPremium fields into the existing positioning observation schema."""
     data = _columns(series)
     as_of = _date(data["d"][-1])
-    source = {
+    source: dict = {
         "as_of": as_of,
         "frequency": "daily",
         "source_id": "kimpremium_public_api",

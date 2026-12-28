@@ -18,7 +18,6 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from statistics import mean
 
 ROOT_DIR = Path(__file__).resolve().parent
 SRC_DIR = ROOT_DIR / "src"
@@ -56,7 +55,7 @@ def load_intraday_params() -> dict:
 # summary 綜合邏輯
 # ---------------------------------------------------------------------------
 
-def _market_expectation(put_call_volume_ratio, thresholds: dict) -> str:
+def _market_expectation(put_call_volume_ratio: float | None, thresholds: dict) -> str:
     if put_call_volume_ratio is None:
         return "unknown"
     ratio = put_call_volume_ratio
@@ -97,7 +96,7 @@ def _dominant_skew_direction(skew_by_expiration: list) -> str:
     return skew_by_expiration[0]["skew_direction"]
 
 
-def _volatility_regime(term_structure: list, market_params_used: dict, thresholds: dict):
+def _volatility_regime(term_structure: list, market_params_used: dict, thresholds: dict) -> tuple[str, float | None]:
     # ATM IV is a tenor-specific quantity.  Do not average IVs from unrelated
     # expiries into a synthetic level; use the nearest available ATM node as
     # the representative current risk level.
@@ -137,7 +136,7 @@ _REGIME_LABEL = {"low": "偏低", "normal": "正常", "high": "偏高"}
 
 def _build_summary_description(
     symbol: str, market_expectation: str, tail_risk: str, skew_direction: str,
-    volatility_regime: str, overall_avg_iv, signals: list,
+    volatility_regime: str, overall_avg_iv: float | None, signals: list,
 ) -> str:
     parts = []
 
@@ -369,43 +368,25 @@ def run(input_path: Path) -> dict:
 
 def _fetch_standardized(symbol: str, source: str) -> dict:
     """依 source 抓即時資料並轉成標準 schema，不跑分析流程"""
-    if source == "ibkr":
-        from data_sources.ibkr import fetch_and_convert as ibkr_fetch  # noqa: E402
-        from data_sources.cboe import fetch_and_convert as cboe_fetch  # noqa: E402
-        try:
-            return ibkr_fetch(symbol)
-        except Exception as exc:
-            result = cboe_fetch(symbol)
-            result.setdefault("source_metadata", {})["fallback_from_ibkr"] = str(exc)
-            return result
-    elif source == "cboe":
-        from data_sources.cboe import fetch_and_convert  # noqa: E402
-    elif source == "deribit":
-        from data_sources.deribit import fetch_and_convert  # noqa: E402
-    elif source == "okx":
-        from data_sources.okx import fetch_and_convert  # noqa: E402
-    elif source == "taifex":
-        from data_sources.taifex import fetch_and_convert  # noqa: E402
-    elif source == "hkex":
-        from data_sources.hkex import fetch_and_convert  # noqa: E402
-    elif source == "futu":
-        from data_sources.futu_hk import fetch_and_convert  # noqa: E402
-    elif source == "sina":
-        from data_sources.sina_cn import fetch_and_convert  # noqa: E402
-    else:
+    providers = {
+        "ibkr": "ibkr", "marketdata": "marketdata", "cboe": "cboe", "deribit": "deribit", "okx": "okx", "taifex": "taifex",
+        "hkex": "hkex", "futu": "futu_hk", "sina": "sina_cn",
+    }
+    if source not in providers:
         raise ValueError(
             f"未支援的資料源: {source}"
-            "（目前支援 'ibkr' / 'cboe' / 'deribit' / 'okx' / 'taifex' / 'hkex' / 'futu' / 'sina'；"
+            "（目前支援 'ibkr' / 'marketdata' / 'cboe' / 'deribit' / 'okx' / 'taifex' / 'hkex' / 'futu' / 'sina'；"
             "krx/jpx/eurex 為已預留接口的 stub，見 src/data_sources/ 對應檔案）")
 
-    return fetch_and_convert(symbol)
+    from importlib import import_module
+    return import_module(f"data_sources.{providers[source]}").fetch_and_convert(symbol)
 
 
 def _attach_realized_history(
     raw: dict, symbol: str, source: str, history_cache: dict | None = None,
 ) -> dict:
     """Best-effort daily-close enrichment for realized volatility."""
-    if source not in {"cboe", "futu", "okx", "deribit"}:
+    if source not in {"cboe", "marketdata", "futu", "okx", "deribit"}:
         return raw
     from market_calendar import session_status  # noqa: E402
     from market_history import (  # noqa: E402
@@ -416,6 +397,7 @@ def _attach_realized_history(
     )
 
     fetcher = {
+        "marketdata": fetch_yahoo_history,
         "cboe": fetch_yahoo_history,
         "futu": fetch_yahoo_history,
         "okx": fetch_okx_history,
@@ -453,14 +435,14 @@ def _attach_market_liquidity(
     raw: dict, symbol: str, source: str, history_cache: dict | None = None,
 ) -> dict:
     """Best-effort ADV and executable-depth enrichment for the hedge market."""
-    if source not in {"cboe", "futu", "okx", "deribit"}:
+    if source not in {"cboe", "marketdata", "futu", "okx", "deribit"}:
         return raw
     from liquidity import average_daily_dollar_volume, hedge_instrument  # noqa: E402
 
     metadata = raw.setdefault("source_metadata", {})
     hedge = hedge_instrument(symbol, source)
     try:
-        if source in {"cboe", "futu"}:
+        if source in {"cboe", "marketdata", "futu"}:
             from market_calendar import session_status  # noqa: E402
             from market_history import fetch_yahoo_history  # noqa: E402
 
@@ -551,7 +533,8 @@ def run_live(
 ) -> dict:
     """
     即時抓真實資料源並跑完整流程。支援的 source：
-    - "cboe"：Cboe 延遲報價 API（美股/ETF 期權，免金鑰）
+    - "cboe"：Cboe 格式的本機授權快照
+    - "marketdata"：Market Data 快取期權鏈（需授權）
     - "deribit"：Deribit 公開 API（BTC/ETH 加密期權，即時、免金鑰）
     - "okx"：OKX 公開 API（BTC/ETH 加密期權，即時、免金鑰，greeks 原生提供）
     - "taifex"：臺灣期交所 MIS 行情（台指選擇權 TXO 等，免金鑰；盤中即時、
@@ -570,12 +553,9 @@ def run_live(
         source = default_options_source() if suggestion == "cboe" else suggestion
     symbol, source = validate_source_symbol(symbol, source)
     raw = _fetch_standardized(symbol, source)
-    if raw.get("source_metadata", {}).get("fallback_from_ibkr"):
-        raw["source"] = "cboe"
-    else:
-        raw["source"] = source
+    raw["source"] = source
     raw = _attach_trade_provider(raw, symbol, trade_provider)
-    history_cache = {}
+    history_cache: dict = {}
     raw = _attach_realized_history(raw, symbol, raw["source"], history_cache)
     raw = _attach_market_liquidity(raw, symbol, raw["source"], history_cache)
     if not raw.get("realized_closes"):
@@ -627,7 +607,7 @@ _USAGE = (
     "  python main.py <本地JSON路徑>\n"
     "  python main.py --csv <本地CSV路徑> [--dealer-model ...]\n"
     "  python main.py --live <代碼> [--source ...] [--trade-provider thetadata] [--cross-check] [--snapshot]\n"
-    "  python main.py --scan <清單名稱或逗號分隔的代碼> [--source ibkr|cboe|deribit|okx|taifex|hkex|futu|sina]\n"
+    "  python main.py --scan <清單名稱或逗號分隔的代碼> [--source ibkr|marketdata|cboe|deribit|okx|taifex|hkex|futu|sina]\n"
     "  python main.py --flow <代碼> [--count N]     逐筆成交資金流分析（僅 Deribit 加密期權）\n"
     "  python main.py --positioning <市場> [--symbol 代碼] [--input CSV] [--market-cap USD] [--no-fetch]\n"
     "  python main.py --diff <代碼>                 快照時間序列比對（先用 --snapshot/--scan 累積快照）\n"
@@ -656,7 +636,7 @@ _USAGE = (
 
 
 def _parse_source_flag(args: list) -> str:
-    """從 CLI 參數解析 --source，預設依開盤時間動態決定"""
+    """從 CLI 參數解析 --source，預設依標的市場決定"""
     if "--source" not in args:
         if len(args) >= 2 and args[0] == "--live":
             suggestion = recommended_source(args[1])
@@ -670,7 +650,7 @@ def _parse_source_flag(args: list) -> str:
     return args[idx + 1]
 
 
-def _flag_value(args: list, name: str):
+def _flag_value(args: list, name: str) -> str | None:
     if name not in args:
         return None
     index = args.index(name)
@@ -679,7 +659,7 @@ def _flag_value(args: list, name: str):
     return args[index + 1]
 
 
-def _maybe_export(args: list, result: dict):
+def _maybe_export(args: list, result: dict) -> None:
     directory = _flag_value(args, "--export-dir")
     if directory:
         from exporters import write_export_bundle  # noqa: E402
@@ -708,8 +688,9 @@ def _playbook_request(args: list) -> dict | None:
     return request
 
 
-def main():
-    sys.stdout.reconfigure(encoding="utf-8")
+def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     args = sys.argv[1:]
     if args and args[0] == "--positioning":
@@ -826,9 +807,15 @@ def main():
         from calibration import settle_observation, write_observation  # noqa: E402
         forecast_path = Path(args[1])
         observation = json.loads(forecast_path.read_text(encoding="utf-8"))
-        actual_close = float(_flag_value(args, "--actual-close"))
-        post_high = float(_flag_value(args, "--post-high"))
-        post_low = float(_flag_value(args, "--post-low"))
+        def required_price(flag: str) -> float:
+            value = _flag_value(args, flag)
+            if value is None:
+                raise SystemExit(f"Missing {flag}")
+            return float(value)
+
+        actual_close = required_price("--actual-close")
+        post_high = required_price("--post-high")
+        post_low = required_price("--post-low")
         settled = settle_observation(
             observation, actual_close=actual_close,
             post_forecast_high=post_high, post_forecast_low=post_low)

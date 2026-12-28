@@ -16,8 +16,8 @@ def calculate_inflation_context(series: dict[str, list[dict]], as_of: str) -> di
     for name, rows in (("breakeven_10y", breakeven), ("nominal_10y", nominal), ("real_10y", real)):
         sample = [float(row["value"]) for row in rows]
         metrics[name] = {"level_pct": sample[-1] if sample else None,
-                         "change_5d_bps": change(sample, 5) * 100 if change(sample, 5) is not None else None,
-                         "change_20d_bps": change(sample, 20) * 100 if change(sample, 20) is not None else None}
+                         "change_5d_bps": delta * 100 if (delta := change(sample, 5)) is not None else None,
+                         "change_20d_bps": delta * 100 if (delta := change(sample, 20)) is not None else None}
     observations = [rows[-1] for rows in (oil, breakeven, nominal, real) if rows]
     status = "AVAILABLE" if observations else "UNAVAILABLE"
     return component("Oil / Inflation Context", None, direction_value=direction(metrics["wti"]["change_5d"]),

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+from collections.abc import Sequence
 import csv
 import io
 import urllib.request
+from data_sources.http_client import urlopen
+from cftc_release_calendar import cftc_frequency
 
 
 TFF_URL = "https://www.cftc.gov/dea/newcot/FinFutWk.txt"
@@ -54,7 +58,7 @@ US_EQUITY_CONTRACT_QUERIES = (
 )
 
 
-def _integer(value):
+def _integer(value: Any) -> int | None:
     value = str(value).strip()
     if value in ("", "."):
         return None
@@ -63,7 +67,7 @@ def _integer(value):
 
 def parse_tff_csv(text: str, contract_query: str) -> dict:
     """Parse the headerless official weekly file and select the largest match."""
-    rows = []
+    rows: list[dict] = []
     for row in csv.reader(io.StringIO(text)):
         if len(row) < 87 or contract_query.upper() not in row[FIELD["market"]].upper():
             continue
@@ -87,7 +91,7 @@ def parse_tff_csv(text: str, contract_query: str) -> dict:
     return max(rows, key=lambda item: item["open_interest"])
 
 
-def parse_tff_csv_many(text: str, contract_queries=US_EQUITY_CONTRACT_QUERIES) -> list[dict]:
+def parse_tff_csv_many(text: str, contract_queries: Sequence[str] = US_EQUITY_CONTRACT_QUERIES) -> list[dict]:
     """Select the largest current TFF row for every requested index family."""
     selected = []
     for query in contract_queries:
@@ -104,7 +108,7 @@ def to_observations(row: dict) -> list[dict]:
     oi = row["open_interest"]
     shared = {
         "as_of": row["report_date"],
-        "frequency": "weekly",
+        "frequency": cftc_frequency(row["report_date"]),
         "unit": "ratio_of_open_interest",
         "denominator": oi,
         "source_id": "cftc_tff",
@@ -115,7 +119,7 @@ def to_observations(row: dict) -> list[dict]:
             "contract_code": row["contract_code"],
         },
         "limitations": [
-            "每週二倉位通常於週五發布，不代表盤中持倉。",
+            "倉位依 CFTC 正式日程發布，不能代表盤中持倉。",
             "分類是聚合的業務類別，不代表特定基金或交易動機。",
         ],
     }
@@ -162,7 +166,7 @@ def fetch_raw(url: str = TFF_URL, timeout: int = 15) -> str:
     request = urllib.request.Request(url, headers={
         "User-Agent": "options-intelligence-positioning/1.0 research"
     })
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return response.read().decode("utf-8-sig")
 
 
@@ -185,7 +189,7 @@ def fetch_us_equity_aggregate_observations(
         raise ValueError("CFTC 多合約聚合後無有效資料")
     row = aggregated[-1]
     shared = {
-        "as_of": row["as_of"], "frequency": "weekly",
+        "as_of": row["as_of"], "frequency": cftc_frequency(row["as_of"]),
         "unit": "ratio_of_open_interest", "source_id": "cftc_tff",
         "observed_or_proxy": "public_futures_positioning_proxy",
         "risk_direction": "two_sided_crowding", "contracts": row["contracts"],

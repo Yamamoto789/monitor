@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from statistics import mean
 
-from macro.core import clamp, component, direction, metric, percentile, pit, rolling_mean, zscore
+from macro.core import clamp, component, direction, percentile, pit, rolling_mean, zscore
 
 
 def _business_days_to_end(day: date, mode: str) -> int:
@@ -48,7 +48,8 @@ def calculate_funding_stress(series: dict[str, list[dict]], as_of: str,
                              srf_rows: list[dict] | None = None) -> dict:
     pairs = {"sofr_iorb": ("SOFR", "IORB"), "effr_iorb": ("EFFR", "IORB"),
              "tgcr_iorb": ("TGCRRATE", "IORB"), "sofr_tgcr": ("SOFR", "TGCRRATE")}
-    metrics, spread_scores, source_rows = {}, [], []
+    metrics: dict[str, dict] = {}
+    spread_scores, source_rows = [], []
     for name, (left, right) in pairs.items():
         aligned = _aligned_spread(series.get(left, []), series.get(right, []), as_of)
         sample = [row["value"] for row in aligned]
@@ -87,7 +88,7 @@ def calculate_funding_stress(series: dict[str, list[dict]], as_of: str,
     }
     if srf:
         source_rows.append(srf[-1])
-        spread_scores.append(metrics["srf"]["historical_percentile"])
+        spread_scores.append(metrics["srf"]["historical_percentile"] if srf_values[-1] > 0 else 0.0)
     score = mean(spread_scores) if spread_scores else None
     flags = calendar_flags(as_of)
     twenty_day_changes = [item["change_20d_bps"] for item in metrics.values()

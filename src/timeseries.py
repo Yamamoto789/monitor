@@ -23,10 +23,13 @@ timeseries.py
 除 load_series/save_snapshot 外皆為純函數。
 """
 
+from typing import Any
+from collections.abc import Callable
 import json
 import re
 from datetime import datetime
 from pathlib import Path
+from snapshot_io import write_snapshot
 from statistics import mean, median, stdev
 
 from moneyness import classify_moneyness_zone
@@ -45,7 +48,7 @@ def load_timeseries_params() -> dict:
 # 快照 I/O（與 scan.py 的目錄格式互通）
 # ---------------------------------------------------------------------------
 
-def save_snapshot(result: dict, snapshot_dir: Path, now_fn=datetime.now) -> Path:
+def save_snapshot(result: dict, snapshot_dir: Path, now_fn: Callable[[], datetime] = datetime.now) -> Path:
     """把單一標的的完整分析結果寫成快照，回傳寫入路徑"""
     symbol = result["symbol"]
     if not _SAFE_SYMBOL.match(symbol):
@@ -57,11 +60,8 @@ def save_snapshot(result: dict, snapshot_dir: Path, now_fn=datetime.now) -> Path
     while (run_dir / f"{symbol}.json").exists():
         run_dir = snapshot_dir / f"{timestamp}_{suffix}"
         suffix += 1
-    run_dir.mkdir(parents=True, exist_ok=True)
-
     path = run_dir / f"{symbol}.json"
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=2, ensure_ascii=False)
+    write_snapshot(path, result, indent=2)
     return path
 
 
@@ -95,7 +95,7 @@ def load_realized_closes(symbol: str, snapshot_dir: Path, max_sessions: int = 30
 # 純函數：diff 與趨勢
 # ---------------------------------------------------------------------------
 
-def _parse_zone(zone: str):
+def _parse_zone(zone: str) -> tuple[float, float] | None:
     parts = str(zone).split("-")
     try:
         lo = float(parts[0])
@@ -188,7 +188,7 @@ def diff_oi(prev_result: dict, latest_result: dict, top_n: int = 10,
         latest_observed = key in latest_oi
         before = prev_oi.get(key)
         after = latest_oi.get(key)
-        if previous_observed and latest_observed:
+        if before is not None and after is not None:
             observation_status = "observed_zero" if after == 0 else "observed"
             change = after - before
         elif latest_observed:
@@ -220,7 +220,7 @@ def diff_oi(prev_result: dict, latest_result: dict, top_n: int = 10,
     return changes[:top_n]
 
 
-def _series_values(entries: list, extractor) -> list:
+def _series_values(entries: list, extractor: Callable) -> list:
     """對每份快照套用抽取函數，回傳 [(run, value)]，抽不到的略過"""
     out = []
     for e in entries:
@@ -233,15 +233,15 @@ def _series_values(entries: list, extractor) -> list:
     return out
 
 
-def _front_atm_iv(result: dict):
+def _front_atm_iv(result: dict) -> float | None:
     return result["metrics"]["implied_volatility_term_structure"][0]["atm_iv"]
 
 
-def _far_put_skew(result: dict):
+def _far_put_skew(result: dict) -> float | None:
     return result["metrics"]["skew_by_expiration"][-1]["put_skew"]
 
 
-def _deep_otm_put_oi(result: dict, threshold: float = 0.20):
+def _deep_otm_put_oi(result: dict, threshold: float = 0.20) -> float | None:
     spot = result.get("underlying_price") or 0
     if not spot:
         return None
@@ -252,9 +252,9 @@ def _deep_otm_put_oi(result: dict, threshold: float = 0.20):
     return total
 
 
-def _median_relative_spread(result: dict):
+def _median_relative_spread(result: dict) -> float | None:
     values = result.get("matrix", {}).get("values", {}).get("relative_spread_width", {})
-    spreads = []
+    spreads: list[float] = []
     for row in values.values():
         for cell in row.values():
             if not isinstance(cell, dict):
@@ -280,6 +280,7 @@ def spread_deterioration(values: list[float], min_history_points: int = 5,
     history, current = values[:-1], values[-1]
     baseline = median(history)
     mad = median([abs(value - baseline) for value in history])
+    robust_z: float | None
     if mad > 0:
         robust_z = 0.67448975 * (current - baseline) / mad
         status = "available"
@@ -320,7 +321,7 @@ def tail_streak(values: list) -> dict:
     return {"direction": direction, "length": length}
 
 
-def vol_of_vol(values: list, min_points: int):
+def vol_of_vol(values: list, min_points: int) -> float | None:
     """近月 ATM IV 逐次變化的標準差；快照數不足時回 None（不編數字）"""
     if len(values) < min_points:
         return None
@@ -338,7 +339,7 @@ def _expiration_rows(result: dict) -> list:
     )
 
 
-def _gex_regime(value, dealer_model: str) -> str:
+def _gex_regime(value: Any, dealer_model: str) -> str:
     if dealer_model == "unsigned_absolute_gamma":
         return "unavailable"
     if not isinstance(value, (int, float)):
@@ -394,7 +395,7 @@ def analyze_opex_migration(prev_result: dict, latest_result: dict,
             "front_expiration": front_expiration,
         }
 
-    def amount(row, key, default=0.0):
+    def amount(row: dict | None, key: str, default: float = 0.0) -> float:
         value = row.get(key) if row else default
         return float(value) if isinstance(value, (int, float)) else float(default)
 
@@ -427,10 +428,10 @@ def analyze_opex_migration(prev_result: dict, latest_result: dict,
     candidate = front_reduction_material and next_increase_material
     replacement_ratio = next_increase / front_reduction if candidate and front_reduction else None
 
-    if candidate and replacement_ratio < 0.5:
+    if replacement_ratio is not None and replacement_ratio < 0.5:
         state = "partial_replacement"
         interpretation = "近月模型 Gamma 明顯縮減，次期限同步增加但承接不足一半；整體敏感度可能下降。"
-    elif candidate and replacement_ratio <= 1.5:
+    elif replacement_ratio is not None and replacement_ratio <= 1.5:
         state = "candidate_roll"
         interpretation = "近月縮減與次期限增加同步出現，形成候選期限遷移；仍需以 ΔOI 驗證是否真實移倉。"
     elif candidate:
@@ -506,7 +507,7 @@ def analyze_opex_migration(prev_result: dict, latest_result: dict,
     }
 
 
-def analyze_series(symbol: str, snapshot_dir: Path, params: dict = None) -> dict:
+def analyze_series(symbol: str, snapshot_dir: Path, params: dict | None = None) -> dict:
     """主入口：讀該標的的快照序列，輸出時間序列比對報告（含中文解釋層）"""
     if params is None:
         params = load_timeseries_params()
@@ -625,7 +626,8 @@ def analyze_series(symbol: str, snapshot_dir: Path, params: dict = None) -> dict
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     symbol = sys.argv[1] if len(sys.argv) > 1 else "BTC"
     snapshot_dir = Path(__file__).resolve().parent.parent / "snapshots"
     print(json.dumps(analyze_series(symbol, snapshot_dir), indent=2, ensure_ascii=False))

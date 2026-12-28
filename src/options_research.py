@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+from pathlib import Path
 from datetime import datetime, timezone
 import math
 from zoneinfo import ZoneInfo
@@ -18,7 +20,7 @@ class OptionsPITEpisodeStore(PITVersionedObservationStore):
     writing to the checkout.
     """
 
-    def __init__(self, path=None):
+    def __init__(self, path: str | Path | None = None) -> None:
         super().__init__(path, identity_fields=("instrument_id", "episode_as_of"))
 
     def append_episode(self, episode: dict, fetched_at: str | None = None) -> dict:
@@ -47,8 +49,11 @@ class OptionsPITEpisodeStore(PITVersionedObservationStore):
         as_of = snapshot.get("as_of") or snapshot.get("timestamp")
         if not instrument_id or not as_of:
             raise ValueError("options PIT episode requires instrument_id and as_of")
-        previous = self.current(instrument_id=instrument_id)
-        previous = previous[-1] if previous else None
+        # Exclude the same instant on retries, later sessions and revisions learned later.
+        observed = _dt(as_of)
+        history = self.query_as_of(observed, instrument_id=instrument_id)
+        earlier = (row for row in history if _dt(row["episode_as_of"]) < observed)
+        previous = max(earlier, key=lambda row: _dt(row["episode_as_of"]), default=None)
         forward = analytics.get("forward_options") or analytics
         options_regime = forward.get("regime")
         price_regime = (snapshot.get("price_momentum_regime")
@@ -94,7 +99,7 @@ def capture_options_episode(result: dict, store: OptionsPITEpisodeStore) -> dict
 class OptionsFeatureOutcomeStore(PITVersionedObservationStore):
     """Immutable feature revisions; outcomes attach only as later revisions."""
 
-    def __init__(self, path=None):
+    def __init__(self, path: str | Path | None = None) -> None:
         super().__init__(path, identity_fields=("instrument_id", "feature_as_of"))
 
     def append_feature(self, feature_record: dict, fetched_at: str | None = None) -> dict:
@@ -108,10 +113,10 @@ class OptionsFeatureOutcomeStore(PITVersionedObservationStore):
             return None
         updated = {**current[0], "outcome": dict(outcome),
                    "outcome_available_at": outcome["available_at"]}
-        return self.append(updated, fetched_at=outcome["available_at"])
+        return self.append(updated, fetched_at=cutoff)
 
 
-def _dt(value) -> datetime:
+def _dt(value: Any) -> datetime:
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     if parsed.tzinfo is None:
         raise ValueError("research timestamps must be timezone-aware")
@@ -178,7 +183,7 @@ def attach_matured_outcome(feature_record: dict, outcome: dict, cutoff: str) -> 
 def same_time_anomaly(feature_record: dict, peers: list[dict], minimum_peers: int = 5) -> dict:
     as_of = feature_record["feature_as_of"]
     eligible = [peer for peer in peers if peer.get("feature_as_of") == as_of]
-    scores = {}
+    scores: dict[str, float | None] = {}
     for name, value in feature_record.get("features", {}).items():
         samples = [peer.get("features", {}).get(name) for peer in eligible]
         samples = [float(item) for item in samples if isinstance(item, (int, float))]
@@ -219,7 +224,7 @@ def same_time_history_anomaly(feature_record: dict, history: list[dict],
                 eligible.append(row)
         except (KeyError, TypeError, ValueError):
             continue
-    scores = {}
+    scores: dict[str, float | None] = {}
     for name, value in feature_record.get("features", {}).items():
         samples = [row.get("features", {}).get(name) for row in eligible]
         samples = [float(item) for item in samples if isinstance(item, (int, float))]

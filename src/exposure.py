@@ -26,6 +26,7 @@ exposure.py
 所有計算皆為純函數，不打網路、不讀檔（config 由呼叫端注入或用預設載入器）。
 """
 
+from collections.abc import Callable
 import json
 import math
 from datetime import datetime
@@ -54,12 +55,14 @@ def _norm_cdf(x: float) -> float:
     return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
 
 
-def _d1_d2(s: float, k: float, t: float, iv: float, drift: float):
+def _d1_d2(s: float, k: float, t: float, iv: float, drift: float) -> tuple[float, float]:
     d1 = (math.log(s / k) + (drift + 0.5 * iv * iv) * t) / (iv * math.sqrt(t))
     return d1, d1 - iv * math.sqrt(t)
 
 
-def bs_gamma(s, k, t, iv, r, q=0.0, black76=False) -> float:
+def bs_gamma(
+    s: float, k: float, t: float, iv: float, r: float, q: float = 0.0, black76: bool = False
+) -> float:
     """Gamma（call/put 相同）。black76=True 時 s 為期貨價、折現用 r。"""
     if t <= 0 or iv <= 0 or s <= 0 or k <= 0:
         return 0.0
@@ -70,7 +73,9 @@ def bs_gamma(s, k, t, iv, r, q=0.0, black76=False) -> float:
     return math.exp(-q * t) * _phi(d1) / (s * iv * math.sqrt(t))
 
 
-def bs_vanna(s, k, t, iv, r, q=0.0, black76=False) -> float:
+def bs_vanna(
+    s: float, k: float, t: float, iv: float, r: float, q: float = 0.0, black76: bool = False
+) -> float:
     """Vanna = dDelta/dVol（call/put 相同）。單位：delta 每 1.00 vol（100 vol點）。"""
     if t <= 0 or iv <= 0 or s <= 0 or k <= 0:
         return 0.0
@@ -80,7 +85,16 @@ def bs_vanna(s, k, t, iv, r, q=0.0, black76=False) -> float:
     return -discount * _phi(d1) * d2 / iv
 
 
-def bs_charm(s, k, t, iv, r, q=0.0, option_type="call", black76=False) -> float:
+def bs_charm(
+    s: float,
+    k: float,
+    t: float,
+    iv: float,
+    r: float,
+    q: float = 0.0,
+    option_type: str = "call",
+    black76: bool = False,
+) -> float:
     """Charm = dDelta/dTime，年化（除以 365 得每日 delta 衰減）。"""
     if t <= 0 or iv <= 0 or s <= 0 or k <= 0:
         return 0.0
@@ -102,7 +116,16 @@ def bs_charm(s, k, t, iv, r, q=0.0, option_type="call", black76=False) -> float:
     return common - q * math.exp(-q * t) * _norm_cdf(-d1)
 
 
-def bs_delta(s, k, t, iv, r, q=0.0, option_type="call", black76=False) -> float:
+def bs_delta(
+    s: float,
+    k: float,
+    t: float,
+    iv: float,
+    r: float,
+    q: float = 0.0,
+    option_type: str = "call",
+    black76: bool = False,
+) -> float:
     if t <= 0 or iv <= 0 or s <= 0 or k <= 0:
         if option_type == "call":
             return 1.0 if s > k else 0.0
@@ -180,7 +203,7 @@ def _total_gex_at_spot(contracts: list, spot: float, r: float, black76: bool, mu
 
 def find_gamma_flip(contracts: list, spot: float, r: float, black76: bool, multiplier: float,
                     scan_range: float = 0.25, scan_step: float = 0.01,
-                    dealer_model: str = HEURISTIC_MODEL):
+                    dealer_model: str = HEURISTIC_MODEL) -> float | None:
     """在 spot×(1±scan_range) 區間掃描總 GEX 的零交叉，回傳 flip 價位（無則 None）"""
     levels = []
     steps = int(scan_range / scan_step)
@@ -196,7 +219,7 @@ def find_gamma_flip(contracts: list, spot: float, r: float, black76: bool, multi
     return None
 
 
-def max_pain(contracts: list) -> float:
+def max_pain(contracts: list) -> float | None:
     """單一到期日的 Max Pain：在候選履約價中找讓買方總內在價值最小者"""
     strikes = sorted({c["strike"] for c in contracts})
     best_strike, best_pain = None, None
@@ -212,7 +235,7 @@ def max_pain(contracts: list) -> float:
     return best_strike
 
 
-def skew_slope(contracts: list, spot: float):
+def skew_slope(contracts: list, spot: float) -> tuple[float | None, int]:
     """
     OTM 合約 IV 對 log(K/S) 的 OLS 斜率。負值 = 下行履約價 IV 更高（put skew）。
     回傳 (slope, n)；樣本 < 3 回傳 (None, n)。
@@ -263,11 +286,11 @@ def dealer_gamma_risk(total_gex: float, local_gamma: dict, market_significance: 
         "gex_to_adv_20d_ratio", "gex_to_order_book_depth_1pct_ratio",
         "gex_to_bid_depth_down_1pct_ratio",
     )]
-    ratios = [float(value) for value in ratios if isinstance(value, (int, float)) and value >= 0]
-    liquidity_ratio = max(ratios) if ratios else None
+    valid_ratios = [float(value) for value in ratios if isinstance(value, (int, float)) and value >= 0]
+    liquidity_ratio = max(valid_ratios) if valid_ratios else None
     liquidity_significance = 1 - math.exp(-10 * liquidity_ratio) if liquidity_ratio is not None else None
-    local_values = [local_gamma.get(name) for name in ("spot_band_1pct_share", "spot_band_2pct_share", "near_7d_share")]
-    local_values = [float(value) for value in local_values if isinstance(value, (int, float))]
+    raw_values = [local_gamma.get(name) for name in ("spot_band_1pct_share", "spot_band_2pct_share", "near_7d_share")]
+    local_values = [float(value) for value in raw_values if isinstance(value, (int, float))]
     local_concentration = sum(local_values) / len(local_values) if local_values else None
     flip_proximity = (math.exp(-abs(gamma_flip_distance_pct) / 3)
                       if gamma_flip_distance_pct is not None else 0.0)
@@ -350,7 +373,7 @@ def build_opex_rolloff(
     post_front_regime = _signed_gex_regime(post_front_net, dealer_model)
     significance = market_significance or {}
 
-    def denominator(key):
+    def denominator(key: str) -> float | None:
         value = significance.get(key)
         return float(value) if isinstance(value, (int, float)) and value > 0 else None
 
@@ -404,7 +427,7 @@ def build_opex_rolloff(
     }
 
 
-def compute_exposure(normalized: dict, params: dict = None) -> dict:
+def compute_exposure(normalized: dict, params: dict | None = None) -> dict:
     """
     主入口：吃 normalize_options_chain() 的輸出，回傳 exposure 區塊。
     純函數（params=None 時才讀 config）。
@@ -482,10 +505,10 @@ def compute_exposure(normalized: dict, params: dict = None) -> dict:
         }
 
     # --- GEX by strike（跨到期日聚合）與總量 ---
-    gex_by_strike = {}
-    oi_by_strike = {}
-    call_oi_by_strike = {}
-    put_oi_by_strike = {}
+    gex_by_strike: dict[float, float] = {}
+    oi_by_strike: dict[float, float] = {}
+    call_oi_by_strike: dict[float, float] = {}
+    put_oi_by_strike: dict[float, float] = {}
     total_gex = 0.0
     dex_total = 0.0
     for c in contracts:
@@ -502,7 +525,7 @@ def compute_exposure(normalized: dict, params: dict = None) -> dict:
 
     gross_gex = sum(abs(c["gex_usd_per_pct"]) for c in contracts)
 
-    def gross_share(predicate):
+    def gross_share(predicate: Callable) -> float | None:
         if not gross_gex:
             return None
         return round(sum(abs(c["gex_usd_per_pct"]) for c in contracts if predicate(c)) / gross_gex, 4)
@@ -515,7 +538,7 @@ def compute_exposure(normalized: dict, params: dict = None) -> dict:
         "gross_absolute_gex_usd_per_pct": round(gross_gex, 0),
     }
 
-    def gex_row(strike, value):
+    def gex_row(strike: float, value: float) -> dict:
         return {
             "strike": strike,
             "gex_usd_per_pct": round(value, 0),
@@ -535,7 +558,7 @@ def compute_exposure(normalized: dict, params: dict = None) -> dict:
                            dealer_model)
 
     # --- 各到期日：Max Pain / Vanna / Charm / Skew Slope ---
-    by_exp = {}
+    by_exp: dict = {}
     for c in contracts:
         by_exp.setdefault(c["expiration"], []).append(c)
 
@@ -620,7 +643,7 @@ def compute_exposure(normalized: dict, params: dict = None) -> dict:
 
     liquidity = normalized.get("market_liquidity") or normalized.get("liquidity") or {}
 
-    def positive_number(key):
+    def positive_number(key: str) -> float | None:
         value = liquidity.get(key)
         return float(value) if isinstance(value, (int, float)) and value > 0 else None
 
@@ -636,7 +659,7 @@ def compute_exposure(normalized: dict, params: dict = None) -> dict:
         )
     else:
         limiting_side = None
-    market_significance = {
+    market_significance: dict = {
         "status": "available" if adv_20d or depth_1pct else "data_required",
         "gex_to_adv_20d_ratio": round(abs(round(total_gex, 0)) / adv_20d, 6) if adv_20d else None,
         "gex_to_order_book_depth_1pct_ratio": round(abs(round(total_gex, 0)) / depth_1pct, 6) if depth_1pct else None,
@@ -781,7 +804,8 @@ def compute_exposure(normalized: dict, params: dict = None) -> dict:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from normalize import normalize_options_chain
 

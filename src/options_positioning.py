@@ -33,7 +33,8 @@ def cluster_wall_zones(rows: list[dict], minimum_peak_share: float = .5) -> list
         return []
     spacings = sorted(b - a for (a, _), (b, _) in zip(positive, positive[1:]) if b > a)
     adjacency = spacings[len(spacings) // 2] * 1.5 if spacings else 0
-    clusters, current = [], []
+    clusters = []
+    current: list = []
     for point in selected:
         if current and point[0] - current[-1][0] > adjacency:
             if len(current) >= 2:
@@ -64,7 +65,9 @@ def compute_options_positioning(snapshot: dict, exposure: dict, display_count: i
     r = params.get("risk_free_rate", .04)
     black76 = params.get("pricing_model") == "black_76"
 
-    oi_call, oi_put, chain_volume_gex = {}, {}, {}
+    oi_call: dict[float, float] = {}
+    oi_put: dict[float, float] = {}
+    chain_volume_gex: dict[float, float] = {}
     for contract in snapshot.get("contracts", []):
         strike = float(contract["strike"])
         oi = float(contract.get("open_interest") or 0)
@@ -83,8 +86,8 @@ def compute_options_positioning(snapshot: dict, exposure: dict, display_count: i
         chain_volume_gex[strike] = chain_volume_gex.get(strike, 0) + magnitude
 
     classified = classify_trades(snapshot.get("trades", [])) if snapshot.get("trades") else {"all_trades": []}
-    taker_gamma_flow = {}
-    tape_volume_gex = {}
+    taker_gamma_flow: dict[float, float] = {}
+    tape_volume_gex: dict[float, float] = {}
     gamma_directional_eligible = 0
     gamma_directional_denominator = 0
     for trade in classified["all_trades"]:
@@ -188,8 +191,8 @@ def compute_options_positioning(snapshot: dict, exposure: dict, display_count: i
             "gamma_magnet": magnet,
             "zones": zones,
             "clustered_zones": cluster_wall_zones(formal_gex),
-            "oi_concentration_call": max(oi_call, key=oi_call.get) if oi_call else None,
-            "oi_concentration_put": max(oi_put, key=oi_put.get) if oi_put else None,
+            "oi_concentration_call": max(oi_call, key=oi_call.__getitem__) if oi_call else None,
+            "oi_concentration_put": max(oi_put, key=oi_put.__getitem__) if oi_put else None,
             "formal_calculation_strike_count": len(all_strikes),
             "display_count": display_count,
             "display_count_affects_formal_calculation": False,

@@ -3,10 +3,7 @@
 
   "cboe": {
     "max_reasonable_iv": 2.0,
-    "request_timeout_seconds": 30.0,
-    "request_max_attempts": 3,
-    "retry_backoff_seconds": 0.5,
-    "description": "Cboe 對深度價內/幾乎無成交的合約，隱含波動率反推常會失敗或不穩定，回傳異常大的 IV(觀察到實際數據裡有高達 519% 的殘值)，這種雜訊會嚴重污染 avg_iv/skew/kurtosis 等指標的計算。超過此門檻(200%)的合約視為不可信直接濾掉。已過期的到期日合約(expiration 早於資料時間戳當天)一律濾掉，不受此門檻影響，屬結構性正確性處理。Cboe 指數期權鏈體積較大，HTTP 請求使用 30 秒 timeout 與最多 3 次的有上限重試。"
+    "description": "Cboe 對深度價內/幾乎無成交的合約，隱含波動率反推常會失敗或不穩定，回傳異常大的 IV(觀察到實際數據裡有高達 519% 的殘值)，這種雜訊會嚴重污染 avg_iv/skew/kurtosis 等指標的計算。超過此門檻(200%)的合約視為不可信直接濾掉。已過期的到期日合約(expiration 早於資料時間戳當天)一律濾掉，不受此門檻影響，屬結構性正確性處理。"
   },
 
   "deribit": {

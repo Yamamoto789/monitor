@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import urllib.parse
 import urllib.request
+from data_sources.http_client import urlopen
 from datetime import datetime, timedelta, timezone
 
 from liquidity import average_daily_dollar_volume, order_book_depth_within_band
@@ -24,11 +25,11 @@ DERIBIT_BOOK = "https://www.deribit.com/api/v2/public/get_order_book"
 def _http_get_json(url: str, timeout: float) -> dict:
     request = urllib.request.Request(
         url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
-def _iso_timestamp(milliseconds) -> str:
+def _iso_timestamp(milliseconds: float) -> str:
     return datetime.fromtimestamp(
         int(milliseconds) / 1000, tz=timezone.utc
     ).isoformat().replace("+00:00", "Z")
@@ -131,7 +132,7 @@ def parse_deribit_market_liquidity(
     book = book_payload.get("result") or {}
     depth = order_book_depth_within_band(
         book.get("bids") or [], book.get("asks") or [], quantity_unit="quote")
-    captured_at = _iso_timestamp(book.get("timestamp")) if book.get("timestamp") else None
+    captured_at = _iso_timestamp(book["timestamp"]) if book.get("timestamp") else None
     return {
         "status": "available" if adv.get("status") == "available" or depth.get("status") == "available" else "partial",
         "hedge_instrument": instrument,

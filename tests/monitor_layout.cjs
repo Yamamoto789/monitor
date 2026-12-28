@@ -1,0 +1,110 @@
+// Optional Playwright test. The browser uses an isolated profile, with all requests intercepted.
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+const flow = require('./flow_fixture.cjs');
+
+function get(url) {
+  if (url.includes('/options/occ'))
+    return {
+      symbol: 'SPX',
+      oi: {
+        excluded_expirations_through: '2026-12-24',
+        received_at: '2026-12-28T00:00:00Z',
+        call_oi: 123,
+        put_oi: 456,
+        top_calls: [[7000, 112]],
+        top_puts: [[7500, 200]],
+      },
+      volume: {
+        session: '2026-12-24',
+        account_quantities: { C: { call: 45, put: 57 }, F: { call: 34, put: 45 }, M: { call: 80, put: 102 } },
+      },
+    };
+  if (url.includes('mechanical-flow')) return flow;
+  if (url.includes('macro-liquidity')) return { score: 60, status: 'PARTIAL' };
+  if (url.includes('market-structure')) {
+    const participant = url.includes('KR_EQUITY') ? 'KR fixture' : 'US fixture';
+    return {
+      status: 'PARTIAL',
+      data: { channels: [{ participant, channel_name: 'ETF', status: 'proxy', current_value: 42 }] },
+    };
+  }
+  return { status: 'UNAVAILABLE' };
+}
+
+(async () => {
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    headless: true,
+    args: ['--disable-background-networking', '--disable-sync', '--disable-default-apps', '--no-first-run'],
+    chromiumSandbox: true,
+  });
+  try {
+    const issues = [];
+    for (const [width, lang] of [
+      [1440, 'zh-Hant'],
+      [390, 'zh-Hant'],
+      [1440, 'en'],
+      [390, 'en'],
+    ]) {
+      const page = await browser.newPage({ viewport: { width, height: 880 }, serviceWorkers: 'block' });
+      page.setDefaultTimeout(4500);
+      page.on('pageerror', (e) => issues.push(e.message));
+      await page.route('**/*', (route) => {
+        const url = new URL(route.request().url()),
+          name = url.pathname;
+        if (url.origin !== 'http://127.0.0.1:8788') return route.abort();
+        if (name.startsWith('/api/')) return route.fulfill({ json: get(name + url.search) });
+        if (name === '/monitor') return route.fulfill({ path: 'viz/monitor.html' });
+        if (/^\/viz\/[a-z_]+\.(js|css)$/.test(name)) return route.fulfill({ path: name.slice(1) });
+        return route.abort();
+      });
+      await page.goto('http://127.0.0.1:8788/monitor?lang=' + lang);
+      await page.locator('.flow-score').first().waitFor();
+      await page.locator('#occ-load').click();
+      await page.locator('#occ-context').getByText('OCC · SPX + SPXW').waitFor();
+      assert.match(await page.locator('#occ-context').innerText(), /Call 123/);
+      for (const key of ['US_EQUITY', 'KR_EQUITY', 'macro']) {
+        const selector = key === 'macro' ? 'nav [data-tab=macro]' : '[data-leverage-market=' + key + ']';
+        await page.locator(selector).first().click();
+        const section = key === 'macro' ? '#macro' : '#leverage';
+        await page.locator(section).waitFor();
+        if (key !== 'macro')
+          assert.equal(await page.locator(selector).first().getAttribute('aria-pressed'), 'true');
+        await page.evaluate(() => document.fonts.ready);
+        const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+        assert.ok(pageWidth <= width + 1, `${lang} ${key} exceeds ${width}px at ${pageWidth}px`);
+        if (key === 'macro') {
+          assert.equal(parseFloat(await page.locator('#macro .flow-score').first().innerText()), 60);
+        } else {
+          await page
+            .locator('#leverage table')
+            .getByText(key === 'KR_EQUITY' ? 'KR fixture' : 'US fixture')
+            .waitFor();
+          if (key === 'KR_EQUITY') {
+            const heading = await page.locator('.leverage-heading h2').innerText();
+            assert.match(heading, lang === 'en' ? /Korean flows/ : /韓國資金流/);
+          }
+        }
+      }
+      if (width === 390) {
+        await page.locator('#directory-toggle').click();
+        assert.equal(await page.locator('#directory-toggle').getAttribute('aria-expanded'), 'true');
+        await page.locator('#directory-close').click();
+        assert.equal(await page.locator('#directory-toggle').getAttribute('aria-expanded'), 'false');
+        await page.locator('#directory-toggle').click();
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#directory-toggle').getAttribute('aria-expanded'), 'false');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'directory-toggle');
+      }
+      await page.close();
+    }
+    assert.deepEqual(issues, []);
+    console.log('Layout, navigation and focus checks passed for 12 views.');
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

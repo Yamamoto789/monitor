@@ -38,8 +38,8 @@ classify.py
 門檻全部在 config/classify_params.json，不寫死。
 """
 
+from typing import Any
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 
 from trade_time import canonical_trade_time, canonical_trade_time_ms
@@ -47,7 +47,7 @@ from trade_time import canonical_trade_time, canonical_trade_time_ms
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 
 
-def _timestamp_ms(value) -> int:
+def _timestamp_ms(value: Any) -> int:
     result = canonical_trade_time_ms({"timestamp": value})
     return result or 0
 
@@ -61,19 +61,25 @@ def load_classify_params() -> dict:
 # 1. Taker 方向（Quote Rule + tick test fallback）
 # ---------------------------------------------------------------------------
 
-def classify_side_detail(price, bid, ask, prev_price=None, *, quote_age_ms=None,
-                         max_high_confidence_quote_age_ms=500,
-                         max_usable_quote_age_ms=2000):
+def classify_side_detail(
+    price: float,
+    bid: float | None,
+    ask: float | None,
+    prev_price: float | None = None,
+    *,
+    quote_age_ms: float | None = None,
+    max_high_confidence_quote_age_ms: float = 500,
+    max_usable_quote_age_ms: float = 2000,
+) -> dict:
     """Return side plus the rule and confidence used; never silently guesses."""
     severely_stale = (isinstance(quote_age_ms, (int, float)) and
                       quote_age_ms > max_usable_quote_age_ms)
     moderately_stale = (isinstance(quote_age_ms, (int, float)) and
                         quote_age_ms > max_high_confidence_quote_age_ms)
-    has_quote = (
+    if (not severely_stale and
         bid is not None and ask is not None
         and ask > 0 and bid >= 0 and ask >= bid
-    )
-    if has_quote and not severely_stale:
+    ):
         confidence_scale = .6 if moderately_stale else 1.0
         if price >= ask:
             return {"side": "buy", "method": "AT_ASK", "confidence": 1.0 * confidence_scale,
@@ -99,7 +105,9 @@ def classify_side_detail(price, bid, ask, prev_price=None, *, quote_age_ms=None,
             "quote_quality": "SEVERELY_STALE" if severely_stale else "UNUSABLE"}
 
 
-def classify_side(price, bid, ask, prev_price=None):
+def classify_side(
+    price: float, bid: float | None, ask: float | None, prev_price: float | None = None
+) -> str | None:
     """
     回傳 "buy" / "sell" / None（無法判定）。
     - 標準 Quote Rule：貼 ask 為買方主動、貼 bid 為賣方主動、其間比中點
@@ -135,7 +143,7 @@ def detect_sweeps(trades: list, window_ms: int, min_exchanges: int,
     )
 
     clusters = []
-    current = []
+    current: list = []
     for t in ordered:
         if current and (
             _contract_key(t) != _contract_key(current[-1])
@@ -193,7 +201,7 @@ def is_block(trade: dict, min_size: float, min_premium_usd: float,
 # 主入口
 # ---------------------------------------------------------------------------
 
-def classify_trades(enriched_trades: list, params: dict = None) -> dict:
+def classify_trades(enriched_trades: list, params: dict | None = None) -> dict:
     """
     enriched trades -> 標準 trade schema（flow.py 直接可吃）。
 
@@ -209,7 +217,7 @@ def classify_trades(enriched_trades: list, params: dict = None) -> dict:
     # tick test 需要「同合約上一筆成交價」：先按合約+時間排序建立前價
     ordered = sorted(enriched_trades, key=lambda t: (
         _contract_key(t), canonical_trade_time_ms(t) or 0))
-    prev_price = {}
+    prev_price: dict = {}
     working = []
     all_working = []
     unclassified = 0
@@ -241,6 +249,8 @@ def classify_trades(enriched_trades: list, params: dict = None) -> dict:
     multiplier = params.get("contract_multiplier", 100)
     standard = []
     all_standard = []
+    trade_multiplier: float | None
+    multiplier_source: str | None
     for t in all_working:
         adjusted = bool(t.get("adjusted") or t.get("is_adjusted"))
         supplied_multiplier = t.get("multiplier", t.get("contract_multiplier"))
@@ -314,7 +324,8 @@ def classify_trades(enriched_trades: list, params: dict = None) -> dict:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     # 無檔案參數時跑一段合成 tape 示範三段判定
     demo = [
         {"expiration": "2026-01-17", "strike": 240.0, "type": "call", "price": 3.25,

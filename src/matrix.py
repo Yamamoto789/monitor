@@ -21,7 +21,7 @@ from pathlib import Path
 
 
 def _empty_matrix(options: list) -> dict:
-    matrix = {}
+    matrix: dict = {}
     for opt in options:
         expiration = opt["expiration"]
         strike = str(opt["strike"])
@@ -74,7 +74,7 @@ def build_tail_risk_score_matrix(options: list, tail_activity_by_expiration: lis
     return matrix
 
 
-def build_abnormal_activity_score_matrix(options: list, abnormal_scores: list = None) -> dict:
+def build_abnormal_activity_score_matrix(options: list, abnormal_scores: list | None = None) -> dict:
     """
     abnormal_scores: signals.py 未來產生的逐檔合約分數，格式為
         [{"expiration": ..., "strike": ..., "type": ..., "score": ...}, ...]
@@ -94,7 +94,7 @@ def build_abnormal_activity_score_matrix(options: list, abnormal_scores: list = 
 
 
 def build_matrix(normalized_data: dict, tail_activity_by_expiration: list,
-                 abnormal_scores: list = None) -> dict:
+                 abnormal_scores: list | None = None) -> dict:
     """Reshape normalized data and the expiration-level tail activity proxy."""
     options = normalized_data["options"]
     return {
@@ -116,7 +116,8 @@ def build_matrix(normalized_data: dict, tail_activity_by_expiration: list,
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from normalize import normalize_options_chain
     from metrics import compute_tail_activity_by_expiration

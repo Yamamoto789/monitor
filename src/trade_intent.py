@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from collections import defaultdict
 from datetime import datetime, timezone
 
@@ -12,7 +13,7 @@ from trade_time import canonical_trade_datetime, canonical_trade_time
 CLUSTER_WINDOW_MS = 100
 
 
-def _dt(value) -> datetime:
+def _dt(value: Any) -> datetime:
     if isinstance(value, (int, float)):
         seconds = value / 1000 if value > 10_000_000_000 else value
         return datetime.fromtimestamp(seconds, timezone.utc)
@@ -28,7 +29,9 @@ def classify_structure(legs: list[dict]) -> tuple[str, float]:
     if len(legs) != 2:
         return "UNKNOWN_MULTI_LEG", .1
     expiries = {leg.get("expiration") for leg in legs}
-    strikes = {float(leg.get("strike")) for leg in legs}
+    if any(leg.get("strike") is None or not leg.get("expiration") for leg in legs):
+        return "UNKNOWN_MULTI_LEG", .1
+    strikes = {float(leg["strike"]) for leg in legs}
     types = {leg.get("type") for leg in legs}
     sides = {leg.get("side") for leg in legs}
     if types == {"call", "put"} and len(expiries) == 1 and len(strikes) == 1:
@@ -74,7 +77,8 @@ def _oi_validation(group: list[dict], history: list[dict], as_of: datetime,
         trade_time = canonical_trade_datetime(leg)
         if trade_time is None:
             continue
-        before, after = [], []
+        before: list = []
+        after: list = []
         for row in history:
             if (str(row.get("expiration")) == str(leg.get("expiration"))
                     and float(row.get("strike", -1)) == float(leg.get("strike", -2))
@@ -211,7 +215,6 @@ def infer_trade_intent(snapshot: dict) -> dict:
     if not raw:
         return {"status": "UNAVAILABLE", "groups": [], "coverage": {"trade_count": 0}}
     classification = classify_trades(raw)
-    source_by_identity = {id(item): item for item in raw}
     # Classifier output intentionally preserves only stable fields, so rebuild group
     # membership by the classifier's deterministic contract/time ordering.
     ordered_raw = sorted(raw, key=lambda t: (

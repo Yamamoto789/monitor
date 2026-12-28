@@ -12,7 +12,8 @@ import math
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from data_sources.http_client import urlopen
+from datetime import tzinfo, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
@@ -76,6 +77,7 @@ def realized_close_context(
         raise ValueError("invalid realized-volatility as-of timestamp") from exc
     if as_of.tzinfo is None:
         as_of = as_of.replace(tzinfo=timezone.utc)
+    market_timezone: tzinfo
     try:
         market_timezone = ZoneInfo(str(history.get("timezone") or "UTC"))
     except (ZoneInfoNotFoundError, ValueError):
@@ -148,6 +150,7 @@ def _iso_timestamp(value: int | float) -> str:
 
 def _aggregate_four_hour(candles: list[dict], timezone_name: str) -> list[dict]:
     """Build exchange-session 4H candles from Yahoo's regular-session 1H bars."""
+    exchange_timezone: tzinfo
     try:
         exchange_timezone = ZoneInfo(timezone_name)
     except (ZoneInfoNotFoundError, ValueError):
@@ -204,7 +207,7 @@ def _aggregate_continuous(candles: list[dict], timeframe: str) -> list[dict]:
     return aggregated
 
 
-def _valid_ohlc(opened, high, low, closed) -> bool:
+def _valid_ohlc(opened: float, high: float, low: float, closed: float) -> bool:
     values = (opened, high, low, closed)
     return (
         all(isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -229,14 +232,14 @@ def parse_yahoo_chart(payload: dict, symbol: str, timeframe: str) -> dict:
     timestamps = result.get("timestamp") or []
     quotes = ((result.get("indicators") or {}).get("quote") or [{}])[0]
     fields = {name: quotes.get(name) or [] for name in ("open", "high", "low", "close", "volume")}
-    candles = []
+    candles: list[dict] = []
     for index, raw_timestamp in enumerate(timestamps):
         values = {
             name: series[index] if index < len(series) else None
             for name, series in fields.items()
         }
         o, h, low, c = (values[name] for name in ("open", "high", "low", "close"))
-        if not _valid_ohlc(o, h, low, c):
+        if o is None or h is None or low is None or c is None or not _valid_ohlc(o, h, low, c):
             continue
         volume = values["volume"]
         candles.append({
@@ -330,7 +333,7 @@ def parse_deribit_chart(payload: dict, symbol: str, timeframe: str) -> dict:
         raise ValueError("Deribit 行情走勢資料不可用：上游沒有回傳 K 線")
     arrays = {name: result.get(name) or [] for name in (
         "ticks", "open", "high", "low", "close", "volume")}
-    candles = []
+    candles: list[dict] = []
     for index, raw_timestamp in enumerate(arrays["ticks"]):
         try:
             opened = float(arrays["open"][index])
@@ -382,7 +385,7 @@ def fetch_yahoo_history(symbol: str, timeframe: str, timeout: float = 10.0) -> d
     request = urllib.request.Request(
         url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"行情走勢上游暫時不可用：{exc}") from exc
@@ -392,7 +395,7 @@ def fetch_yahoo_history(symbol: str, timeframe: str, timeout: float = 10.0) -> d
 def fetch_okx_history(symbol: str, timeframe: str, timeout: float = 10.0) -> dict:
     """Fetch enough native OKX index candles to fill the shared chart contract."""
     config = timeframe_config(timeframe)
-    rows = []
+    rows: list = []
     after = None
     while len(rows) < config["max_candles"]:
         limit = min(100, config["max_candles"] - len(rows))
@@ -406,7 +409,7 @@ def fetch_okx_history(symbol: str, timeframe: str, timeout: float = 10.0) -> dic
         request = urllib.request.Request(
             url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with urlopen(request, timeout=timeout) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"OKX 行情走勢上游暫時不可用：{exc}") from exc
@@ -443,7 +446,7 @@ def fetch_deribit_history(symbol: str, timeframe: str, timeout: float = 10.0) ->
         headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Deribit 行情走勢上游暫時不可用：{exc}") from exc
@@ -460,7 +463,7 @@ def synthetic_demo_history(symbol: str, timeframe: str, anchor_price: float,
     end = datetime.fromisoformat(anchor_timestamp.replace("Z", "+00:00"))
     start = end - timedelta(seconds=interval_seconds * (count - 1))
     price = float(anchor_price) * 0.992
-    candles = []
+    candles: list[dict] = []
     for index in range(count):
         opened = price
         drift = math.sin(index * 0.63) * 0.0012 + math.cos(index * 0.21) * 0.00055

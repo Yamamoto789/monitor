@@ -34,11 +34,13 @@
     "risk_appetite": 0.15
   },
   "composite_weights": {
-    "dealer_gamma": 0.20,
-    "cta": 0.20,
-    "momentum": 0.20,
-    "deleveraging": 0.25,
-    "liquidity": 0.15
+    "cta": 0.25,
+    "leveraged_etf_current_day": 0.20,
+    "liquidity": 0.20,
+    "momentum_unwind": 0.10,
+    "leadership_rotation": 0.05,
+    "leverage_stock": 0.10,
+    "forced_flow_confirmation": 0.10
   },
   "freshness": {
     "finra": {"frequency": "monthly", "fresh_days": 45, "warning_days": 70, "stale_days": 90},

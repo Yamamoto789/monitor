@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
 from datetime import datetime, timezone
 
 from classify import classify_trades
 from trade_time import canonical_trade_time_ms
 
 
-def _epoch_ms(value) -> int | None:
+def _epoch_ms(value: Any) -> int | None:
     if value is None:
         return None
     if isinstance(value, (int, float)):
@@ -93,10 +94,9 @@ def _accumulate(bucket: dict, trade: dict, *, quote_only: bool = False) -> None:
     delta = trade.get("delta")
     gamma = trade.get("gamma")
     vega = trade.get("vega")
-    has_multiplier = isinstance(multiplier, (int, float))
     if isinstance(delta, (int, float)):
         bucket["delta_eligible_trades"] += 1
-        if has_multiplier:
+        if multiplier is not None:
             delta_shares = sign * float(delta) * amount * multiplier
             bucket["signed_delta_shares"] += delta_shares
         else:
@@ -108,12 +108,12 @@ def _accumulate(bucket: dict, trade: dict, *, quote_only: bool = False) -> None:
             bucket["delta_missing_spot_trades"] += 1
     else:
         bucket["delta_missing_trades"] += 1
-    if isinstance(gamma, (int, float)) and has_multiplier:
+    if isinstance(gamma, (int, float)) and multiplier is not None:
         bucket["gamma_eligible_trades"] += 1
         bucket["signed_gamma"] += sign * float(gamma) * amount * multiplier
     else:
         bucket["gamma_missing_trades"] += 1
-    if isinstance(vega, (int, float)) and has_multiplier:
+    if isinstance(vega, (int, float)) and multiplier is not None:
         unit = str(trade.get("vega_unit") or "").upper()
         if unit in {"PER_1_VOL_POINT", "PER_1_IV_UNIT"}:
             normalized_vega = float(vega) if unit == "PER_1_VOL_POINT" else float(vega) / 100
@@ -184,7 +184,7 @@ def compute_premium_flow(snapshot: dict) -> dict:
             timestamp = canonical_trade_time_ms(trade)
             if width is None:
                 selected.append(trade)
-            elif timestamp is not None and 0 <= as_of_ms - timestamp <= width:
+            elif as_of_ms is not None and timestamp is not None and 0 <= as_of_ms - timestamp <= width:
                 selected.append(trade)
         classifier_bucket, quote_bucket = _empty_bucket(), _empty_bucket()
         for trade in selected:
@@ -249,7 +249,7 @@ def compute_premium_flow(snapshot: dict) -> dict:
     quote_session = quote_side["session"]
     delta_flow = session.get("signed_delta_notional_usd")
     delta_coverage = session.get("delta_coverage")
-    if not trades or not isinstance(delta_coverage, (int, float)) or delta_coverage == 0:
+    if not trades or not isinstance(delta_coverage, (int, float)) or not delta_coverage or delta_flow is None:
         flow_state = "UNAVAILABLE"
     elif delta_flow > 0:
         flow_state = "POSITIVE_DELTA_FLOW"
@@ -272,7 +272,7 @@ def compute_premium_flow(snapshot: dict) -> dict:
                       "PARTIAL" if quote_classified and isinstance(
                           premium_coverage, (int, float)) and premium_coverage > 0 else
                       "UNAVAILABLE")
-    def greek_component(name, coverage):
+    def greek_component(name: str, coverage: float | None) -> dict:
         return {"status": "AVAILABLE" if coverage == 1 else
                           "PARTIAL" if isinstance(coverage, (int, float)) and coverage > 0 else
                           "UNAVAILABLE",

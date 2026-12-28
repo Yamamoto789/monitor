@@ -40,8 +40,8 @@ def cross_check_iv(
     secondary: dict,
     primary_name: str,
     secondary_name: str,
-    max_abs_iv_diff: float = None,
-    max_avg_abs_iv_diff: float = None,
+    max_abs_iv_diff: float | None = None,
+    max_avg_abs_iv_diff: float | None = None,
 ) -> dict:
     """
     比對兩份標準 schema 資料的逐合約 IV（純函數，不打網路）。
@@ -54,9 +54,7 @@ def cross_check_iv(
     - consistency："ok"（整體平均差在門檻內）或 "degraded"（超過門檻，整份結果應降低信心）
     - description：中文解釋層（本專案驗收慣例，所有輸出區塊都要能被人讀懂）
     """
-    params = None
-    if max_abs_iv_diff is None or max_avg_abs_iv_diff is None:
-        params = load_cross_check_params()
+    params = load_cross_check_params() if max_abs_iv_diff is None or max_avg_abs_iv_diff is None else {}
     if max_abs_iv_diff is None:
         max_abs_iv_diff = params["max_abs_iv_diff"]
     if max_avg_abs_iv_diff is None:

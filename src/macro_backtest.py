@@ -53,11 +53,12 @@ def backtest_macro_scores(snapshot_rows: list[dict], price_bars: list[dict], *,
     positions = {row["date"]: index for index, row in enumerate(bars)}
     fx_by_date = {row["date"]: row for row in (usdjpy_bars or [])}
     ust_by_date = {row["date"]: row for row in (ust_yield_bars or [])}
-    outcomes, rejected = [], 0
+    outcomes: list[dict] = []
+    rejected = 0
     for row in snapshot_rows:
         day, score = row.get("date"), row.get("macro_stress")
         index = positions.get(day)
-        if score is None or index is None or index + 20 >= len(bars):
+        if not day or score is None or index is None or index + 20 >= len(bars):
             continue
         if not is_available_at(row.get("available_at") or row.get("published_at") or day, day):
             rejected += 1
@@ -92,9 +93,11 @@ def backtest_macro_scores(snapshot_rows: list[dict], price_bars: list[dict], *,
             ust_dates = sorted(ust_by_date)
             ust_index = ust_dates.index(day)
             if ust_index + 5 < len(ust_dates):
-                start_yield = float(ust_by_date[day].get("yield", ust_by_date[day].get("close")))
-                end_yield = float(ust_by_date[ust_dates[ust_index + 5]].get("yield", ust_by_date[ust_dates[ust_index + 5]].get("close")))
-                outcome["ust_duration_pnl_proxy_5d_pct"] = -8.0 * (end_yield - start_yield)
+                start_row, end_row = ust_by_date[day], ust_by_date[ust_dates[ust_index + 5]]
+                start_yield = start_row.get("yield", start_row.get("close"))
+                end_yield = end_row.get("yield", end_row.get("close"))
+                if start_yield is not None and end_yield is not None:
+                    outcome["ust_duration_pnl_proxy_5d_pct"] = -8.0 * (float(end_yield) - float(start_yield))
         outcomes.append(outcome)
     summaries = []
     for low, high in BUCKETS:

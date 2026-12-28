@@ -36,7 +36,7 @@ def bsm_price(underlying: float, strike: float, time_to_expiry: float,
 
 def implied_vol(price: float, underlying: float, strike: float, time_to_expiry: float,
                 risk_free_rate: float, option_type: str,
-                low: float = 1e-4, high: float = 5.0, iterations: int = 80) -> float:
+                low: float = 1e-4, high: float = 5.0, iterations: int = 80) -> float | None:
     """二分法反推隱含波動率。價格低於無套利下界（無解）或超出上界時回傳 None。"""
     if price <= 0 or time_to_expiry <= 0:
         return None

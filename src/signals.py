@@ -66,7 +66,7 @@ def load_scoring_weights() -> dict:
 
 
 def _group_by_expiration_type(options: list) -> dict:
-    groups = {}
+    groups: dict = {}
     for opt in options:
         key = (opt["expiration"], opt["type"])
         groups.setdefault(key, []).append(opt)
@@ -247,10 +247,10 @@ def _confidence_factor(n: int, min_confidence_peers: int) -> float:
 
 def compute_abnormal_activity_scores(
     options: list,
-    weights: dict = None,
-    z_score_cap: float = None,
-    min_confidence_peers: int = None,
-    absolute_scales: dict = None,
+    weights: dict | None = None,
+    z_score_cap: float | None = None,
+    min_confidence_peers: int | None = None,
+    absolute_scales: dict | None = None,
 ) -> list:
     """逐檔合約計算 Abnormal Activity Score，回傳格式相容 matrix.py 的 abnormal_scores 輸入"""
     if (
@@ -302,7 +302,7 @@ def compute_abnormal_activity_scores(
     return results
 
 
-def _severity(score: float, thresholds: dict):
+def _severity(score: float, thresholds: dict) -> str | None:
     if score >= thresholds["high"]:
         return "high"
     if score >= thresholds["medium"]:
@@ -347,7 +347,9 @@ def _cluster_by_strike_gap(contracts: list, max_gap_pct: float) -> list:
     return clusters
 
 
-def generate_signals(options: list, scored_contracts: list = None, scoring_config: dict = None) -> list:
+def generate_signals(
+    options: list, scored_contracts: list | None = None, scoring_config: dict | None = None
+) -> list:
     """篩出達到門檻的合約，依「到期日+類型」分組，組內再依履約價鄰近程度分群，彙整成訊號"""
     scoring_config = scoring_config or load_scoring_weights()
     if scored_contracts is None:
@@ -369,7 +371,7 @@ def generate_signals(options: list, scored_contracts: list = None, scoring_confi
         if severity:
             flagged.append({**c, "severity": severity})
 
-    groups = {}
+    groups: dict = {}
     for c in flagged:
         key = (c["expiration"], c["type"])
         groups.setdefault(key, []).append(c)
@@ -397,7 +399,7 @@ def generate_signals(options: list, scored_contracts: list = None, scoring_confi
             if top_contract["moneyness_zone"] == "DEEP_OTM":
                 category = "tail_risk"
             else:
-                category = _FACTOR_CATEGORY.get(dominant_factor, "directional")
+                category = _FACTOR_CATEGORY.get(dominant_factor or "", "directional")
 
             signals.append({
                 "type": signal_type,
@@ -421,7 +423,8 @@ def generate_signals(options: list, scored_contracts: list = None, scoring_confi
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from normalize import normalize_options_chain
 

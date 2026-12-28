@@ -34,7 +34,7 @@ _NOT_IMPLEMENTED_MSG = (
 )
 
 
-def fetch_raw(product: str = "K200", trade_date: str = None, timeout: float = 15.0) -> dict:
+def fetch_raw(product: str = "K200", trade_date: str | None = None, timeout: float = 15.0) -> dict:
     """抓 KOSPI200 期權 EOD 行情。【待實作】"""
     raise NotImplementedError(_NOT_IMPLEMENTED_MSG)
 

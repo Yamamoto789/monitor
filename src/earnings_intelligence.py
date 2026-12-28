@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
 from datetime import date, datetime, timezone
 
 
-def _dt(value) -> datetime:
+def _dt(value: Any) -> datetime:
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     if parsed.tzinfo is None:
         raise ValueError("earnings timestamps must be timezone-aware")

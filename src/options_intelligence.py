@@ -293,7 +293,7 @@ def build_options_intelligence(normalized: dict, raw: dict, exposure: dict) -> d
     if lead_days_history is None and store_path:
         from options_research import OptionsPITEpisodeStore
         store = OptionsPITEpisodeStore(store_path)
-    if lead_days_history is None and hasattr(store, "query_episodes_as_of"):
+    if lead_days_history is None and store is not None and hasattr(store, "query_episodes_as_of"):
         lead_days_history = store.query_episodes_as_of(
             snapshot["as_of"], instrument_id=f"{snapshot['market']}:{snapshot['symbol']}")
     analytics = {
@@ -341,7 +341,7 @@ def build_options_intelligence(normalized: dict, raw: dict, exposure: dict) -> d
     delta_flow = session_flow.get("signed_delta_notional_usd")
     rr25 = analytics["skew"].get("constant_maturity", {}).get("30", {}).get("rr25")
     opening_delta = analytics["forward_options"].get("opening_directional_delta_shares")
-    evidence = []
+    evidence: list[dict] = []
     if isinstance(delta_flow, (int, float)) and delta_flow != 0:
         evidence.append({"source": "TRADE_DELTA_FLOW", "sign": 1 if delta_flow > 0 else -1})
     if isinstance(opening_delta, (int, float)) and opening_delta != 0:

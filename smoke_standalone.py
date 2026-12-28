@@ -28,7 +28,7 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def get(base: str, route: str, expected: int):
+def get(base: str, route: str, expected: int) -> tuple[bytes, str]:
     try:
         with urlopen(base + route, timeout=8) as response:
             body = response.read()
@@ -75,6 +75,17 @@ def main() -> int:
         script, content_type = get(base, "/viz/app_boot.js", 200)
         assert content_type == "application/javascript"
         assert b"loadMonitorOptionContext" in script
+        assert 'type="module" src="/viz/app_boot.js"' in page_text
+        for module in (ROOT / "viz").glob("*.js"):
+            content, mime = get(base, "/viz/" + module.name, 200)
+            assert mime == "application/javascript" and content == module.read_bytes()
+        get(base, "/viz/package.json", 404)
+        get(base, "/viz/../server.py", 404)
+        controller, content_type = get(base, "/viz/monitor_controller.js", 200)
+        assert content_type == "application/javascript" and b"loadMechanicalFlow" in controller
+        macro, _ = get(base, "/api/options/macro-liquidity?fetch=false", 200)
+        assert json.loads(macro)["score"] is None
+        get(base, "/api/options/macro-liquidity?fetch=false&mechanical_score=nan", 400)
         get(base, "/options", 404)
 
         positioning, content_type = get(

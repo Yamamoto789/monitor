@@ -7,6 +7,7 @@ trade fields so the rest of the analytics does not depend on ThetaData syntax.
 
 from __future__ import annotations
 
+from typing import Any
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
@@ -15,6 +16,7 @@ import os
 from pathlib import Path
 import urllib.parse
 import urllib.request
+from data_sources.http_client import urlopen
 from zoneinfo import ZoneInfo
 
 
@@ -182,7 +184,7 @@ def fetch_raw(
             cached["cache_status"] = "HIT_COMPLETED_SESSION"
             return cached
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout or cfg.timeout_seconds) as response:  # nosec B310
+    with urlopen(request, timeout=timeout or cfg.timeout_seconds) as response:  # nosec B310
         payload = json.loads(response.read().decode("utf-8"))
     fetched_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     result = {
@@ -204,7 +206,7 @@ def fetch_raw(
     return result
 
 
-def _records(payload) -> list[dict]:
+def _records(payload: dict | list) -> list[dict]:
     if isinstance(payload, list):
         return payload if not payload or isinstance(payload[0], dict) else []
     if not isinstance(payload, dict):
@@ -231,7 +233,7 @@ def _records(payload) -> list[dict]:
     return [dict(zip(columns, row)) for row in data] if columns and data else []
 
 
-def parse_thetadata_timestamp(value, *, endpoint: str = DEFAULT_PATH,
+def parse_thetadata_timestamp(value: Any, *, endpoint: str = DEFAULT_PATH,
                               documented_timezone: str | None = None) -> datetime:
     """Parse one v3 timestamp using its endpoint's documented clock semantics."""
     if isinstance(value, (int, float)):

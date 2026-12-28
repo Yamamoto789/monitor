@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from data_sources.publication import normalize_utc
+
 
 SNAPSHOT_FIELDS = (
     "date", "spot", "cta_score", "cta_percentile", "momentum_unwind", "momentum_3m",
@@ -17,9 +19,10 @@ SNAPSHOT_FIELDS = (
 def _validate_published(row: dict | None, timestamp: str, name: str) -> None:
     if not row:
         return
-    published = row.get("published_at")
-    if published and str(published) > timestamp:
-        raise ValueError(f"{name} publication {published} is after snapshot {timestamp}")
+    for key in ("published_at", "available_at", "fetched_at"):
+        known = row.get(key)
+        if known and normalize_utc(known) > normalize_utc(timestamp):
+            raise ValueError(f"{name} {key} {known} is after snapshot {timestamp}")
 
 
 def combine_daily_snapshot(mechanical: dict | None, macro: dict | None, timestamp: str) -> dict:
@@ -27,7 +30,7 @@ def combine_daily_snapshot(mechanical: dict | None, macro: dict | None, timestam
     mechanical, macro = mechanical or {}, macro or {}
     _validate_published(mechanical, timestamp, "mechanical")
     _validate_published(macro, timestamp, "macro")
-    row = {field: None for field in SNAPSHOT_FIELDS}
+    row: dict = {field: None for field in SNAPSHOT_FIELDS}
     for field in SNAPSHOT_FIELDS:
         if field in mechanical:
             row[field] = mechanical[field]

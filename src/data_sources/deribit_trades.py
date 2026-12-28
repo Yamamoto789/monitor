@@ -25,12 +25,10 @@ Deribit 逐筆成交 adapter：把 public/get_last_trades_by_currency 的原始�
 
 import json
 import urllib.request
+from data_sources.http_client import urlopen
 from pathlib import Path
 
-try:
-    from data_sources.deribit import parse_instrument_name  # main.py / tests 的匯入路徑
-except ImportError:  # 直接執行本檔（python src/data_sources/deribit_trades.py）時
-    from deribit import parse_instrument_name
+from data_sources.deribit import parse_instrument_name
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent.parent / "config"
 
@@ -46,7 +44,7 @@ def fetch_raw(currency: str, count: int = 1000, timeout: float = 15.0) -> dict:
     count = min(count, _MAX_COUNT_PER_CALL)
     url = TRADES_ENDPOINT.format(currency=currency.upper(), count=count)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -84,6 +82,7 @@ def fetch_and_convert(currency: str, count: int = 1000) -> list:
 if __name__ == "__main__":
     import sys
 
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     currency = sys.argv[1] if len(sys.argv) > 1 else "BTC"
     print(json.dumps(fetch_and_convert(currency, count=20), indent=2, ensure_ascii=False))

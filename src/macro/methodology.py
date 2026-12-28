@@ -22,7 +22,7 @@ COMPONENT_IDS = {
 }
 
 
-METHODOLOGY = {
+METHODOLOGY: dict[str, dict] = {
     "funding_stress": {
         "formulae": [
             {"id": "sofr_iorb", "expression": "(SOFR - IORB) * 100", "units": "bp", "series": ["SOFR", "IORB"]},
@@ -35,7 +35,7 @@ METHODOLOGY = {
             {"id": "persistence_20", "expression": "Persistence20 = 5 * count(Spread > 0 over last 20 days)", "units": "0-100", "series": []},
             {"id": "spread_stress", "expression": "SpreadStress = clamp(0.70 * Pctl(Spread) + 0.30 * Persistence20, 0, 100)", "units": "0-100", "series": []},
         ],
-        "score_expression": "FundingStress = mean(available SpreadStress values and current SRF historical percentile)",
+        "score_expression": "FundingStress = mean(available SpreadStress values and current SRF historical percentile, with zero stress at zero usage)",
         "historical_windows": {"percentile": "up to 2520 daily observations", "z_score": ["60D", "90D"], "persistence": "20D"},
         "calibration_status": "HEURISTIC_UNCALIBRATED",
     },
@@ -74,7 +74,7 @@ METHODOLOGY = {
         "formulae": [
             {"id": "yield_change", "expression": "YieldChange_n(bp) = (Yield_t - Yield_(t-n)) * 100", "units": "bp", "series": ["DGS10", "DFII10", "T10YIE", "DGS2"]},
             {"id": "absolute_shock_percentile", "expression": "ShockPctl = Pctl(abs(YieldChange_5D) versus abs historical 5D changes)", "units": "%", "series": []},
-            {"id": "yield_shock_score", "expression": "YieldStress = ShockPctl when Change5D > 0; otherwise 0.25 * (100 - ShockPctl)", "units": "0-100", "series": ["DGS10", "DFII10"]},
+            {"id": "yield_shock_score", "expression": "YieldStress = ShockPctl when Change5D > 0, otherwise 0", "units": "0-100", "series": ["DGS10", "DFII10"]},
             {"id": "yield_identity", "expression": "DGS10 approximately equals DFII10 + T10YIE", "units": "%", "series": ["DGS10", "DFII10", "T10YIE"]},
         ],
         "score_expression": "RatesStress = mean(available DGS10 and DFII10 YieldStress values)",

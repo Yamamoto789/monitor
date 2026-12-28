@@ -144,7 +144,7 @@ def load_history(symbol: str, snapshots_dir: Path) -> list:
     if not _SAFE_SYMBOL.match(symbol):
         raise ValueError(f"symbol 含有不允許的字元: {symbol}")
 
-    history = []
+    history: list = []
     root = Path(snapshots_dir)
     if not root.is_dir():
         return history

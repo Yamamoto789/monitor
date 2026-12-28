@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import urllib.request
+from data_sources.http_client import urlopen
 from datetime import datetime
 from html.parser import HTMLParser
 
@@ -16,23 +17,23 @@ FINRA_URL = "https://www.finra.org/rules-guidance/key-topics/margin-accounts/mar
 
 
 class _TableParser(HTMLParser):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.in_cell = False
-        self.current_cell = []
-        self.current_row = []
-        self.rows = []
+        self.current_cell: list[str] = []
+        self.current_row: list[str] = []
+        self.rows: list[list[str]] = []
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in ("td", "th"):
             self.in_cell = True
             self.current_cell = []
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self.in_cell:
             self.current_cell.append(data)
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         if tag in ("td", "th") and self.in_cell:
             self.current_row.append(" ".join(self.current_cell).strip())
             self.in_cell = False
@@ -126,7 +127,7 @@ def fetch_raw(url: str = FINRA_URL, timeout: int = 15) -> str:
     request = urllib.request.Request(url, headers={
         "User-Agent": "options-intelligence-positioning/1.0 research"
     })
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return response.read().decode("utf-8", errors="replace")
 
 

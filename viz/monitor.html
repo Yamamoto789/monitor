@@ -1,24 +1,91 @@
 <!doctype html>
 <html lang="zh-Hant" data-app="monitor">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <link rel="icon" href="data:,">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f8f8f5">
-  <title>Options Intelligence · Funds & Macro Monitor</title>
-  <link rel="stylesheet" href="/viz/shared_dashboard.css">
-</head>
-<body><main class="shell">
-  <header><div class="header-top"><div class="header-copy"><div class="label">Wave Archive · Monitoring Workspace</div><h1>資金與宏觀監控</h1><div class="muted" id="subtitle">資金流、槓桿、Momentum & Leadership 與宏觀流動性</div></div><div class="header-tools"><div class="language-switcher" role="group" aria-label="介面語言"><button type="button" data-lang-choice="zh-Hant" aria-pressed="true">中文</button><button type="button" data-lang-choice="en" aria-pressed="false">EN</button></div><div class="theme-switcher" role="group" aria-label="顯示主題"><button type="button" data-theme-choice="system" aria-pressed="true" title="跟隨使用者系統外觀"><span class="theme-symbol" aria-hidden="true">◐</span>自動</button><button type="button" data-theme-choice="light" aria-pressed="false" title="白天淺色模式"><span class="theme-symbol" aria-hidden="true">☀</span>白天</button><button type="button" data-theme-choice="dark" aria-pressed="false" title="黑夜深色模式"><span class="theme-symbol" aria-hidden="true">☾</span>黑夜</button></div></div><span class="sr-only" id="theme-announcement" aria-live="polite"></span></div>
-    <div class="app-switch" aria-label="工作區切換"><a href="http://127.0.0.1:8787/options">Option（8787）</a><a href="/monitor" aria-current="page">資金與宏觀監控</a></div>
-    <div class="leverage-source-note"><strong>獨立工作區</strong> · 資金與宏觀資料會各自載入；期權鏈只在需要時作為可選 Dealer Gamma／GEX 脈絡。<button type="button" id="monitor-context-load" class="button" style="margin-left:8px">載入 SPX 期權脈絡</button><div id="monitor-option-context" aria-live="polite"></div></div>
-  </header>
-  <div class="dashboard-layout">
-    <aside class="directory" id="directory" aria-label="頁面目錄"><div class="directory-head"><div><span class="directory-eyebrow">MONITOR INDEX</span><strong>監控頁面目錄</strong></div><button type="button" class="directory-close" id="directory-close" aria-label="關閉頁面目錄">×</button></div><p class="directory-note">快速定位資金與宏觀監控區塊。</p><label class="directory-search"><span class="sr-only">搜尋目錄</span><input id="directory-search" type="search" placeholder="搜尋子項目" autocomplete="off"></label><div id="directory-list" class="directory-list"></div></aside>
-    <button type="button" class="directory-toggle" id="directory-toggle" aria-label="開啟頁面目錄">☰</button><button type="button" class="directory-backdrop" id="directory-backdrop" aria-label="關閉頁面目錄"></button>
-    <div class="dashboard-content"><nav aria-label="Monitoring sections"><button aria-selected="true" data-tab="leverage">資金流監控器</button><button aria-selected="false" data-tab="macro">宏觀流動性</button></nav>
-      <section id="leverage" data-render-owner="mechanical"><div class="empty">正在載入全市場資金流監控器…</div></section><section id="macro" data-render-owner="macro" hidden><div class="empty">正在載入宏觀流動性與融資壓力…</div></section>
-    </div>
-  </div>
-</main><script src="/viz/shared_dashboard.js"></script><script src="/viz/app_boot.js"></script></body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <link rel="icon" href="data:," />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f8f8f5" />
+    <title>Options Intelligence · Funds & Macro Monitor</title>
+    <link rel="stylesheet" href="/viz/shared_dashboard.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <div class="header-top">
+          <div class="header-copy">
+            <div class="label">Wave Archive · Monitoring Workspace</div>
+            <h1>資金與宏觀監控</h1>
+            <div class="muted" id="subtitle">資金流、槓桿、Momentum & Leadership 與宏觀流動性</div>
+          </div>
+          <div class="header-tools">
+            <div class="language-switcher" role="group" aria-label="介面語言">
+              <button type="button" data-lang-choice="zh-Hant" aria-pressed="true">中文</button
+              ><button type="button" data-lang-choice="en" aria-pressed="false">EN</button>
+            </div>
+            <div class="theme-switcher" role="group" aria-label="顯示主題">
+              <button type="button" data-theme-choice="system" aria-pressed="true" title="跟隨使用者系統外觀">
+                <span class="theme-symbol" aria-hidden="true">◐</span>自動</button
+              ><button type="button" data-theme-choice="light" aria-pressed="false" title="白天淺色模式">
+                <span class="theme-symbol" aria-hidden="true">☀</span>白天</button
+              ><button type="button" data-theme-choice="dark" aria-pressed="false" title="黑夜深色模式">
+                <span class="theme-symbol" aria-hidden="true">☾</span>黑夜
+              </button>
+            </div>
+          </div>
+          <span class="sr-only" id="theme-announcement" aria-live="polite"></span>
+        </div>
+        <div class="app-switch" aria-label="工作區切換">
+          <a href="http://127.0.0.1:8787/options">Option（8787）</a
+          ><a href="/monitor" aria-current="page">資金與宏觀監控</a>
+        </div>
+        <div class="leverage-source-note">
+          <strong>獨立工作區</strong> · 資金與宏觀資料會各自載入；期權鏈只在需要時作為可選 Dealer Gamma／GEX
+          脈絡。<button type="button" id="occ-load" class="button">查看 SPX 未平倉量與成交量</button>
+          <button type="button" id="monitor-context-load" class="button" style="margin-left: 8px">
+            載入 SPX 期權脈絡</button
+          ><button type="button" id="momentum-options-load" class="button">載入動能期權</button>
+          <div id="occ-context" aria-live="polite"></div>
+          <div id="monitor-option-context" aria-live="polite"></div>
+        </div>
+      </header>
+      <div class="dashboard-layout">
+        <aside class="directory" id="directory" aria-label="頁面目錄">
+          <div class="directory-head">
+            <div><span class="directory-eyebrow">MONITOR INDEX</span><strong>監控頁面目錄</strong></div>
+            <button type="button" class="directory-close" id="directory-close" aria-label="關閉頁面目錄">
+              ×
+            </button>
+          </div>
+          <p class="directory-note">快速定位資金與宏觀監控區塊。</p>
+          <label class="directory-search"
+            ><span class="sr-only">搜尋目錄</span
+            ><input id="directory-search" type="search" placeholder="搜尋子項目" autocomplete="off"
+          /></label>
+          <div id="directory-list" class="directory-list"></div>
+        </aside>
+        <button type="button" class="directory-toggle" id="directory-toggle" aria-label="開啟頁面目錄">
+          ☰</button
+        ><button
+          type="button"
+          class="directory-backdrop"
+          id="directory-backdrop"
+          aria-label="關閉頁面目錄"
+        ></button>
+        <div class="dashboard-content">
+          <nav aria-label="Monitoring sections">
+            <button aria-selected="true" data-tab="leverage">資金流監控器</button
+            ><button aria-selected="false" data-tab="macro">宏觀流動性</button>
+          </nav>
+          <section id="leverage" data-render-owner="mechanical">
+            <div class="empty">正在載入全市場資金流監控器…</div>
+          </section>
+          <section id="macro" data-render-owner="macro" hidden>
+            <div class="empty">正在載入宏觀流動性與融資壓力…</div>
+          </section>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/viz/app_boot.js"></script>
+  </body>
+</html>

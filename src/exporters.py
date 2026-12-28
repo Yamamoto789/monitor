@@ -39,7 +39,7 @@ def export_html(report: dict) -> str:
     dte_scope = report.get("dte_scope") or {}
     scope_label = html.escape(str(dte_scope.get("label", "All active expiries")))
     blob = html.escape(export_json(report))
-    def range_text(key):
+    def range_text(key: str) -> str:
         values = intraday.get(key)
         return "—" if not values else f"{values[0]:,.2f} – {values[1]:,.2f}"
     return f"""<!doctype html>

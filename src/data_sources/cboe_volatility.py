@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import re
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
+from data_sources.http_client import urlopen
 from data_sources.observations import Observation, unavailable_observation
-
+from data_sources.publication import is_available_at
 
 CBOE_INDEX_HISTORY = {
     "VIX": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
@@ -40,20 +42,29 @@ def select_standard_monthly_vx(contracts: list[dict], as_of: str | date,
         published = str(row.get("published_at") or "")[:10]
         settlement = row.get("settlement") if row.get("settlement") is not None else row.get("price")
         try:
+            if settlement is None:
+                continue
             settlement = float(settlement)
             datetime.strptime(expiry, "%Y-%m-%d")
+            if not math.isfinite(settlement) or settlement <= 0:
+                continue
+            if published and len(str(as_of)) > 10 and not is_available_at(row["published_at"], as_of):
+                continue
         except (TypeError, ValueError):
             continue
         if ((not observed or observed <= day) and (not published or published <= day)
                 and not is_weekly and expiry >= day):
             eligible.append({**row, "expiration": expiry, "settlement": settlement,
                              "standard_monthly": True})
-    return sorted(eligible, key=lambda row: row["expiration"])[:count]
+    latest = max((str(row.get("observation_date") or "")[:10] for row in eligible), default="")
+    curve = {row["expiration"]: row for row in eligible
+             if str(row.get("observation_date") or "")[:10] == latest}
+    return [curve[key] for key in sorted(curve)[:count]]
 
 
 def _fetch_text(url: str, *, timeout: int) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return response.read().decode("utf-8-sig", errors="replace")
 
 
@@ -68,10 +79,12 @@ def parse_cboe_index_history(series_id: str, payload: str | bytes, *,
     for raw in csv.DictReader(io.StringIO(text)):
         try:
             observed = datetime.strptime(str(raw.get("DATE") or "").strip(), "%m/%d/%Y").date()
-            value = float(raw.get("CLOSE"))
+            if raw.get("CLOSE") is None:
+                continue
+            value = float(raw["CLOSE"])
         except (TypeError, ValueError):
             continue
-        if observed > as_of_day:
+        if not math.isfinite(value) or value <= 0 or observed > as_of_day:
             continue
         age = (as_of_day - observed).days
         rows.append(Observation(
@@ -100,8 +113,12 @@ def parse_cboe_vx_settlements(payload: str | bytes, *, observation_date: str | d
             continue
         try:
             expiry = date.fromisoformat(str(raw.get("Expiration Date") or "").strip()).isoformat()
-            settlement = float(raw.get("Price"))
+            if raw.get("Price") is None:
+                continue
+            settlement = float(raw["Price"])
         except (TypeError, ValueError):
+            continue
+        if not math.isfinite(settlement) or settlement <= 0 or age < 0:
             continue
         is_monthly = bool(MONTHLY_VX_SYMBOL.fullmatch(symbol))
         rows.append({
@@ -203,7 +220,7 @@ def fetch_cboe_vx(*, as_of: str | date | None = None, timeout: int = 10) -> dict
         contracts = _fetch_vx_contracts(page, as_of=as_of_day, timeout=timeout)
     except Exception as exc:
         errors.append(f"VX settlements: {exc}")
-    monthly = select_standard_monthly_vx(contracts, as_of_day)
+    monthly = select_standard_monthly_vx(contracts, as_of or as_of_day)
     if len(monthly) < 3 and not errors:
         errors.append("VX settlements: fewer than three standard-month contracts were available")
     return {
@@ -216,7 +233,7 @@ def fetch_cboe_vx(*, as_of: str | date | None = None, timeout: int = 10) -> dict
 
 def merge_cboe_volatility(indices: dict, vx: dict) -> dict:
     """Merge independently bounded core-index and optional VX provider results."""
-    reasons = [item.get("reason") for item in (indices, vx) if item.get("reason")]
+    reasons = [item["reason"] for item in (indices, vx) if item.get("reason")]
     index_available = indices.get("status") == "AVAILABLE"
     vx_available = vx.get("status") == "AVAILABLE"
     return {

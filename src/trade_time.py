@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -9,7 +10,7 @@ from zoneinfo import ZoneInfo
 TRADE_TIME_FIELDS = ("trade_timestamp_utc", "trade_timestamp", "timestamp")
 
 
-def canonical_trade_time(record: dict):
+def canonical_trade_time(record: dict) -> Any:
     """Return the highest-priority raw timestamp supplied for a trade."""
     return next((record.get(field) for field in TRADE_TIME_FIELDS
                  if record.get(field) not in (None, "")), None)

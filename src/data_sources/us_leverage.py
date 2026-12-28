@@ -2,7 +2,7 @@
 
 This module transfers the *questions* used by the Korea retail dashboard while
 keeping US market participants, frequencies and thresholds separate.  FINRA
-customer balances are monthly; CFTC TFF positioning is weekly.  Neither source
+customer balances are monthly; CFTC TFF follows the COT calendar.  Neither source
 is a public forced-liquidation feed.
 """
 
@@ -13,15 +13,18 @@ import io
 import math
 import urllib.request
 import zipfile
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from statistics import mean, median, pstdev
+from typing import Any
 from xml.etree import ElementTree
 
-from data_sources.cftc_tff import SYMBOL_QUERIES
+from cftc_release_calendar import cftc_frequency
+from data_sources.http_client import urlopen
+from data_sources.publication import NEW_YORK as FINRA_TZ
 from data_sources.publication import CftcPublicationPolicy, FinraPublicationPolicy
 from market_structure import aggregate_cftc_contracts
-
 
 FINRA_HISTORY_URL = (
     "https://www.finra.org/sites/default/files/2021-03/margin-statistics.xlsx"
@@ -34,7 +37,7 @@ _XML_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 CFTC_POLICY = CftcPublicationPolicy()
 FINRA_POLICY = FinraPublicationPolicy()
 
-def _number(value):
+def _number(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -49,7 +52,7 @@ def _fetch_bytes(url: str, timeout: int = 20) -> bytes:
         "Accept": "*/*",
         "User-Agent": "options-intelligence-positioning/1.0 research",
     })
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return response.read()
 
 
@@ -75,7 +78,7 @@ def parse_finra_history_xlsx(payload: bytes) -> list[dict]:
         debit, free_cash, free_margin = map(
             _number, (cells.get("B"), cells.get("C"), cells.get("D"))
         )
-        if None in (debit, free_cash, free_margin):
+        if debit is None or free_cash is None or free_margin is None:
             continue
         rows.append({
             "as_of": date,
@@ -89,8 +92,8 @@ def parse_finra_history_xlsx(payload: bytes) -> list[dict]:
 
 
 def parse_cftc_history_text(text: str, contract_query: str) -> list[dict]:
-    """Parse one or more official annual TFF files into a weekly time series."""
-    by_date = {}
+    """Parse one or more official annual TFF files into a report-date time series."""
+    by_date: dict = {}
     for raw in csv.DictReader(io.StringIO(text)):
         market = str(raw.get("Market_and_Exchange_Names") or "")
         if contract_query.upper() not in market.upper():
@@ -132,7 +135,8 @@ def parse_cftc_history_zip(payload: bytes, contract_query: str) -> list[dict]:
 
 
 def parse_cftc_multi_contract_history_text(
-    text: str, contract_queries=US_EQUITY_HISTORY_QUERIES,
+    text: str,
+    contract_queries: Sequence[str] = US_EQUITY_HISTORY_QUERIES,
 ) -> list[dict]:
     """Aggregate S&P, Nasdaq and Dow contract families by native report date."""
     rows = []
@@ -154,13 +158,14 @@ def parse_cftc_multi_contract_history_zip(payload: bytes) -> list[dict]:
 
 
 def cftc_history_to_observations(rows: list[dict]) -> list[dict]:
-    """Convert the multi-contract weekly history into enriched channel observations."""
+    """Convert the multi-contract history into enriched channel observations."""
     from market_structure import equity_ls_beta_proxy, percentile_and_zscore
 
     rows = sorted(rows, key=lambda item: item["as_of"])
     if not rows:
         raise ValueError("CFTC historical aggregate is empty")
     latest = rows[-1]
+    start = five_year_start([row["as_of"] for row in rows], len(rows) - 1)
     fields = (
         ("cftc.asset_manager_net_to_oi", "asset_manager_institutional", "asset_manager_net_to_oi"),
         ("cftc.leveraged_funds_net_to_oi", "leveraged_funds", "leveraged_funds_net_to_oi"),
@@ -168,12 +173,13 @@ def cftc_history_to_observations(rows: list[dict]) -> list[dict]:
     )
     output = []
     for metric_id, participant, field in fields:
-        history = [row[field] for row in rows[-261:-1] if row.get(field) is not None]
+        history = [row[field] for row in rows[start:-1] if row.get(field) is not None]
         percentile, zscore = percentile_and_zscore(latest[field], history)
         observation = {
             "metric_id": metric_id, "participant": participant,
             "channel": "equity_index_futures", "value": latest[field],
-            "history": history, "as_of": latest["as_of"], "frequency": "weekly",
+            "history": history, "as_of": latest["as_of"],
+            "frequency": cftc_frequency(latest["as_of"]),
             "unit": "ratio_of_open_interest", "source_id": "cftc_historical_tff",
             "observed_or_proxy": "public_futures_positioning_proxy",
             "risk_direction": "two_sided_crowding", "contracts": latest["contracts"],
@@ -186,7 +192,7 @@ def cftc_history_to_observations(rows: list[dict]) -> list[dict]:
             },
             "limitations": [
                 "Multi-index public futures proxy; not JPM Prime Book leverage.",
-                "Weekly Tuesday positions are normally released Friday and are not intraday.",
+                "CFTC positions follow the COT release calendar and are not intraday.",
             ],
         }
         if metric_id.endswith("plus_leveraged_net_to_oi"):
@@ -215,13 +221,25 @@ def fetch_cftc_historical_observations(timeout: int = 20, years: int = 6) -> lis
     return cftc_history_to_observations(list(by_date.values()))
 
 
-def _rolling_percentiles(values: list[float | None], window: int) -> list[float | None]:
-    result = []
+def five_year_start(dates: list[str], index: int) -> int:
+    """First observation in (t - 5 calendar years, t], at either COT frequency."""
+    from bisect import bisect_right
+    day = dates[index]
+    cutoff = f"{int(day[:4]) - 5:04d}{day[4:]}"
+    return bisect_right(dates, cutoff, 0, index + 1)
+
+
+def _window_start(window: int | list, index: int) -> int:
+    return five_year_start(window, index) if isinstance(window, list) else max(0, index - window + 1)
+
+
+def _rolling_percentiles(values: list[float | None], window: int | list[str]) -> list[float | None]:
+    result: list = []
     for index, current in enumerate(values):
         if current is None:
             result.append(None)
             continue
-        sample = [value for value in values[max(0, index - window + 1):index + 1]
+        sample = [value for value in values[_window_start(window, index):index + 1]
                   if value is not None]
         below = sum(value < current for value in sample)
         equal = sum(value == current for value in sample)
@@ -229,11 +247,11 @@ def _rolling_percentiles(values: list[float | None], window: int) -> list[float 
     return result
 
 
-def _rolling_zscores(values: list[float | None], window: int) -> list[float | None]:
-    result = []
+def _rolling_zscores(values: list[float | None], window: int | list[str]) -> list[float | None]:
+    result: list = []
     for index, current in enumerate(values):
         sample = [
-            value for value in values[max(0, index - window + 1):index + 1]
+            value for value in values[_window_start(window, index):index + 1]
             if value is not None
         ]
         if current is None or not sample:
@@ -244,16 +262,18 @@ def _rolling_zscores(values: list[float | None], window: int) -> list[float | No
     return result
 
 
-def _rolling_unwind(values: list[float | None], window: int) -> tuple[list, list, list]:
+def _rolling_unwind(values: list[float | None], window: int | list[str]) -> tuple[list, list, list]:
     """Legacy rolling normalization retained for chart compatibility.
 
     It is not an episode deleveraging measure because its baseline moves.
     New summary fields below use a fixed baseline and keep debt separate from R2.
     """
-    peaks, baselines, progresses = [], [], []
+    peaks: list[float | None] = []
+    baselines: list[float | None] = []
+    progresses: list[float | None] = []
     for index, current in enumerate(values):
         sample = [
-            value for value in values[max(0, index - window + 1):index + 1]
+            value for value in values[_window_start(window, index):index + 1]
             if value is not None
         ]
         if current is None or not sample:
@@ -315,31 +335,32 @@ def _unwind_stage(progress: float | None) -> str:
     return "leverage_peak_or_build_up"
 
 
-def _latest(values: list):
+def _latest(values: list) -> Any:
     return values[-1] if values else None
 
 
-def _finra_publication_date(as_of: str) -> str:
-    """Conservative PIT availability when FINRA's workbook has no release timestamp.
-
-    The observation is held back until 30 calendar days after month end.  This is
-    deliberately conservative and prevents a month-end balance from entering a
-    historical model before it could have been published.
-    """
-    year, month = map(int, as_of.split("-"))
-    month_end = (date(year + (month == 12), 1 if month == 12 else month + 1, 1)
-                 - timedelta(days=1))
-    return FINRA_POLICY.resolve(month_end).available_at.date().isoformat()
+def _finra_availability(row: dict, received: datetime | None) -> tuple[str, str]:
+    if row.get("published_at"):
+        return row["published_at"], "USER_SUPPLIED"
+    observed = date.fromisoformat(row["as_of"] + "-01")
+    estimate = FINRA_POLICY.resolve_available_at(observed)
+    # Seeing the workbook proves availability now, never at an earlier guessed release.
+    if received is not None and received < estimate:
+        return received.isoformat(), "OBSERVED_AT_FETCH"
+    return estimate.isoformat(), FINRA_POLICY.policy_quality
 
 
 def _cftc_publication_date(as_of: str) -> str:
-    return CFTC_POLICY.resolve(date.fromisoformat(as_of)).available_at.date().isoformat()
+    return CFTC_POLICY.resolve_available_at(date.fromisoformat(as_of)).date().isoformat()
 
 
 def _change(values: list[float | None], periods: int = 1) -> float | None:
-    if len(values) <= periods or values[-1] is None or values[-periods - 1] in (None, 0):
+    if len(values) <= periods:
         return None
-    return (values[-1] / values[-periods - 1] - 1) * 100
+    current, prior = values[-1], values[-periods-1]
+    if current is None or not prior:
+        return None
+    return (current / prior - 1) * 100
 
 
 def _direction(value: float | None, flat_band: float = 0.25) -> str:
@@ -348,11 +369,16 @@ def _direction(value: float | None, flat_band: float = 0.25) -> str:
     return "RISING" if value > flat_band else "FALLING" if value < -flat_band else "STABLE"
 
 
-def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: str) -> dict:
+def to_dashboard_payload(
+    finra_rows: list[dict], cftc_rows: list[dict], symbol: str, *, finra_received: datetime | None = None
+) -> dict:
+    if finra_received is not None:
+        month = finra_received.astimezone(FINRA_TZ).strftime("%Y-%m")
+        finra_rows = [row for row in finra_rows if row["as_of"] < month]
     if not finra_rows and not cftc_rows:
         raise ValueError("US leverage dashboard 沒有可用歷史")
     finra_rows = sorted(finra_rows or [], key=lambda item: item["as_of"])
-    finra = {
+    finra: dict = {
         "d": [], "debit": [], "freeCash": [], "freeMargin": [], "freeTotal": [],
         "publicationDate": [], "publicationDateQuality": [], "netDebit": [], "r2": [], "p5": [], "p10": [],
         "r2ChangeMoM": [], "r2Change3M": [], "r2ChangeYoY": [], "debtChange": [],
@@ -373,9 +399,9 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
         ratios.append(ratio)
         rolling_peak = max(debit_values[max(0, index - 11):index + 1])
         finra["d"].append(row["as_of"])
-        finra["publicationDate"].append(row.get("published_at") or _finra_publication_date(row["as_of"]))
-        finra["publicationDateQuality"].append(
-            "USER_SUPPLIED" if row.get("published_at") else FINRA_POLICY.policy_quality)
+        finra_at, quality = _finra_availability(row, finra_received)
+        finra["publicationDate"].append(finra_at)
+        finra["publicationDateQuality"].append(quality)
         finra["debit"].append(debit)
         finra["freeCash"].append(free_cash)
         finra["freeMargin"].append(free_margin)
@@ -407,8 +433,8 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
      finra["r2UnwindProgress10y"]) = _rolling_unwind(ratios, 120)
 
     cftc_rows = sorted(cftc_rows or [], key=lambda item: item["as_of"])
-    cftc = {
-        "d": [], "publicationDate": [], "publicationDateQuality": [], "assetNet": [], "leveragedNet": [], "combinedNet": [],
+    cftc: dict = {
+        "d": [], "publicationDate": [], "availableAt": [], "publicationDateQuality": [], "assetNet": [], "leveragedNet": [], "combinedNet": [],
         "leveragedLong": [], "leveragedShort": [], "leveragedSpread": [],
         "leveragedLongToOi": [], "leveragedShortToOi": [],
         "leveragedLongChange": [], "leveragedShortChange": [],
@@ -420,15 +446,28 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
         "leveragedUnwindProgress5y": [],
     }
     abs_leveraged, combined_values = [], []
+    errors = []
     for row in cftc_rows:
+        supplied = row.get("published_at")
+        try:
+            if supplied:
+                publication_day = released = supplied
+                quality = "USER_SUPPLIED"
+            else:
+                timing = CFTC_POLICY.resolve(date.fromisoformat(row["as_of"]))
+                released_at = timing.require_available_at()
+                publication_day, released = released_at.date().isoformat(), released_at.isoformat()
+                quality = timing.publication_quality
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
         oi = row["open_interest"]
         asset_net = (row["asset_long"] - row["asset_short"]) / oi * 100
         leveraged_net = (row["leveraged_long"] - row["leveraged_short"]) / oi * 100
         cftc["d"].append(row["as_of"])
-        cftc["publicationDate"].append(row.get("published_at") or _cftc_publication_date(row["as_of"]))
-        cftc["publicationDateQuality"].append(
-            "USER_SUPPLIED" if row.get("published_at") else
-            CFTC_POLICY.resolve(date.fromisoformat(row["as_of"])).publication_quality)
+        cftc["publicationDate"].append(publication_day)
+        cftc["availableAt"].append(released)
+        cftc["publicationDateQuality"].append(quality)
         cftc["assetNet"].append(asset_net)
         cftc["leveragedNet"].append(leveraged_net)
         cftc["leveragedLong"].append(row["leveraged_long"])
@@ -457,15 +496,15 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
             values[index] - values[index - 1] if index else None
             for index in range(len(values))
         ]
-    cftc["leveragedCrowdingP5y"] = _rolling_percentiles(abs_leveraged, 260)
-    cftc["leveragedGrossP5y"] = _rolling_percentiles(cftc["leveragedGross"], 260)
-    cftc["combinedZ5y"] = _rolling_zscores(combined_values, 260)
+    cftc["leveragedCrowdingP5y"] = _rolling_percentiles(abs_leveraged, cftc["d"])
+    cftc["leveragedGrossP5y"] = _rolling_percentiles(cftc["leveragedGross"], cftc["d"])
+    cftc["combinedZ5y"] = _rolling_zscores(combined_values, cftc["d"])
     cftc["equityLsBetaProxy"] = [
         min(1.0, max(0.0, 0.5 + zscore / 6)) if zscore is not None else None
         for zscore in cftc["combinedZ5y"]
     ]
     (cftc["leveragedAbsPeak5y"], cftc["leveragedAbsBaseline5y"],
-     cftc["leveragedUnwindProgress5y"]) = _rolling_unwind(abs_leveraged, 260)
+     cftc["leveragedUnwindProgress5y"]) = _rolling_unwind(abs_leveraged, cftc["d"])
 
     margin_percentile = _latest(finra["p10"])
     futures_percentile = _latest(cftc["leveragedCrowdingP5y"])
@@ -473,21 +512,10 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
         0.6 * margin_percentile + 0.4 * futures_percentile
         if margin_percentile is not None and futures_percentile is not None else None
     )
-    level = "critical" if score is not None and score >= 95 else (
-        "warning" if (
-            score is not None and score >= 80
-            or margin_percentile is not None and margin_percentile >= 95
-            or futures_percentile is not None and futures_percentile >= 95
-        ) else "normal"
-    )
     margin_unwind = _latest(finra["r2UnwindProgress10y"])
     futures_unwind = _latest(cftc["leveragedUnwindProgress5y"])
-    unwind_components = [
-        value for value in (margin_unwind, futures_unwind) if value is not None
-    ]
-    composite_unwind = None
-    available = int(bool(finra_rows)) + int(bool(cftc_rows))
-    assessment = "PARTIAL" if available == 2 else "DEGRADED"
+    available = int(bool(finra_rows)) + int(bool(cftc["d"]))
+    assessment = "PARTIAL" if available == 2 else "DEGRADED" if available else "UNAVAILABLE"
     native_as_ofs = ([finra["d"][-1]] if finra["d"] else []) + ([cftc["d"][-1]] if cftc["d"] else [])
     finra_mom = _latest(finra["r2ChangeMoM"])
     finra_3m = _latest(finra["r2Change3M"])
@@ -506,7 +534,8 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
         "status": assessment,
         "market": "US_EQUITY",
         "symbol": symbol.upper(),
-        "as_of": max(native_as_ofs),
+        "as_of": max(native_as_ofs, default=None),
+        "provider_errors": errors,
         "summary": {
             "assessment_status": assessment,
             "available_channels": available,
@@ -530,6 +559,7 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
                 "free_credit_usd": _latest(finra["freeTotal"]) * 1e9 if finra.get("freeTotal") else None,
                 "as_of": finra["d"][-1] if finra["d"] else None,
                 "published_at": finra_published,
+                "publication_quality": _latest(finra["publicationDateQuality"]),
                 "age_days": finra_age,
                 "freshness": "FRESH" if finra_age is not None and finra_age <= 45 else
                              "WARNING" if finra_age is not None and finra_age <= 70 else "STALE",
@@ -563,7 +593,7 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
                 "participant_label": "CFTC Leveraged Funds",
                 "not_cta": True,
                 "as_of": cftc["d"][-1] if cftc["d"] else None,
-                "published_at": cftc["publicationDate"][-1] if cftc["publicationDate"] else None,
+                "published_at": _latest(cftc["availableAt"]),
             },
             "experimental_public_proxy": {
                 "value": score if available == 2 else None,
@@ -575,7 +605,7 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
                 "warning": "只是兩個公開渠道的未校準實驗代理，不是美國整體槓桿壓力或 JPM 分數。",
             },
             "deleveraging": {
-                "composite_progress": composite_unwind,
+                "composite_progress": None,
                 "stage": "not_assessed_insufficient_coverage",
                 "margin_r2_progress": r2_normalization["progress"],
                 "margin_debt_progress": debt_episode["progress"],
@@ -585,7 +615,7 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
                     and abs(margin_unwind - futures_unwind) >= 50
                 ),
                 "method": "FINRA debt deleveraging uses margin debt directly; R2 is separately labelled normalization. Only CFTC long reduction is deleveraging evidence; short build is bearish positioning.",
-                "windows": {"finra_months": 120, "cftc_weeks": 260},
+                "windows": {"finra_months": 120, "cftc_years": 5},
                 "is_jpm_proprietary_estimate": False,
                 "warning": "CFTC Leveraged Funds 不是 CTA；淨倉下降不再自動視為去槓桿。",
             },
@@ -622,15 +652,15 @@ def to_dashboard_payload(finra_rows: list[dict], cftc_rows: list[dict], symbol: 
             ],
         },
         "finra": finra if finra_rows else None,
-        "cftc": cftc if cftc_rows else None,
+        "cftc": cftc if cftc["d"] else None,
         "provenance": {
             "publishers": ["FINRA", "U.S. Commodity Futures Trading Commission"],
             "finra_url": FINRA_HISTORY_URL,
             "cftc_url": "https://www.cftc.gov/MarketReports/CommitmentsofTraders/HistoricalCompressed/index.htm",
             "access": "official_public_no_key",
             "publication_date_policy": {
-                "cftc": "official release-schedule/special-announcement exceptions; otherwise normal same-week Friday",
-                "finra": "FINRA says third week but provides no historical release archive; conservatively month-end + 30 calendar days unless published_at is supplied",
+                "cftc": "official release-schedule/special-announcement exceptions; otherwise scheduled Wednesday/Friday from 2026-12-14, Friday previously",
+                "finra": "FINRA says third week but provides no historical release archive; month-end + 30 days or actual workbook receipt if earlier, unless published_at is supplied",
             },
         },
         "market_scope": {
@@ -654,11 +684,11 @@ def fetch_dashboard_payload(symbol: str, timeout: int = 20, years: int = 6) -> d
     cftc_rows, errors = [], []
     target_years = range(current_year - years + 1, current_year + 1)
 
-    def fetch_year(year):
+    def fetch_year(year: int) -> tuple[int, list[dict]]:
         payload = _fetch_bytes(CFTC_HISTORY_URL.format(year=year), timeout)
         return year, parse_cftc_multi_contract_history_zip(payload)
 
-    finra_rows = None
+    finra_rows: list[dict] = []
     with ThreadPoolExecutor(max_workers=min(5, years + 1)) as pool:
         futures = {pool.submit(fetch_year, year): year for year in target_years}
         finra_future = pool.submit(
@@ -675,8 +705,8 @@ def fetch_dashboard_payload(symbol: str, timeout: int = 20, years: int = 6) -> d
         except Exception as exc:
             errors.append(f"FINRA: {exc}")
     if finra_rows or cftc_rows:
-        payload = to_dashboard_payload(finra_rows, cftc_rows, symbol)
-        payload["provider_errors"] = errors
+        payload = to_dashboard_payload(finra_rows, cftc_rows, symbol, finra_received=datetime.now(timezone.utc))
+        payload["provider_errors"].extend(errors)
         return payload
     available = 0
     return {

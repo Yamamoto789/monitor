@@ -89,6 +89,8 @@ def settle_job(job: dict, pending_path: Path, settled_path: Path, series_path: P
     if not forecast_date or source_date != forecast_date:
         raise RuntimeError(
             f"settlement source date {source_date or 'missing'} does not match forecast {forecast_date or 'missing'}")
+    if actual_close is None or high is None or low is None:
+        raise ValueError("Missing settlement close or post-forecast range")
     settled = settle_observation(
         observation, actual_close=actual_close,
         post_forecast_high=high, post_forecast_low=low,
@@ -101,7 +103,7 @@ def settle_job(job: dict, pending_path: Path, settled_path: Path, series_path: P
 
 def run_once(now_utc: datetime | None = None, root: Path = CALIBRATION_DIR) -> dict:
     now_utc = now_utc or datetime.now(timezone.utc)
-    stats = {"recorded": [], "settled": [], "skipped": [], "failed": []}
+    stats: dict[str, list] = {"recorded": [], "settled": [], "skipped": [], "failed": []}
     for job in load_schedule()["jobs"]:
         name = f"{job['symbol']}@{job['source']}"
         paths = collection_paths(job, now_utc, root)
@@ -123,7 +125,8 @@ def run_once(now_utc: datetime | None = None, root: Path = CALIBRATION_DIR) -> d
 
 
 def main() -> None:
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     if "--list" in sys.argv:
         now = datetime.now(timezone.utc)
         rows = []

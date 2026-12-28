@@ -15,7 +15,7 @@ REQUIRED_COLUMNS = {
 }
 
 
-def _number(value: str, *, integer: bool = False):
+def _number(value: str | None, *, integer: bool = False) -> float | None:
     if value is None or not str(value).strip():
         return None
     parsed = float(value)

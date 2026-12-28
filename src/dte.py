@@ -8,6 +8,7 @@ and avoids retaining it after the actual settlement time.
 
 from __future__ import annotations
 
+from typing import Any
 import json
 import math
 from copy import deepcopy
@@ -19,7 +20,7 @@ from market_calendar import expiration_datetime, session_spec, year_fraction_to_
 
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "dte_params.json"
-DEFAULT_BUCKETS = (
+DEFAULT_BUCKETS: tuple[dict, ...] = (
     {"id": "0", "label": "0DTE", "minimum_dte": 0, "maximum_dte": 0},
     {"id": "1-7", "label": "1–7 DTE", "minimum_dte": 1, "maximum_dte": 7},
     {"id": "8-30", "label": "8–30 DTE", "minimum_dte": 8, "maximum_dte": 30},
@@ -97,8 +98,9 @@ def _bucket_for(calendar_dte: int, buckets: list[dict]) -> dict | None:
     return None
 
 
-def resolve_dte_scope(scope=None, *, as_of: str | datetime, market: str,
-                      params: dict | None = None) -> dict:
+def resolve_dte_scope(
+    scope: str | dict | None = None, *, as_of: str | datetime, market: str, params: dict | None = None
+) -> dict:
     """Canonicalize API/CLI scope forms into one serializable contract."""
     buckets = dte_buckets(params)
     if scope is None or scope == "" or scope == "all":
@@ -154,7 +156,7 @@ def resolve_dte_scope(scope=None, *, as_of: str | datetime, market: str,
                 "as_of": _as_of_datetime(as_of).isoformat(), "buckets": buckets}
     minimum = scope.get("minimum_dte", scope.get("min_dte"))
     maximum = scope.get("maximum_dte", scope.get("max_dte"))
-    def integer(value, name):
+    def integer(value: Any, name: str) -> int | None:
         if value is None or value == "":
             return None
         if isinstance(value, bool) or isinstance(value, float) and not value.is_integer():
@@ -174,7 +176,7 @@ def resolve_dte_scope(scope=None, *, as_of: str | datetime, market: str,
             "buckets": buckets}
 
 
-def scope_normalized_chain(normalized: dict, scope=None) -> tuple[dict, dict]:
+def scope_normalized_chain(normalized: dict, scope: str | dict | None = None) -> tuple[dict, dict]:
     """Filter active contracts using one DTE scope and return audit metadata."""
     as_of, market = normalized["timestamp"], normalized.get("market", "US_EQUITY")
     resolved = resolve_dte_scope(scope, as_of=as_of, market=market)
@@ -280,7 +282,7 @@ def summarize_dte_buckets(normalized: dict, exposure: dict | None = None) -> lis
     GEX uses the engine's per-expiry rounded values; IV/skew remain per expiry.
     Missing observations are not observations of zero.
     """
-    def number(value):
+    def number(value: Any) -> bool:
         return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
     buckets = dte_buckets()
@@ -301,7 +303,7 @@ def summarize_dte_buckets(normalized: dict, exposure: dict | None = None) -> lis
                   "expirations": expirations, "scope": "FULL_ACTIVE_CHAIN_CONTEXT",
                   "status": "AVAILABLE" if contracts else "EMPTY", "coverage": {},
                   "iv_skew_aggregation": "PER_EXPIRY_ONLY_NO_CROSS_MATURITY_AVERAGE"}
-        def coverage(field, eligible, total):
+        def coverage(field: str, eligible: int, total: int) -> None:
             result["coverage"][field] = {"eligible": eligible, "total": total,
                 "ratio": eligible / total if total else None,
                 "status": "UNAVAILABLE" if not eligible else "AVAILABLE" if eligible == total else "PARTIAL"}

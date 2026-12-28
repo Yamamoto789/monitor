@@ -18,6 +18,7 @@ normalize.py
 - Delta 計算函數皆為 pure function，方便單元測試
 """
 
+from typing import Any
 import json
 import math
 from datetime import datetime
@@ -73,7 +74,7 @@ def _analysis_price_metadata(raw_data: dict) -> tuple[float, dict]:
     return float(value), metadata
 
 
-def load_market_params():
+def load_market_params() -> dict:
     with open(CONFIG_DIR / "market_params.json", "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -207,7 +208,7 @@ def normalize_options_chain(raw_data: dict) -> dict:
             raise ValueError("timezone-naive source timestamp requires source_timezone")
         as_of = as_of.replace(tzinfo=ZoneInfo(source_timezone))
 
-    def source_instant(value):
+    def source_instant(value: Any) -> datetime:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
         if parsed.tzinfo is None:
             if not source_timezone:
@@ -304,7 +305,8 @@ if __name__ == "__main__":
 
     # Windows 主控台預設編碼常是 cp950/cp1252 而非 UTF-8，
     # 若不強制改成 utf-8，print() 或 redirect 到檔案時中文欄位會被寫壞成無效的 UTF-8 bytes
-    sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     input_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(
         __file__).resolve().parent.parent / "examples" / "scene_normal.json"

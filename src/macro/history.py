@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from market_calendar import is_us_session
 from pathlib import Path
+from snapshot_io import write_snapshot
 from threading import Lock
 
 
@@ -46,10 +49,11 @@ class ScoreHistoryStore:
     def _read_unlocked(self) -> dict[str, list[dict]]:
         if not self.path.exists():
             return {"macro_score_history": [], "yen_carry_score_history": []}
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {"macro_score_history": [], "yen_carry_score_history": []}
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        for name in ("macro_score_history", "yen_carry_score_history"):
+            if not isinstance(data, dict) or not isinstance(data.get(name), list) or any(
+                    not isinstance(row, dict) or not row.get("date") for row in data[name]):
+                raise ValueError("Invalid score history, file preserved")
         return {
             "macro_score_history": list(data.get("macro_score_history") or []),
             "yen_carry_score_history": list(data.get("yen_carry_score_history") or []),
@@ -105,21 +109,32 @@ class ScoreHistoryStore:
                 if rows and rows[-1].get("date") == record["date"]:
                     if rows[-1].get("input_snapshot_hash") == record["input_snapshot_hash"]:
                         continue
+                    if (rows[-1].get("effective_coverage") or 0) > (record.get("effective_coverage") or 0):
+                        continue
                     rows[-1] = record
                 else:
                     rows.append(record)
                 data[key] = rows[-2520:]
                 changed = True
             if changed:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                temporary = self.path.with_suffix(self.path.suffix + ".tmp")
-                temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                                     encoding="utf-8")
-                temporary.replace(self.path)
+                write_snapshot(self.path, data, indent=2)
             return changed
 
 
 def daily_history(rows: list[dict]) -> list[dict]:
     """Return the latest genuine capture for each date in chronological order."""
-    by_date = {row.get("date"): row for row in rows if row.get("date") and row.get("score") is not None}
+    by_date = {row["date"]: row for row in rows if row.get("date") and row.get("score") is not None}
     return [by_date[key] for key in sorted(by_date)]
+
+
+def session_reference(rows: Sequence[float | dict], as_of: str, sessions: int) -> float | None:
+    """Use the exact earlier session. Missing captures never shorten the horizon."""
+    day = date.fromisoformat(str(as_of)[:10])
+    while sessions:
+        day -= timedelta(days=1)
+        if is_us_session(day):
+            sessions -= 1
+    for row in reversed(rows):
+        if isinstance(row, dict) and row.get("date") == day.isoformat() and row.get("score") is not None:
+            return float(row["score"])
+    return None

@@ -25,7 +25,7 @@ def calculate_reserve_scarcity(series: dict[str, list[dict]], as_of: str) -> dic
     metrics = {
         "reserve_level": metric(reserve_values[-1], reserve_values[-520:], units="USD millions",
                                 direction_delta=change(reserve_values, 4), frequency="weekly", inverse_stress=True),
-        "reserve_changes_usd_bn": {f"{weeks}w": change(reserve_values, weeks) for weeks in (1, 4, 13, 26)},
+        "reserve_changes_usd_bn": {f"{weeks}w": (delta / 1000 if (delta := change(reserve_values, weeks)) is not None else None) for weeks in (1, 4, 13, 26)},
         "drawdown_from_52w_peak_pct": (reserve_values[-1] / peak - 1) * 100 if peak else None,
         "reserve_to_bank_assets": metric(ratios[-1], ratios[-520:], units="ratio",
                                          direction_delta=change(ratios, 4), frequency="weekly", inverse_stress=True),

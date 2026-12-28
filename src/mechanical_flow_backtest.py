@@ -2,28 +2,33 @@
 
 from __future__ import annotations
 
+from typing import Any
 import math
 from statistics import mean, pstdev
 
 from data_sources.publication import is_available_at, normalize_utc
+from market_types import DailyBar
 
 
 BUCKETS = ((0, 25), (25, 50), (50, 75), (75, 100.000001))
 
 
-def point_in_time_value(observations: list[dict], model_date: str, value_key: str):
+def point_in_time_value(observations: list[dict], model_date: str, value_key: str) -> Any:
     """Return only information whose publication date was known by model_date."""
-    eligible = [row for row in observations
-                if is_available_at(row.get("available_at") or row.get("published_at")
-                                   or row.get("publication_date"), model_date)]
-    if not eligible:
-        return None
-    return max(eligible, key=lambda row: normalize_utc(
-        row.get("available_at") or row.get("published_at")
-        or row.get("publication_date")).timestamp()).get(value_key)
+    cutoff = normalize_utc(model_date)
+    latest = None
+    value = None
+    for row in observations:
+        published = row.get("available_at") or row.get("published_at") or row.get("publication_date")
+        if not published or not str(published).strip():
+            continue
+        released = normalize_utc(published)
+        if released <= cutoff and (latest is None or released > latest):
+            latest, value = released, row.get(value_key)
+    return value
 
 
-def _max_drawdown(start: float, future: list[dict]) -> float:
+def _max_drawdown(start: float, future: list[DailyBar]) -> float:
     peak, drawdown = start, 0.0
     for row in future:
         peak = max(peak, float(row["high"]), float(row["close"]))
@@ -31,13 +36,15 @@ def _max_drawdown(start: float, future: list[dict]) -> float:
     return drawdown * 100
 
 
-def backtest_mechanical_scores(model_rows: list[dict], price_bars: list[dict]) -> dict:
+def backtest_mechanical_scores(model_rows: list[dict], price_bars: list[DailyBar]) -> dict:
     bars = sorted(price_bars, key=lambda row: row["date"])
     index = {row["date"]: position for position, row in enumerate(bars)}
-    outcomes = []
+    outcomes: list[dict] = []
     rejected_lookahead = 0
     for model in model_rows:
         day = model.get("date")
+        if not day:
+            continue
         position = index.get(day)
         if position is None or position + 20 >= len(bars):
             continue
@@ -113,6 +120,8 @@ def backtest_leadership_snapshots(snapshot_rows: list[dict], price_histories: di
     outcomes, rejected = [], 0
     for row in snapshot_rows:
         day, symbol = row.get("date"), row.get("symbol")
+        if not day or not symbol:
+            continue
         history = price_histories.get(symbol) or {}
         dates = sorted(set(history) & set(benchmark_history))
         try:

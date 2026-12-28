@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 
-SUPPORTED_SOURCES = {"ibkr", "cboe", "deribit", "okx", "taifex", "hkex", "futu", "sina", "demo"}
+SUPPORTED_SOURCES = {"ibkr", "marketdata", "cboe", "deribit", "okx", "taifex", "hkex", "futu", "sina", "demo"}
 CRYPTO_OPTION_SYMBOLS = {"BTC", "ETH"}
 
 
@@ -47,7 +47,7 @@ def validate_source_symbol(symbol: str, source: str) -> tuple[str, str]:
         if not is_hk_stock_symbol(normalized_symbol):
             raise ValueError("Futu adapter 目前支援港股個股期權，例如 9988.HK 或 HK.09988")
         normalized_symbol = canonical_symbol(normalized_symbol)
-    elif is_hk_stock_symbol(normalized_symbol) and normalized_source in {"cboe", "ibkr"}:
+    elif is_hk_stock_symbol(normalized_symbol) and normalized_source in {"cboe", "ibkr", "marketdata"}:
         raise ValueError(f"{normalized_symbol} 是港股代碼；港股個股期權請改用 FUTU 資料源")
     if normalized_source == "sina" and not re.fullmatch(r"\d{6}", normalized_symbol):
         raise ValueError("Sina adapter 只支援六位數中國 ETF 代碼，例如 510300")

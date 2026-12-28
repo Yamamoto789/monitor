@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 import csv
 from pathlib import Path
 
@@ -9,13 +10,13 @@ from pathlib import Path
 NUMERIC_FIELDS = ("value", "numerator", "denominator", "peak", "baseline")
 
 
-def _float_or_none(value):
+def _float_or_none(value: Any) -> float | None:
     if value in (None, ""):
         return None
     return float(value)
 
 
-def load_positioning_csv(path) -> list[dict]:
+def load_positioning_csv(path: str | Path) -> list[dict]:
     """Load latest observation per metric and attach earlier values as history.
 
     Required columns: metric_id, participant, channel, value, as_of.  Dates should
@@ -31,7 +32,7 @@ def load_positioning_csv(path) -> list[dict]:
     if missing:
         raise ValueError(f"positioning CSV 缺少欄位: {', '.join(sorted(missing))}")
 
-    grouped = {}
+    grouped: dict = {}
     for row in rows:
         grouped.setdefault(row["metric_id"], []).append(row)
 

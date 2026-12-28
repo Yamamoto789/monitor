@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.request
+from data_sources.http_client import urlopen
 from collections import defaultdict
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -44,8 +46,12 @@ def parse_srf_operations(rows: list[dict]) -> list[dict]:
     for raw in rows:
         operation_date = str(raw.get("operationDate") or raw.get("operation_date") or "")[:10]
         try:
-            amount_usd = float(raw.get("totalAmtAccepted"))
+            if raw.get("totalAmtAccepted") is None:
+                continue
+            amount_usd = float(raw["totalAmtAccepted"])
         except (TypeError, ValueError):
+            continue
+        if not math.isfinite(amount_usd) or amount_usd < 0:
             continue
         published = _published_at(raw, operation_date)
         if operation_date and published:
@@ -79,7 +85,7 @@ def parse_srf_payload(payload: str | bytes) -> list[dict]:
 
 def fetch_srf_operations(*, timeout: int = 10) -> list[dict]:
     request = urllib.request.Request(NYFED_SRF_URL, headers={"User-Agent": "options-intelligence-macro/1.0"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urlopen(request, timeout=timeout) as response:
         return parse_srf_payload(response.read())
 
 

@@ -34,7 +34,7 @@ def calibration_metrics(observations: list[dict], include_regimes: bool = True) 
         abs(row["most_likely_close"] - row["actual_close"])
         for row in valid if isinstance(row.get("most_likely_close"), (int, float))
     ]
-    output = {
+    output: dict = {
         "observations": len(valid),
         "range_90_coverage": _mean([float(in_range(row, "range_90")) for row in valid]),
         "range_50_coverage": _mean([float(in_range(row, "range_50")) for row in valid]),
@@ -70,7 +70,7 @@ def calibrate_file(path: Path) -> dict:
     return {"source_file": str(path), **calibration_metrics(load_observations(path))}
 
 
-def _contains(value: float, interval) -> bool | None:
+def _contains(value: float, interval: list | tuple | None) -> bool | None:
     if not (isinstance(interval, (list, tuple)) and len(interval) == 2):
         return None
     low, high = interval

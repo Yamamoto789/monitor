@@ -7,10 +7,11 @@ missing inputs remain missing rather than being fabricated.
 
 from __future__ import annotations
 
+from typing import Any
 import math
 
 
-def _decimal_vol(value) -> float | None:
+def _decimal_vol(value: Any) -> float | None:
     if not isinstance(value, (int, float)) or value <= 0:
         return None
     value = float(value)
