@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from mechanical.liquidity import current_liquidity, liquidity_series
 from mechanical.price import calculate_cta, cta_series
-from mechanical.scoring import build_current_mechanical_state, build_scenarios
+from mechanical.scoring import build_current_mechanical_state, build_scenarios, quote_baseline
 from mechanical.validation import build_historical_validation
 from momentum_rotation import _risk_adjusted_series, calculate_security_momentum
 
@@ -191,3 +191,27 @@ class SnapshotIntegrationTests(unittest.TestCase):
         latest = snapshot["historical_validation"]["daily_snapshots"][-1]
         self.assertEqual(latest["cta_score"], snapshot["cta"]["sell_pressure_score"])
         self.assertEqual(latest["liquidity"], snapshot["liquidity"]["score"])
+
+
+class QuoteBaselineTests(unittest.TestCase):
+    def test_missing_or_reweighted_inputs_are_not_silently_imputed(self):
+        weights = json.loads((ROOT / "config/mechanical_flow_params.json").read_text())["composite_weights"]
+        values = dict.fromkeys(weights, 40)
+        snapshot = dict(
+            as_of="2026-12-24",
+            weights={"composite": weights},
+            current_mechanical_state={"score": 40, "components": values},
+        )
+        self.assertEqual(
+            quote_baseline(snapshot),
+            {"date": "2026-12-24", "score": 40, "forced": 40, "weight": 0.1, "missing": []},
+        )
+        self.assertIsNone(quote_baseline(dict(snapshot, stale_fallback=True)))
+        values["cta"] = 50
+        self.assertIsNone(quote_baseline(snapshot))
+        values["cta"] = None
+        self.assertIsNone(quote_baseline(snapshot))
+        snapshot["current_mechanical_state"]["missing_components"] = ["cta"]
+        self.assertAlmostEqual(quote_baseline(snapshot)["weight"], 0.1 / 0.75)
+        values["forced_flow_confirmation"] = None
+        self.assertIsNone(quote_baseline(snapshot))

@@ -1,5 +1,67 @@
 'use strict';
 
+let riskSummary, riskBaseline, riskTimeout;
+const billions = (n) => fmt(n / 1e9, 3);
+function riskPanel(summary, baseline, selected = 0) {
+  if (!summary) return '';
+  const { time, coverage, used, count, curves, groups, solved } = summary;
+  const base = Array.isArray(baseline?.rows) ? baseline.rows.at(-1) : null;
+  const scores = SpxRisk.overlay(summary, base);
+  const local = SpxRisk.local(summary, summary.local);
+  const missing = (summary.local?.missing ?? []).map(
+    (k) =>
+      ({
+        cta: 'CTA',
+        leveraged_etf_current_day: 'ETF 再平衡',
+        liquidity: '流動性',
+        momentum_unwind: '動能',
+        leadership_rotation: '板塊輪動',
+        leverage_stock: '槓桿存量',
+      })[k] ?? '缺項',
+  );
+  const row = curves[selected + 3],
+    score = scores?.[selected + 3];
+  const valid = used > 0 && row.call + row.put > 0;
+  const stats = [
+    ['淨 GEX', valid ? billions(row.call - row.put) : '—', '十億美元 / 1%'],
+    ['Call GEX', valid ? billions(row.call) : '—', '假設多頭'],
+    ['Put GEX', valid ? billions(-row.put) : '—', '假設空頭'],
+    ['七因子試算', score ? fmt(score.score, 2) : '—', score ? '公開版 ' + fmt(score.base, 2) : '未併入評分'],
+  ];
+  const unavailable = !summary.eligible
+    ? '報價或 OI 覆蓋不足'
+    : Date.now() - time > 3600000
+      ? '報價超過一小時，僅顯示歷史估算'
+      : '七因子日線缺失或日期不符';
+  const when = new Date(time).toISOString().slice(0, 19).replace('T', ' ');
+  return `<div class="risk">
+    <div class="row"><h2>SPX 報價鏈 · ${selected ? (selected > 0 ? '+' : '') + selected + '% 情境' : '基準'}</h2>
+      <span class="note">${when} UTC</span></div>
+    <div class="risk-stats">${stats.map(([label, value, unit]) => `<div><span>${label}</span><b>${value}</b><small>${unit}</small></div>`).join('')}</div>
+    <p class="note">IV 與 Gamma 可解 ${fmt(used, 0)} / ${fmt(count, 0)} 份 · OI 覆蓋 ${fmt(100 * coverage, 1)}% · ${solved} / ${groups} 組系列</p>
+    <p class="note compact">${score ? `公開版日線 ${base[0]}${baseline.fallback ? '（沿用前次）' : ''} · Put 絕對曝險占比 ${fmt(score.share, 1)}% · 第七因子 ${fmt(score.old, 2)} → ${fmt(score.forced, 2)}。僅作跨時點試算。` : unavailable + '，不調整七因子。'}</p>
+    ${summary.local !== undefined ? `<p class="note compact">${local ? `本機 ${7 - missing.length}/7 項 ${summary.local.date}${missing.length ? '（缺 ' + missing.join('、') + '）' : ''} · 第七項有效權重 ${fmt(summary.local.weight * 100, 1)}% · ${fmt(local.base, 2)} → ${fmt(local.score, 2)}（原第七項 75% ＋ Put 曝險占比 25%）` : '本機基準或第七項缺失、時間不符，暫停本機版試算。'}</p>` : ''}
+    ${scores ? `<div class="scroll"><table><thead><tr><th>變動</th><th>淨 GEX（十億美元）</th><th>公開版</th><th>含 GEX</th><th>差額</th></tr></thead><tbody>${scores.map((r) => `<tr class="${r.shock === selected ? 'chosen' : ''}"><th>${r.shock}%</th><td>${billions(r.net)}</td><td>${fmt(r.base, 2)}</td><td>${fmt(r.score, 2)}</td><td>${r.score > r.base ? '+' : ''}${fmt(r.score - r.base, 2)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <details class="note compact"><summary>反推方法與限制</summary>
+      逐系列以近價平 Call／Put 中價推算遠期，按 4.5% 固定利率用 Black–76 反推年化 IV 與遠期 Gamma。排除過期、零買價、相對價差超過 50%、落後鏈內最新報價逾 15 分鐘或無解的合約。
+      GEX 按每份 100 美元、遠期平移 1% 估算。Call 正、Put 負只是假設，OI 無法確認做市商方向。各情境固定 IV 與 OI，按相同比例分別移動遠期與日線基準。
+      公開版第七因子用原三項和 Put 絕對曝險占比等權平均，總權重仍為 10%。此試算未回測，不改動原始歷史分數。
+    </details></div>`;
+}
+function paintRisk() {
+  const target = $('#chain-risk');
+  if (target) target.innerHTML = riskPanel(riskSummary, riskBaseline, Number(target.dataset.shock || 0));
+}
+function setSummary(summary) {
+  riskSummary = summary;
+  clearTimeout(riskTimeout);
+  if (summary) {
+    const remaining = summary.time + 3600001 - Date.now();
+    if (remaining > 0) riskTimeout = setTimeout(paintRisk, remaining);
+  }
+  paintRisk();
+}
+
 function mountOptions() {
   $('#panel').innerHTML = `<div class="grid markets">
     <article><div class="row"><h2>當日到期 · 0DTE</h2><div id="tickers" class="switch small" role="group" aria-label="標的"></div></div>
@@ -15,13 +77,17 @@ function mountOptions() {
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
       <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · 支援 dxFeed 延遲測試檔、ThetaData 報價、OCC 清單（僅 OI）及 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
+      <p class="note compact">載入 dxFeed 測試檔即可反推 IV、Gamma、GEX，並在七因子與情境分析中對照。離頁僅保留本分頁的彙總結果。<a class="accent" href="http://127.0.0.1:8788/spx-test" target="_blank" rel="noopener noreferrer">已啟動本機監控台？開啟自動試算 ↗</a></p>
       <input type="file" id="contracts" accept=".csv,.json" aria-label="選擇 SPX 報價檔">
       <button id="watch" class="accent" hidden>追蹤報價檔 ↻</button>
       <button id="clear-chain" class="accent" hidden>停止並清除</button>
-      <p id="file-status" class="note" role="status"></p><div id="chain-view"></div></article>`;
+      <p id="file-status" class="note" role="status"></p><div id="chain-risk"></div><div id="chain-view"></div></article>`;
   connectChain();
+  if (riskSummary) $('#clear-chain').hidden = false;
 }
 function paintOptions(snapshot, dateLabel) {
+  riskBaseline = snapshot?.seven;
+  paintRisk();
   const futures = snapshot?.positions?.rows[0],
     combined = snapshot?.combined?.rows[0];
   const zone = $('#equivalent');
@@ -107,9 +173,9 @@ function parseQuotes(text) {
   }
   return groups;
 }
-function renderChain(zone, { groups, inventory, theta, intraday, dx }) {
+function renderChain(zone, { groups, inventory, theta, intraday, dx }, series) {
   const columns = dx
-    ? ['Bid', 'Ask', 'OI', '買價 UTC', '賣價 UTC']
+    ? ['Bid', 'Ask', 'OI', 'IV %', '遠期 Gamma', 'GEX 百萬美元', '買價 UTC', '賣價 UTC']
     : inventory
       ? ['OI']
       : intraday
@@ -118,7 +184,7 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }) {
           ? ['Bid', 'Ask']
           : ['Bid', 'Ask', 'OI', 'IV %', 'Gamma'];
   const fields = dx
-    ? [0, 1, 2, 10, 12]
+    ? [0, 1, 2, 3, 4, 5, 10, 12]
     : inventory
       ? [2]
       : intraday
@@ -126,9 +192,15 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }) {
         : theta
           ? [0, 1]
           : [0, 1, 2, 3, 4];
-  function cells(pair, offset) {
+  function cells(pair, offset, greek) {
     return fields
       .map((i) => {
+        if (dx && i >= 3 && i <= 5) {
+          if (!greek) return '<td>—</td>';
+          return (
+            '<td>' + fmt([greek.iv * 100, greek.gamma, greek.gex / 1e6][i - 3], [2, 7, 3][i - 3]) + '</td>'
+          );
+        }
         const value = pair[i >= 10 ? i + offset / 5 : offset + i];
         if (value == null) return '<td>—</td>';
         if (i >= 10) {
@@ -146,7 +218,7 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }) {
   const scroll = zone.querySelector('.scroll')?.scrollTop;
   zone.innerHTML = `<div class="row compact"><label>到期日 <select id="expiry"></select></label>
       <label>定位履約價 <input id="strike-input" type="number" min="0" step="any"></label></div>
-      <div class="scroll"><table><thead><tr><th>履約價</th>${['Call', 'Put'].map((side) => columns.map((k) => `<th>${side} ${k}</th>`).join('')).join('')}</tr></thead>
+      <p class="note" id="expiry-risk"></p><div class="scroll"><table><thead><tr><th>履約價</th>${['Call', 'Put'].map((side) => columns.map((k) => `<th>${side} ${k}</th>`).join('')).join('')}</tr></thead>
       <tbody id="quotes-body"></tbody></table></div>`;
   const select = $('#expiry'),
     search = $('#strike-input');
@@ -160,13 +232,27 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }) {
     const selected = Number.isFinite(target)
       ? strikes.reduce((a, b) => (Math.abs(a - target) <= Math.abs(b - target) ? a : b))
       : null;
+    const detail = series?.get(select.value);
+    $('#expiry-risk').textContent = dx
+      ? detail
+        ? `本系列隱含遠期 ${fmt(detail.f, 2)} · 淨 GEX ${fmt(detail.net / 1e6, 2)} 百萬美元 / 1% · ${detail.used} 份可解`
+        : '本系列有效報價不足或已結算'
+      : '';
     $('#quotes-body').innerHTML = strikes
       .map((k) => {
-        const pair = group.get(k);
-        return `<tr class="${k === selected ? 'chosen' : ''}"><th>${k}</th>${cells(pair, 0)}${cells(pair, 5)}</tr>`;
+        const pair = group.get(k),
+          legs = detail?.strikes.get(k);
+        return `<tr class="${k === selected ? 'chosen' : ''}"><th>${k}</th>${cells(pair, 0, legs?.[0])}${cells(pair, 5, legs?.[1])}</tr>`;
       })
       .join('');
     if (event) $('#quotes-body .chosen')?.scrollIntoView({ block: 'nearest' });
+    if (detail && !selected) {
+      const nearest = strikes.reduce((a, b) => (Math.abs(a - detail.f) < Math.abs(b - detail.f) ? a : b));
+      const tr = $('#quotes-body').rows[strikes.indexOf(nearest)];
+      const scroller = zone.querySelector('.scroll');
+      scroller.scrollTop +=
+        tr.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 2;
+    }
   }
   select.onchange = search.onchange = show;
   show();
@@ -274,6 +360,7 @@ function jsonChain(snapshot) {
     intraday,
     origin,
     dx,
+    local: snapshot.local_baseline,
     priced,
     zeroBid,
     old,
@@ -319,6 +406,7 @@ function connectChain(localSource) {
   }
   function connect(label, source, delay, publicFeed = false) {
     reset();
+    setSummary(null);
     const current = version;
     let nextCheck = 0;
     clear.hidden = false;
@@ -372,7 +460,10 @@ function connectChain(localSource) {
           .filter(Boolean)
           .join(' · ');
         status.textContent = caption;
-        renderChain(zone, chain);
+        const result = chain.dx ? SpxRisk.analyze(chain) : null;
+        if (result && localSource) result.summary.local = chain.local ?? null;
+        renderChain(zone, chain, result?.series);
+        setSummary(result?.summary);
         lastTime = time;
       } catch {
         if (current === version)
@@ -408,6 +499,7 @@ function connectChain(localSource) {
     };
     clear.onclick = () => {
       reset();
+      setSummary(null);
       start.hidden = false;
     };
     start.click();
@@ -415,6 +507,7 @@ function connectChain(localSource) {
   }
   clear.onclick = () => {
     reset();
+    setSummary(null);
     input.value = '';
   };
   input.onchange = () => {

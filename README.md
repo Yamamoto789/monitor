@@ -44,6 +44,15 @@
 
 [![七因子走勢、權重和資料來源](assets/overview.png)](https://yamamoto789.github.io/monitor/#overview)
 
+#### 加入報價鏈的七因子試算
+
+在[期權結構](https://yamamoto789.github.io/monitor/#options)選取[本機同步](#spx-sync)產生的 `dx-demo-verified.json`，即可逐約查看年化 IV、遠期 Gamma、每 1% 變動的 GEX 及各側報價時間。切到[總覽](https://yamamoto789.github.io/monitor/#overview)或[情境分析](https://yamamoto789.github.io/monitor/#stress)可對照原分數與含 GEX 的結果。離開期權頁即停止讀檔，彙總結果只存在當前分頁記憶體內，可隨時清除。公開網站沒有託管或轉播個人報價。
+
+- **七因子**　試算時第七項改用原被動賣壓確認分數的 75%，加上 Put 占全部絕對 GEX 的百分比乘以 25%。公開版第七項總權重仍為 10%，其餘六項維持原值。這是未經回測的額外情境，不會替換歷史曲線。
+- **報價範圍**　只對 dxFeed 測試檔和本機延遲測試頁反推。買價為零、價差過寬、過期或無解的合約保留原報價，估算欄顯示「—」。報價完整度、可解合約數和 OI 覆蓋率分開顯示。
+- **時間與品質**　若最新報價超過一小時、日線和報價的時間不符、報價缺漏、只有一個根代碼可解，或可解合約涵蓋不到 50% 的 OI，保留可用的估算但不調整七因子。日線與期權資料可能來自不同交易日，請核對兩個時間。
+- **符號假設**　以 Call 為正、Put 為負估算 GEX。OI 沒有揭露做市商淨持倉，無法由此確認實際避險買賣。詳見[定價與限制](MAINTENANCE.md#spx-greeks)。
+
 ### [SPX 情境分析](https://yamamoto789.github.io/monitor/#stress)
 
 0% 對應總覽的同一筆分數。選擇 −2% 時，計算器把觀測日收盤價乘以 0.98，保留過去的收盤序列及排名基準，七因子版重算 CTA、ETF 再平衡及被動賣壓，固定其他四項。價格版重算全部四項。這是條件試算，無法預測次日漲跌。
@@ -69,6 +78,8 @@
 - [OCC](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing) 提供合約清單和未平倉量。程式對清單內每一份未排除的 SPX、SPXW 合約，分批查詢 [dxFeed 官方測試服務](https://kb.dxfeed.com/en/getting-started.html) 的延遲 Bid 和 Ask。這個服務供整合測試使用，沒有正式行情可用性保證。
 - 畫面分列買賣時間。星號代表該側報價已超過 30 分鐘。買價為零也算收到資料，只有買價大於零且賣價不低於買價才列為有效雙向報價。覆蓋率以本輪 OCC 清單為準，盤中新掛牌的合約可能尚未出現在清單中。
 - 本機測試頁要求全數符合，缺漏時提示失敗並保留頁面上次成功結果。若要留一份測試檔，執行 `python3 scripts/sync_spx.py dx-demo --verify`，輸出至 `runtime/spx/dx-demo-verified.json`。一般開啟本機頁面不需要執行指令。
+
+本機測試頁同時讀取最新公開七因子日線，並在有本機機械性資金流快照時另列本機分數。若部分因子缺值，依本機模型原本的可用權重重新正規化，明列缺項與有效權重。兩版資料與分數分開顯示。
 
 ##### 其他同步方式與本機檔案
 

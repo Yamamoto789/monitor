@@ -52,6 +52,7 @@ VIZ_ASSETS = {
 VIZ_ASSETS.update(
     {
         "/spx-test": VIZ_DIR / "spx_test.html",
+        "/spx-test/greeks.js": ROOT_DIR / "docs" / "greeks.js",
         "/spx-test/options.js": ROOT_DIR / "docs" / "options.js",
         "/spx-test/style.css": ROOT_DIR / "docs" / "style.css",
     }
@@ -99,6 +100,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/options/spx-test":
             from data_sources import dxfeed_demo
+            from mechanical import scoring, snapshots
 
             if (
                 self.headers.get("X-Monitor-Test") != "SPX"
@@ -109,7 +111,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 result = option_cache.get("spx-dx-test", 840, lambda: dxfeed_demo.fetch_chain(strict=True))
-                self._send_json(200, result)
+                try:
+                    baseline = scoring.quote_baseline(snapshots.read_last_successful_snapshot())
+                except (TypeError, ValueError, AttributeError):
+                    baseline = None
+                self._send_json(200, {**result, "local_baseline": baseline})
             except Exception as exc:
                 self._send_json(502, {"error": type(exc).__name__})
             return

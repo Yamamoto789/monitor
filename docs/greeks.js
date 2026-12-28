@@ -1,0 +1,171 @@
+'use strict';
+
+// European options on the expiry-specific implied forward. All clocks are UTC milliseconds.
+const SpxRisk = (() => {
+  const year = 365 * 86400000,
+    rate = 0.045,
+    multiplier = 100;
+  const ny = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  });
+  const shortDays = new Set(['2026-11-27', '2026-12-24', '2027-11-26']);
+
+  function settlement(key) {
+    const [date, root] = key.split(' ');
+    const noon = Date.parse(date + 'T12:00:00Z');
+    const hour = root === 'SPX' ? 9.5 : shortDays.has(date) ? 13 : 16;
+    return noon + (hour - Number(ny.format(noon))) * 3600000;
+  }
+  const density = (x) => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+  // Normal CDF, Abramowitz & Stegun 26.2.17.
+  function cdf(x) {
+    const t = 1 / (1 + 0.2316419 * Math.abs(x));
+    const tail =
+      density(x) *
+      t *
+      (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return x < 0 ? tail : 1 - tail;
+  }
+  function invert(mid, f, k, t, discount, sign) {
+    if (!(t > 0 && f > 0 && k > 0 && discount > 0 && mid > 0)) return null;
+    const target = mid / discount;
+    if (target <= Math.max(0, sign * (f - k)) || target >= (sign === 1 ? f : k)) return null;
+    const m = Math.log(f / k),
+      root = Math.sqrt(t);
+    function price(v) {
+      const d = m / v + v / 2;
+      return sign * (f * cdf(sign * d) - k * cdf(sign * (d - v)));
+    }
+    let lo = 0.0001 * root,
+      hi = 5 * root;
+    if (target <= price(lo) || target >= price(hi)) return null;
+    for (let i = 0; i < 34; i++) {
+      const v = (lo + hi) / 2;
+      if (price(v) < target) lo = v;
+      else hi = v;
+    }
+    const v = (lo + hi) / 2;
+    return { iv: v / root, gamma: (discount * density(m / v + v / 2)) / (f * v) };
+  }
+
+  function midpoint(pair, side, time) {
+    const offset = side * 5,
+      bid = pair[offset],
+      ask = pair[offset + 1];
+    const older = Math.min(pair[10 + side], pair[12 + side]);
+    if (!(bid > 0 && ask >= bid && time - older <= 900000 && ask - bid <= (bid + ask) / 4)) return null;
+    return (bid + ask) / 2;
+  }
+
+  function analyze({ groups, time, count, priced }) {
+    const curves = Array.from({ length: 7 }, (_, i) => ({ shock: i - 3, call: 0, put: 0 }));
+    const series = new Map();
+    let totalOI = 0,
+      usedOI = 0,
+      used = 0;
+    for (const [key, group] of groups) {
+      const t = (settlement(key) - time) / year;
+      const discount = Math.exp(-rate * t);
+      const candidates = [];
+      for (const [k, pair] of group) {
+        totalOI += (pair[2] ?? 0) + (pair[7] ?? 0);
+        const c = midpoint(pair, 0, time),
+          p = midpoint(pair, 1, time);
+        if (c && p) candidates.push({ diff: Math.abs(c - p), f: k + (c - p) / discount });
+      }
+      if (t <= 0 || candidates.length < 3) continue;
+      const anchors = candidates
+        .sort((a, b) => a.diff - b.diff)
+        .slice(0, 7)
+        .map((x) => x.f)
+        .sort((a, b) => a - b);
+      const f = anchors[Math.floor(anchors.length / 2)];
+      if (!(f > 0) || anchors.filter((x) => Math.abs(x / f - 1) <= 0.005).length <= anchors.length / 2)
+        continue;
+      const data = { f, net: 0, used: 0, strikes: new Map() };
+      for (const [k, pair] of group) {
+        const legs = [null, null];
+        for (const side of [0, 1]) {
+          const mid = midpoint(pair, side, time),
+            oi = pair[side * 5 + 2];
+          if (mid === null || !Number.isSafeInteger(oi)) continue;
+          const sign = side === 0 ? 1 : -1;
+          const greek = invert(mid, f, k, t, discount, sign);
+          if (!greek) continue;
+          const v = greek.iv * Math.sqrt(t);
+          for (const row of curves) {
+            const shifted = f * (1 + row.shock / 100);
+            const gamma = (discount * density(Math.log(shifted / k) / v + v / 2)) / (shifted * v);
+            const amount = gamma * shifted ** 2 * multiplier * 0.01 * oi;
+            row[side === 0 ? 'call' : 'put'] += amount;
+            if (!row.shock) {
+              greek.gex = sign * amount;
+              data.net += greek.gex;
+            }
+          }
+          legs[side] = greek;
+          used++;
+          data.used++;
+          usedOI += oi;
+        }
+        data.strikes.set(k, legs);
+      }
+      if (data.used) series.set(key, data);
+    }
+    const coverage = totalOI ? usedOI / totalOI : 0;
+    const roots = new Set([...series.keys()].map((k) => k.split(' ')[1]));
+    const eligible =
+      roots.size === 2 &&
+      count === priced &&
+      coverage >= 0.5 &&
+      curves.every((r) => [r.call, r.put].every((v) => Number.isFinite(v) && v > 0));
+    return {
+      series,
+      summary: { time, curves, used, count, coverage, eligible, groups: groups.size, solved: series.size },
+    };
+  }
+
+  // Only change the forced-flow component. Never splice this snapshot into daily history.
+  function aligned(summary, date, now) {
+    if (!summary?.eligible || !/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)))
+      return false;
+    const age = now - summary.time,
+      gap = summary.time - settlement(date + ' SPXW');
+    return age >= 0 && age <= 3600000 && gap >= 0 && gap <= 7 * 86400000;
+  }
+  function adjust({ shock, call, put }, base, old, weight) {
+    const share = (100 * put) / (call + put);
+    const forced = (3 * old + share) / 4;
+    return { shock, base, old, share, forced, score: base + weight * (forced - old), net: call - put };
+  }
+  function local(summary, base, now = Date.now()) {
+    if (
+      !aligned(summary, base?.date, now) ||
+      ![base.score, base.forced].every((x) => Number.isFinite(x) && x >= 0 && x <= 100) ||
+      !Number.isFinite(base.weight) ||
+      base.weight <= 0 ||
+      base.weight > 1
+    )
+      return null;
+    return adjust(summary.curves[3], base.score, base.forced, base.weight);
+  }
+  function overlay(summary, row, now = Date.now()) {
+    if (
+      !summary?.eligible ||
+      !Array.isArray(row) ||
+      row.length !== 65 ||
+      !/^\d{4}-\d\d-\d\d$/.test(row[0]) ||
+      !row.slice(1).every((v) => Number.isFinite(v) && v >= 0 && v <= 100)
+    )
+      return null;
+    if (!aligned(summary, row[0], now)) return null;
+    return summary.curves.map((curve, i) => {
+      const start = 9 + i * 8;
+      return adjust(curve, row[start], row[start + 7], 0.1);
+    });
+  }
+  return { settlement, invert, analyze, overlay, local };
+})();
+if (typeof module !== 'undefined') module.exports = SpxRisk;

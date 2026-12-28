@@ -117,7 +117,7 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 [同步指令](scripts/sync_spx.py) 、[dxFeed 測試轉換器](src/data_sources/dxfeed_demo.py) 和 [ThetaData 轉換器](src/data_sources/spx_chain.py) 支援四種本機資料。指令與安裝見 [README](README.md#spx-sync)。本機檔案只寫入 Git 忽略的 `runtime/spx/`，不會進入模型快取。網頁的公開自動來源會拒絕這四種本機檔案格式。請依[供應商授權](https://www.thetadata.net/terms-and-conditions)使用，個人資料不公開轉發。
 
 - `dxfeed-demo` 依 OCC 明列的 Call／Put 轉換代碼，以 [REST POST](https://demo.dxfeed.com/webservice/rest/help) 分批請求 Quote。每批最多 4,000 份，依序傳送，每批只補查一次未回應的代碼，符合正常 SPX 規模下的 [REST 請求限制](https://kb.dxfeed.com/en/market-data-api/data-access-solutions/rest.html)。分別保留兩側時間戳，時間單位為 Unix 毫秒。未收到價格或有效時間時該側留空，買價高於賣價時兩側都留空。報價來自各合約最近一筆事件，不能視為同一時刻的盤口。
-- [本機測試頁](viz/spx_test.html) 使用同源且限回環位址的 POST，快取 14 分鐘，前景每 15 分鐘更新。供應商將其定位為[延遲測試服務](https://kb.dxfeed.com/en/getting-started.html)，不得把本機服務代理到公開站或用於正式行情分發。資料不進入風險模型。命令列 `dx-demo` 允許輸出明列缺漏的測試檔，`--verify` 和本機頁則要求 OCC 每份合約均有有效時間與 0 ≤ Bid ≤ Ask 且 Ask > 0。
+- [本機測試頁](viz/spx_test.html) 使用同源且限回環位址的 POST，快取 14 分鐘，前景每 15 分鐘更新。供應商將其定位為[延遲測試服務](https://kb.dxfeed.com/en/getting-started.html)，不得把本機服務代理到公開站或用於正式行情分發。報價只參與瀏覽器內的獨立七因子試算，不改寫正式分數或回測資料。命令列 `dx-demo` 允許輸出明列缺漏的測試檔，`--verify` 和本機頁則要求 OCC 每份合約均有有效時間與 0 ≤ Bid ≤ Ask 且 Ask > 0。
 - `occ-series` 只取 OCC 明列的 Call／Put 與未平倉量，排除截至最近已收盤交易日到期的系列。顯示的是擷取時間，報表未提供 OI 結算日。
 - `theta-eod` 根據美東 17:15 產生日報、再延遲一天的保守時限選交易日。顯示報告時間。各筆價格為日報的最後 NBBO，並非同一秒觀測。交易日判斷使用專案假日日曆。
 - `theta-snapshot` 限美東當日，拒絕混入前幾天的報價。摘要顯示最新一筆，各合約另列 UTC 時間。兩側沒有可用報價時留空，零買價保留但不計入有效雙向數量。這兩種檔案不會以模型或不同日期的 OI 補值。
@@ -125,6 +125,18 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 
 [部署設定](scripts/configure_chain.py) 只允許不含憑證及查詢字串的公開 HTTPS .csv 或 .json URL，加入網站安全政策的連線名單。資料直接由訪客瀏覽器讀取。禁止將本機授權檔、需付費的個人報價或私人連結當作公開來源。[Cboe](https://www.cboe.com/data/quotes/spx/options) 禁止自動擷取報價表，[Market Data](https://www.marketdata.app/docs/account/data-policies/data-redistribution/) 的個人方案也不允許公開轉發。
 
+
+<a id="spx-greeks"></a>
+
+#### 從逐約中價估算 IV、Gamma 和 GEX
+
+[定價程式](docs/greeks.js) 由本機測試頁和 Pages 共用。dxFeed 資料只在本機或目前的瀏覽器分頁內計算，不能用於公開轉播。個人檔案與試算結果不進入 `market.json` 或歷史回測。原有 FlashAlpha 曲面估算獨立保留。
+
+1. 以鏈內最後一筆買賣時間為估值時刻。買價必須大於零，兩側時間皆不可落後該時刻超過 15 分鐘，價差不得超過中價的 50%。SPX 結算採美東 09:30 近似，SPXW 採 16:00 或提早收盤的 13:00。2026 到 2027 年提前收盤清單依專案日曆，後續年度須一併維護。年期按實際秒數除以 365 天。
+2. 每個根代碼與到期日獨立估計遠期 F。折現 D = exp(−0.045 T)，取最多七組買賣權中價差絕對值最小的履約價，以 K + (C − P) / D 的排序中位值作 F。至少三組且過半估計須在 F 上下 0.5% 內。4.5% 為固定模型參數，沒有將遠期標成 SPX 現貨。
+3. 用 Black–76 對各腿中價做 34 次二分反推，年化 IV 範圍 0.01% 到 500%。排除超出價格界限者。遠期 Gamma = D × φ(d₁) / (F × IV × √T)。每 1% GEX = 符號 × Gamma × F² × 0.01 × 100 × OI。情境從 −3% 到 +3%，按相同比例平移每個遠期，在固定 IV、到期時間和 OI 下重算 Gamma。
+4. 僅在報價檔全數有價、兩個根代碼均可估算、OI 覆蓋率至少 50%、各情境 Call 和 Put 絕對曝險均大於零，且最新報價在一小時內時，才估計第七項。基準日收盤需早於或等於報價且相距至多七天。公開版以其日線各情境作基準，加入有效權重 ×（新第七項 − 原第七項）。本機則核對已保存的模型權重、缺項與分數，僅試算基準情境。第七項缺失即停算。
+5. 可用 `node tests/greeks.cjs` 比對獨立 Python 定價、有限差分 Gamma、結算時間、權重和覆蓋門檻。已有新鮮測試檔與本機 market.json 時，`node tests/risk.cjs` 驗證跨頁、情境與清除，加 `--online` 驗證部署版。瀏覽器測試需要 Chrome 和 playwright-core，選檔前會阻擋後續網路請求。
 
 #### 自動更新的 SPX 系列與 GEX 估算
 

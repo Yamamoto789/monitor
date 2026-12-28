@@ -20,9 +20,11 @@
         <button class="accent" id="start-test">開始測試</button>
         <button class="accent" id="clear-chain" hidden>停止並清除</button>
         <p id="file-status" class="note" role="status"></p>
+        <div id="chain-risk"></div>
         <div id="chain-view"></div>
       </article>
     </main>
+    <script src="/spx-test/greeks.js"></script>
     <script src="/spx-test/options.js"></script>
     <script>
       const $ = (selector) => document.querySelector(selector);
@@ -32,6 +34,22 @@
           maximumFractionDigits: digits,
         });
       connectChain(async () => {
+        // Only download the public model. No quotes or derived results leave the browser.
+        fetch('https://yamamoto789.github.io/monitor/market.json', {
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(10000),
+        })
+          .then((r) => r.json())
+          .then((snapshot) => {
+            riskBaseline = snapshot.seven;
+            paintRisk();
+          })
+          .catch(() => {
+            riskBaseline = null;
+            paintRisk();
+          });
         const response = await fetch('/api/options/spx-test', {
           method: 'POST',
           headers: { 'X-Monitor-Test': 'SPX' },

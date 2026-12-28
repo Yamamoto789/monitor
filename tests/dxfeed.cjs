@@ -42,6 +42,7 @@ const snapshot = (time, bid) => {
       const path = new Map([
         ['spx-test', 'viz/spx_test.html'],
         ['spx-test/style.css', 'docs/style.css'],
+        ['spx-test/greeks.js', 'docs/greeks.js'],
         ['spx-test/options.js', 'docs/options.js'],
       ]).get(r.url().slice(base.length));
       if (!path) return route.abort();

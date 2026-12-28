@@ -82,6 +82,7 @@ def main() -> int:
         assert b"/spx-test" in page
         get(base, "/spx-test", 200)
         get(base, "/spx-test/options.js", 200)
+        get(base, "/spx-test/greeks.js", 200)
         get(base, "/spx-test/style.css", 200)
         get(base, "/api/options/spx-test", 404)
         for origin, status in (("https://example.org", 403), (base, 400)):

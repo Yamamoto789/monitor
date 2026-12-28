@@ -1,5 +1,6 @@
 """Current mechanical state and separate conditional scenarios."""
 
+import math
 from typing import Literal, TypedDict
 
 from mechanical import load_parameters
@@ -114,4 +115,38 @@ def build_current_mechanical_state(
         "missing_components": missing,
         "uses_conditional_scenario": False,
         "leveraged_etf_rebalance": current_letf,
+    }
+
+
+def quote_baseline(snapshot: dict | None) -> dict | None:
+    """Preserve the saved score’s available-factor weighting. Never impute a missing factor."""
+    if not snapshot or snapshot.get("stale_fallback"):
+        return None
+    state = snapshot.get("current_mechanical_state")
+    if not isinstance(state, dict) or state.get("score") is None:
+        return None
+    components = state.get("components")
+    weights = load_parameters()["composite_weights"]
+    if not isinstance(components, dict) or snapshot.get("weights", {}).get("composite") != weights:
+        return None
+    key = "forced_flow_confirmation"
+    values = {k: components.get(k) for k in weights}
+    if values[key] is None or any(
+        v is not None and (type(v) not in (float, int) or not 0 <= v <= 100) for v in values.values()
+    ):
+        return None
+    score, missing = weighted(values, weights)
+    if (
+        score is None
+        or set(missing) != set(state.get("missing_components", []))
+        or not math.isclose(score, state["score"], abs_tol=0.01)
+    ):
+        return None
+    total = sum(w for k, w in weights.items() if k not in missing)
+    return {
+        "date": snapshot.get("as_of"),
+        "score": score,
+        "forced": values[key],
+        "weight": weights[key] / total,
+        "missing": missing,
     }

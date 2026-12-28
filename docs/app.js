@@ -177,6 +177,11 @@ function paintAnalysis(snapshot, dateLabel) {
   $('#panel').innerHTML =
     chooser +
     `<p class="note provenance"><a class="accent" href="${!weekly && seven ? 'https://github.com/Yamamoto789/monitor#seven' : 'https://fred.stlouisfed.org/series/' + (weekly ? 'WALCL' : 'SP500')}">${source} ↗</a>　${dateLabel(group)}</p>` +
+    (!weekly && seven
+      ? riskSummary
+        ? `<article class="risk-block"><div id="chain-risk" data-shock="${key === 'stress' ? shock : 0}">${riskPanel(riskSummary, snapshot.seven, key === 'stress' ? shock : 0)}</div><button class="accent" id="discard-risk">清除報價鏈試算</button></article>`
+        : '<p class="note risk-block"><a class="accent" href="#options">載入 SPX 報價鏈，對照含 GEX 的七因子試算 →</a></p>'
+      : '') +
     (weekly ? macroView() : key === 'overview' ? overview() : stress()) +
     (weekly || !seven
       ? ''
@@ -195,6 +200,13 @@ function paintAnalysis(snapshot, dateLabel) {
       .join('')}</tbody></table></div>
     <p class="note compact">各分位採用先前 252 筆觀測。情境試算只改變 SPX 最後收盤，重算 CTA、ETF 再平衡及其對被動賣壓的影響。其他輸入固定。</p></article>`);
 
+  if ($('#discard-risk')) {
+    riskBaseline = snapshot.seven;
+    $('#discard-risk').onclick = () => {
+      setSummary(null);
+      render();
+    };
+  }
   draw();
 }
 function render() {
