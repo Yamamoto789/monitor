@@ -59,7 +59,6 @@ header {
 nav,
 .tools,
 .title,
-.modes,
 .switch,
 .row,
 .key,
@@ -182,11 +181,6 @@ tbody tr:hover {
 .pick[aria-pressed='true'] {
   background: #193933;
   color: var(--mint);
-}
-.modes {
-  gap: 14px;
-  color: var(--dim);
-  font-size: 13px;
 }
 .small button {
   font-size: 12px;
@@ -430,7 +424,6 @@ td {
     padding: 0 22px;
   }
   .repo,
-  .modes > span,
   .kpi .tiny {
     display: none;
   }
@@ -529,13 +522,6 @@ td {
     flex-direction: column;
     gap: 10px;
   }
-  .modes,
-  .modes .switch {
-    width: 100%;
-  }
-  .modes button {
-    flex: 1;
-  }
   .kpi strong {
     font-size: 22px;
   }
@@ -611,102 +597,6 @@ summary:hover {
   }
   .factor {
     grid-template-columns: 100px 1fr 48px;
-  }
-}
-
-.chain {
-  grid-template-columns: minmax(0, 1.6fr) minmax(386px, 1fr);
-}
-.chain .plot svg {
-  cursor: crosshair;
-}
-.spot {
-  margin-left: auto;
-  color: var(--sky);
-  font-family: var(--mono);
-}
-.search {
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  background: #0b131e;
-  color: var(--sky);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  font-size: 21px;
-}
-.search input {
-  font: 14px var(--mono);
-  color: var(--text);
-  border: none;
-  background: transparent;
-  margin-left: 6px;
-  width: 80px;
-}
-.strike {
-  font-size: 29px;
-  font-weight: 600;
-  letter-spacing: -0.5px;
-}
-#strike-details {
-  margin-top: 14px;
-}
-.contracts {
-  margin: 12px 0 7px;
-  font: 13px var(--mono);
-  color: var(--mint);
-}
-.contracts span + span {
-  color: #ff909c;
-}
-.ratio {
-  height: 6px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: #ff909c;
-}
-.ratio i {
-  display: block;
-  height: 100%;
-  background: var(--mint);
-  border-right: 2px solid var(--surface);
-}
-.inspector :is(td, th) {
-  padding: 7px 5px;
-  font-size: 12px;
-}
-.inspector td small {
-  display: block;
-  font-size: 10px;
-  color: var(--dim);
-}
-.inspector .note {
-  font-size: 12px;
-}
-.model p {
-  font-size: 13px;
-}
-
-@media (max-width: 940px) {
-  .chain {
-    grid-template-columns: 1fr;
-  }
-}
-@media (max-width: 570px) {
-  .chain .row,
-  .model {
-    gap: 10px;
-  }
-  .model {
-    flex-direction: column;
-  }
-  .inspector :is(td, th) {
-    font-size: 11px;
-    padding: 8px 3px;
-  }
-  .chain .legend {
-    gap: 9px;
-    font-size: 11px;
   }
 }
 
@@ -798,5 +688,67 @@ summary:hover {
   }
   #market-cards .kpi strong {
     font-size: 18px;
+  }
+}
+.provenance {
+  margin: 0 0 16px;
+}
+#contracts,
+#quotes select,
+#strike-input {
+  max-width: 100%;
+  padding: 8px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
+#contracts {
+  margin: 15px 0;
+}
+#quotes .scroll {
+  max-height: 420px;
+}
+#quotes thead {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+#quotes .row {
+  flex-wrap: wrap;
+}
+#quotes input[type='number'] {
+  width: 115px;
+}
+#quotes tbody th {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+}
+#quotes .chosen th {
+  color: var(--mint);
+}
+#equivalent :is(th, td) {
+  padding-inline: 6px;
+}
+#equivalent {
+  margin-top: 13px;
+}
+#equivalent .big {
+  margin: 14px 0 0;
+}
+#equivalent .scroll {
+  margin-top: 24px;
+}
+#equivalent .scroll + p {
+  margin-top: 12px;
+}
+@media (max-width: 570px) {
+  .factor {
+    grid-template-columns: 100px minmax(0, 1fr) 68px;
+  }
+  .kpi strong {
+    font-size: 19px;
   }
 }

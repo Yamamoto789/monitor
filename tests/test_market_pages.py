@@ -10,8 +10,13 @@ NOW = datetime(2026, 12, 24, 21, tzinfo=timezone.utc)
 
 
 def series(group, age=0):
-    if group == "positions":
+    if group in ("positions", "combined"):
         return [["2026-12-21", *([100, 28, -15] * 4)]]
+    if group == "pressure":
+        return [
+            [(NOW.date() - timedelta(days=i)).isoformat(), *([42] * (5 if i else 40))]
+            for i in reversed(range(126))
+        ]
     weekly = group == "liquidity"
     step = 7 if weekly else 1
     fields = [6500000, 600000, 0] if weekly else [4.1, 4.3, 4.7]
@@ -60,7 +65,7 @@ class TestMarketPages(TestCase):
     @patch.object(market.time, "sleep")
     def test_independent_fallback_and_no_backdating(self, sleep, log):
         def source(group, now):
-            if group == "positions":
+            if group in ("positions", "combined"):
                 raise TimeoutError()
             return series(group, 1 if group == "rates" else 0)
 
@@ -79,3 +84,32 @@ class TestMarketPages(TestCase):
             self.assertRaises(RuntimeError),
         ):
             market.build(NOW, previous)
+
+    def test_close_model_no_lookahead_or_raw_prices(self):
+        dates = [NOW.date() - timedelta(days=i) for i in reversed(range(440))]
+        text = "observation_date,SP500\n" + "".join(f"{d},7000\n" for d in dates[:-1])
+        base = market.pressure(text + f"{dates[-1]},7000", NOW.date())
+        other = market.pressure(text + f"{dates[-1]},6790", NOW.date())
+        self.assertEqual(base[:-1], other[:-1])
+        self.assertEqual(len(base), 126)
+        self.assertEqual(base[-1][1:6], [50] * 5)
+        self.assertEqual(base[-1][1:6], base[-1][21:26])
+        self.assertEqual(base[-1][6:11], other[-1][1:6])
+        self.assertEqual(market.validate("pressure", base, NOW), base)
+        base[-1][21] += 1
+        with self.assertRaises(ValueError):
+            market.validate("pressure", base, NOW)
+
+    def test_invalid_or_short_price_inputs(self):
+        text = "observation_date,SP500\n" + "".join(
+            f"{NOW.date() - timedelta(days=i)},7000\n" for i in reversed(range(1, 440))
+        )
+        for tail in (
+            "",
+            "2026-12-24,nan",
+            "2026-12-25,7100",
+            "2026-12-24,-12",
+            "2026-12-23,7200",
+        ):
+            with self.assertRaises(ValueError):
+                market.pressure(text + tail, NOW.date())

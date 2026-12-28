@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from data_sources import cftc_tff
+from market_calendar import last_completed_us_session
+from mechanical.pages_pressure import DAYS, SHOCKS, pressure
 
 PREVIOUS = "https://yamamoto789.github.io/monitor/market.json"
 FED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=WALCL,WDTGAL,WLRRAOL"
@@ -24,7 +26,15 @@ TREASURY = (
     "daily-treasury-rates.csv/{year}/all?type=daily_treasury_yield_curve&field_tdr_date_value={year}&page&_format=csv"
 )
 CONTRACTS = ("SPX", "NDX", "DJIA", "VIX")
-LENGTHS = {"rates": 126, "liquidity": 52, "positions": 1}
+LENGTHS = {
+    "rates": 126,
+    "liquidity": 52,
+    "positions": 1,
+    "combined": 1,
+    "pressure": DAYS,
+}
+COMBINED = "https://www.cftc.gov/dea/newcot/FinComWk.txt"
+CLOSES = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500"
 
 
 def download(url: str) -> str:
@@ -83,8 +93,12 @@ def positions(text: str) -> list[list]:
 def collect(group: str, now: datetime) -> list[list]:
     if group == "liquidity":
         return parse_series(download(FED), group)
-    if group == "positions":
-        return positions(download(cftc_tff.TFF_URL))
+    if group == "pressure":
+        return pressure(download(CLOSES), now.date())
+    if group in ("positions", "combined"):
+        return positions(
+            download(COMBINED if group == "combined" else cftc_tff.TFF_URL)
+        )
     rows = parse_series(download(TREASURY.format(year=now.year)), group)
     if len(rows) < LENGTHS[group]:
         rows = parse_series(download(TREASURY.format(year=now.year - 1)), group) + rows
@@ -96,17 +110,25 @@ def validate(group: str, rows: list[list], now: datetime) -> list[list]:
         raise ValueError("Incomplete series")
     rows = rows[-LENGTHS[group] :]
     previous = date.min
-    for row in rows:
+    for index, row in enumerate(rows):
         day = date.fromisoformat(row[0])
         if not previous < day <= now.date() or day.isoformat() != row[0]:
             raise ValueError("Future, duplicate or unordered date")
         previous = day
         values = row[1:]
-        if len(values) != (12 if group == "positions" else 3) or not all(
+        width = 12 if group in ("positions", "combined") else 3
+        if group == "pressure":
+            width = 5 * (1 + (len(SHOCKS) if index == DAYS - 1 else 0))
+        if len(values) != width or not all(
             type(v) in (int, float) and math.isfinite(v) for v in values
         ):
             raise ValueError("Incomplete numeric fields")
-        if group == "positions":
+        if group == "pressure":
+            if any(not 0 <= v <= 100 for v in values):
+                raise ValueError("Bad factor")
+            if index == DAYS - 1 and values[:5] != values[20:25]:
+                raise ValueError("Zero shock mismatch")
+        if group in ("positions", "combined"):
             for i in range(0, len(values), 3):
                 oi, asset, fund = values[i : i + 3]
                 if oi <= 0 or max(abs(asset), abs(fund)) > oi:
@@ -122,6 +144,7 @@ def validate(group: str, rows: list[list], now: datetime) -> list[list]:
 
 def build(now: datetime, previous: dict) -> dict:
     result: dict = {"checked": now.isoformat(timespec="seconds"), "version": 1}
+    result["completedSession"] = last_completed_us_session(now).isoformat()
     for group in LENGTHS:
         backup: dict | None = None
         try:
@@ -133,7 +156,7 @@ def build(now: datetime, previous: dict) -> dict:
                     "fetched": stamp.isoformat(),
                     "fallback": True,
                 }
-        except (KeyError, ValueError, TypeError, IndexError):
+        except (KeyError, ValueError, TypeError, IndexError, OverflowError):
             pass
         for attempt in range(2):
             try:
@@ -154,6 +177,8 @@ def build(now: datetime, previous: dict) -> dict:
                 KeyError,
                 TypeError,
                 csv.Error,
+                IndexError,
+                ArithmeticError,
             ) as exc:
                 if not attempt:
                     time.sleep(2)

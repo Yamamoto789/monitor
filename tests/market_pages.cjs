@@ -30,7 +30,7 @@ const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monito
     const first = await values.allTextContents();
     assert.equal(first[0], data.rates.rows.at(-1)[2].toFixed(2) + '%');
     assert.equal(await page.locator('#holdings tr').count(), 4);
-    assert.equal(await page.locator('.modes').isVisible(), false);
+    assert.equal(await page.locator('[data-mode]').count(), 0);
     const frame = page.frameLocator('#embed iframe');
     for (const symbol of ['SPX', 'SPY', 'QQQ', 'NDX', 'SPX']) {
       if ((await page.locator('#tickers [aria-pressed=true]').innerText()) !== symbol)
@@ -55,13 +55,14 @@ const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monito
     }
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator('nav [href="#options"]').click();
-    await page.locator('#strike-input').waitFor();
-    assert.equal(await page.locator('.badge').innerText(), '模擬資料');
-    assert.equal(await page.locator('iframe').count(), 0);
+    await page.locator('#contracts').waitFor();
+    assert.equal(await page.locator('.badge').innerText(), '延遲行情');
+    assert.equal(await page.locator('iframe').count(), 1);
     await page.locator('nav [href="#market"]').click();
     await page.locator('#reload:enabled').waitFor();
     await page.route(base + 'market.json', (r) => r.abort());
-    await page.clock.fastForward(16 * 60000);
+    await page.locator('#holdings tr').first().waitFor();
+    await page.clock.runFor(16 * 60000);
     await page.locator('#check').filter({ hasText: '更新失敗' }).waitFor();
     assert.deepEqual(await values.allTextContents(), first);
     data.positions = null;

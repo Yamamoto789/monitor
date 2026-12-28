@@ -1,5 +1,5 @@
 'use strict';
-// Keep public observations independent of the scenario engine and synthetic history.
+// One refresh cycle and one verified snapshot for all routes.
 const openMarket = (() => {
   const interval = 15 * 60 * 1000;
   const symbols = ['SPX', 'SPY', 'QQQ', 'NDX'];
@@ -30,7 +30,9 @@ const openMarket = (() => {
     const source = snapshot?.[group];
     if (!source) return loading ? '讀取中…' : '資料暫缺';
     const date = last(source.rows)[0];
-    const stale = Date.now() - Date.parse(date) > (group === 'rates' ? 6 : 15) * 86400000;
+    if (group === 'pressure' && date < snapshot.completedSession)
+      return date + (source.fallback ? ' · 沿用前次' : '') + ' · 資料尚未跟上最近收盤';
+    const stale = Date.now() - Date.parse(date) > (['pressure', 'rates'].includes(group) ? 6 : 15) * 86400000;
     return date + (source.fallback ? ' · 沿用前次' : stale ? ' · 觀測日偏舊' : '');
   }
   function trend() {
@@ -64,7 +66,6 @@ const openMarket = (() => {
       <div class="row sub compact"><span>${rows[0][0]}</span><span>${rows.length} ${weekly ? '週' : '個交易日'}</span><span>${last(rows)[0]}</span></div>`;
   }
   function paint() {
-    if (!$('#market-cards')) return;
     const checked = snapshot?.checked;
     const status = loading
       ? '檢查中…'
@@ -81,6 +82,8 @@ const openMarket = (() => {
       .join(' · ');
     $('#check').classList.toggle('warn', !!status && !loading);
     $('#reload').disabled = loading;
+    if (page() === 'options') return paintOptions(snapshot, dateLabel);
+    if (page() !== 'market') return paintAnalysis(snapshot, dateLabel);
     const rates = snapshot?.rates && last(snapshot.rates.rows);
     const fed = snapshot?.liquidity && last(snapshot.liquidity.rows);
     const pos = snapshot?.positions?.rows[0];
@@ -107,10 +110,10 @@ const openMarket = (() => {
       : '';
   }
   async function refresh() {
-    if (loading || !$('#embed')) return;
+    if (loading || location.protocol === 'file:') return;
     loading = true;
     updated = Date.now();
-    widget();
+    if ($('#embed')) widget();
     paint();
     try {
       const response = await fetch('./market.json', {
@@ -125,16 +128,22 @@ const openMarket = (() => {
         (snapshot && next.checked < snapshot.checked)
       )
         throw Error();
-      for (const [key, count] of Object.entries({ rates: 126, liquidity: 52, positions: 1 })) {
-        if (next[key] === null) continue;
+      for (const [key, count] of Object.entries({
+        rates: 126,
+        liquidity: 52,
+        positions: 1,
+        combined: 1,
+        pressure: 126,
+      })) {
+        if (next[key] == null) continue;
         const rows = next[key].rows;
         if (
           rows.length !== count ||
           !rows.every(
-            (r) =>
-              r.length === (key === 'positions' ? 13 : 4) &&
+            (r, i) =>
+              r.length === (key === 'pressure' ? (i === 125 ? 41 : 6) : count === 1 ? 13 : 4) &&
               /^\d{4}-\d\d-\d\d$/.test(r[0]) &&
-              r.slice(1).every(Number.isFinite),
+              r.slice(1).every((v) => Number.isFinite(v) && (key !== 'pressure' || (v >= 0 && v <= 100))),
           )
         )
           throw Error();
@@ -170,12 +179,16 @@ const openMarket = (() => {
   return () => {
     if (location.protocol === 'file:') {
       $('#panel').innerHTML =
-        explain('離線版', '公開行情需要連線。', 'overview', '返回模擬總覽') +
-        '<a class="accent" href="https://yamamoto789.github.io/monitor/">開啟線上行情 ↗</a>';
-      $('#market-tools').hidden = true;
+        '<a class="accent" href="https://yamamoto789.github.io/monitor/">公開資料需要網路連線，開啟線上行情 ↗</a>';
       return;
     }
-    $('#panel').innerHTML = `<div id="market-cards"></div>
+    $('#market-tools').hidden = false;
+    $('#reload').onclick = refresh;
+    if (page() === 'options') {
+      ticker = 0;
+      mountOptions();
+    } else if (page() === 'market') {
+      $('#panel').innerHTML = `<div id="market-cards"></div>
       <div class="grid markets">
         <article><div class="row"><h2>當日到期期權 · 0DTE</h2><div id="tickers" class="switch small" role="group" aria-label="標的"></div></div>
           <div id="embed"></div>
@@ -188,23 +201,23 @@ const openMarket = (() => {
         <p class="note compact"><a href="https://www.cftc.gov/dea/newcot/FinFutWk.txt">CFTC · TFF</a> 每週期貨報告，淨口數為多頭減空頭。手機可左右滑動表格。</p>
         <p class="note"><a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve">美國財政部</a> 每日殖利率。淨流動性以每週三的總資產 <a href="https://fred.stlouisfed.org/series/WALCL">WALCL</a> 減財政部帳戶 <a href="https://fred.stlouisfed.org/series/WDTGAL">WDTGAL</a> 和其他逆回購 <a href="https://fred.stlouisfed.org/series/WLRRAOL">WLRRAOL</a> 估算。來源為 Board of Governors of the Federal Reserve System (US) · H.4.1，經 St. Louis Fed 的 FRED 取得。</p>
       </article>`;
-    controls('#tickers', symbols, ticker, (i) => {
-      ticker = i;
-      widget();
-    });
-    controls(
-      '#curves',
-      series.map((s) => s[0]),
-      curve,
-      (i) => {
-        curve = i;
-        trend();
-      },
-    );
-    $('#reload').onclick = refresh;
-    if (loading) {
-      widget();
-      paint();
-    } else refresh();
+      controls(
+        '#curves',
+        series.map((s) => s[0]),
+        curve,
+        (i) => {
+          curve = i;
+          trend();
+        },
+      );
+    }
+    if ($('#tickers'))
+      controls('#tickers', symbols, ticker, (i) => {
+        ticker = i;
+        widget();
+      });
+    paint();
+    whenDue();
+    if ($('#embed') && !$('#embed iframe')) widget();
   };
 })();
