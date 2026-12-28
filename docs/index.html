@@ -6,27 +6,28 @@
     <meta name="theme-color" content="#0a1019" />
     <meta
       name="description"
-      content="用模擬市場資料探索 SPX 資金壓力、漲跌情境、SPX 期權結構、Gamma 與 GEX 估算與美元流動性。"
+      content="查看延遲 SPX 行情、0DTE Gamma、美債殖利率、聯準會流動性及 CFTC 持倉，另可用模擬資料探索市場壓力與期權情境。"
     />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src https://gammatape.com; base-uri 'none'; form-action 'none'"
     />
     <title>Macro Monitor · 資金與宏觀監控</title>
     <link rel="icon" href="./mark.svg" />
-    <link rel="stylesheet" href="./style.css?v=spx1" />
+    <link rel="stylesheet" href="./style.css?v=market1" />
     <script defer src="./samples.js?v=spx1"></script>
-    <script defer src="./app.js?v=spx1"></script>
+    <script defer src="./market.js?v=market1"></script>
+    <script defer src="./app.js?v=market1"></script>
   </head>
   <body>
     <header>
       <div class="wrap head">
-        <a href="#overview" class="brand"
+        <a href="#market" class="brand"
           ><img src="./mark.svg" width="31" height="31" alt="" />Macro Monitor</a
         >
         <nav aria-label="監控頁面">
-          <a href="#overview">資金總覽</a><a href="#stress">情境分析</a><a href="#options">期權結構</a
-          ><a href="#macro">宏觀流動性</a>
+          <a href="#market">市場行情</a><a href="#overview">資金總覽</a><a href="#stress">情境分析</a
+          ><a href="#options">期權結構</a><a href="#macro">宏觀流動性</a>
         </nav>
         <div class="tools">
           <span class="badge">模擬資料</span
@@ -39,6 +40,9 @@
         <div>
           <div id="eyebrow" class="mono"></div>
           <h1></h1>
+        </div>
+        <div id="market-tools" hidden>
+          <span id="check" role="status"></span><button id="reload">重新整理 ↻</button>
         </div>
         <div class="modes">
           <span>市場情境</span>

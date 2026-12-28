@@ -1,6 +1,7 @@
 'use strict';
 const $ = (selector) => document.querySelector(selector);
 const pages = {
+  market: ['PUBLIC MARKET DATA', '市場行情'],
   overview: ['MARKET OVERVIEW', '市場壓力總覽'],
   stress: ['SPX STRESS TEST', 'SPX 情境分析'],
   options: ['SPX OPTIONS', 'SPX 期權結構'],
@@ -10,7 +11,12 @@ const palette = ['#5de1be', '#76adff', '#f7c27a', '#b8a0ff'];
 const fmt = (v, d = 1) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const signed = (v, d = 1) => (v > 0 ? '+' : '') + fmt(v, d);
 const last = (a) => a[a.length - 1];
-const page = () => (Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
+const page = () =>
+  Object.hasOwn(pages, location.hash.slice(1))
+    ? location.hash.slice(1)
+    : location.protocol === 'file:'
+      ? 'overview'
+      : 'market';
 const factorNames = [
   'CTA 賣壓',
   '槓桿 ETF 再平衡',
@@ -226,6 +232,14 @@ function render() {
     .forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.mode === mode)));
   $('#eyebrow').textContent = pages[key][0];
   $('h1').textContent = pages[key][1];
+  const real = key === 'market';
+  $('.modes').style.display = real ? 'none' : '';
+  $('#market-tools').hidden = !real;
+  $('.badge').textContent = real ? '延遲行情' : '模擬資料';
+  $('footer span').textContent = real
+    ? '公開行情有延遲，請核對各來源的觀測日期。其餘四頁使用模擬資料。'
+    : 'Macro Monitor / 本頁使用合成樣本，無即時行情或交易功能。';
+  if (real) return openMarket();
   $('#panel').innerHTML = renderers[key](historyCase());
   if (key === 'options') {
     const input = $('#strike-input');
@@ -243,6 +257,7 @@ function render() {
   draw();
 }
 function draw() {
+  if (page() === 'market') return;
   const host = $('.plot'),
     svg = host.querySelector('svg'),
     tip = host.querySelector('.tip');
@@ -349,7 +364,7 @@ function draw() {
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (!b) return;
+  if (!b || page() === 'market') return;
   if (b.dataset.mode !== undefined) {
     mode = +b.dataset.mode;
     render();

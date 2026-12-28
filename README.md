@@ -2,11 +2,24 @@
 
 **如果 SPX 下跌 2%，哪些資金流可能放大賣壓？** Macro Monitor 把趨勢交易、槓桿 ETF 再平衡、動能輪動和美元流動性放在一起，讓你從總分追到每項假設。
 
-**[開啟互動 Demo ↗](https://yamamoto789.github.io/monitor/)**　·　[SPX −2% 情境](https://yamamoto789.github.io/monitor/#stress)　·　[SPX 期權結構](https://yamamoto789.github.io/monitor/#options)　·　[本機啟動](#本機啟動)　·　[模型與維護筆記](MAINTENANCE.md)
+**[查看市場行情 ↗](https://yamamoto789.github.io/monitor/)**　·　[SPX −2% 情境](https://yamamoto789.github.io/monitor/#stress)　·　[SPX 期權結構](https://yamamoto789.github.io/monitor/#options)　·　[本機啟動](#本機啟動)　·　[模型與維護筆記](MAINTENANCE.md)
+
+## 線上行情怎麼更新
+
+[市場行情](https://yamamoto789.github.io/monitor/#market) 是線上首頁，免登入、免金鑰。頁面開著時每 15 分鐘重新讀取，也可以按「重新整理」。**報價有延遲，各項數據的觀測日請看卡片。** 右上角的 UTC 時間只表示網站何時檢查官方資料。
+
+| 資料 | 更新頻率與讀法 |
+|---|---|
+| [GammaTape](https://gammatape.com/gex-widget) | 可切換 SPX、SPY、QQQ、NDX。供應商元件盤中約每 15 分鐘更新，休市顯示最近一次資料。0DTE Gamma 和 GEX 是第三方估算，不提供完整逐筆報價鏈。 |
+| [美國財政部](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve) | 每日 2、10、30 年期美債殖利率，保留 126 個觀測日。10 年減 2 年的利差以基點顯示。 |
+| 聯準會 H.4.1 | 每週三的總資產 [WALCL](https://fred.stlouisfed.org/series/WALCL) 減財政部帳戶 [WDTGAL](https://fred.stlouisfed.org/series/WDTGAL) 與其他逆回購 [WLRRAOL](https://fred.stlouisfed.org/series/WLRRAOL)，再換算成十億美元。此淨流動性代理值保留 52 週。原始資料來自 Board of Governors of the Federal Reserve System (US)，經 St. Louis Fed 的 FRED 取得。 |
+| [CFTC TFF](https://www.cftc.gov/dea/newcot/FinFutWk.txt) | 每週期貨持倉，涵蓋 S&P 500、Nasdaq-100、道瓊及 VIX。淨口數為多頭減空頭。 |
+
+[GitHub Actions](https://github.com/Yamamoto789/monitor/actions/workflows/market-pages.yml) 預定每日 UTC 01:23、12:23、18:23、22:23 抓取三組官方資料。排程可能延遲。檢核失敗時優先沿用該組上次通過驗證的資料並標記，沒有可用值時顯示「—」。三組全部失敗則保留原站。GammaTape 直接在瀏覽器載入，網站不保存其報價。
+
+**其餘四頁是可重現的模擬情境。** 以下案例和插圖使用固定合成樣本，並未將當日行情代入壓力評分或期權模型。
 
 [![Macro Monitor 資金總覽，基準壓力為 39.4 分。折線顯示近 63 個觀測日，右側列出七項壓力來源。](assets/overview.png)](https://yamamoto789.github.io/monitor/#overview)
-
-> **線上版使用固定的合成樣本。** 可以直接用手機或電腦操作，不需登入、API 金鑰或本機服務。圖中的指數、未平倉量及宏觀數據都是模擬值。需要查詢實際資料時，請使用本機版並核對來源與時間。
 
 ## 跟著一個案例看懂分數
 
@@ -60,9 +73,9 @@ python3 server.py
 
 | | 線上 Demo | 本機 Monitor |
 |---|---|---|
-| 資料 | 固定模擬樣本，可重現 | 依網路、來源可用性、授權和本機設定而定 |
-| 使用方式 | 直接開啟網頁，切換四個互動頁面 | Python 提供 HTTP API 與完整監控介面 |
-| 適合用途 | 學習讀圖、比較情境與假設 | 研究美韓市場、槓桿、動能、資金結構與宏觀指標 |
+| 資料 | 公開延遲行情與獨立的模擬樣本 | 依網路、來源可用性、授權和本機設定而定 |
+| 使用方式 | 直接開啟網頁，切換行情與四個模擬頁面 | Python 提供 HTTP API 與完整監控介面 |
+| 適合用途 | 追蹤公開指標、比較模擬情境 | 研究美韓市場、槓桿、動能、資金結構與宏觀指標 |
 | 儲存 | 在瀏覽器內切換情境 | 快照和快取留在本機，不隨 Demo 發布 |
 
 Monitor 可獨立運行。頁面中的 Option 連結指向另一個本機服務，預設使用 8787 埠。
@@ -78,7 +91,7 @@ Monitor 可獨立運行。頁面中的 Option 連結指向另一個本機服務�
 
 ## 重現 Demo 與插圖
 
-[靜態網站](docs/) 可直接開啟 `docs/index.html`。[樣本產生器](scripts/build_demo.py) 使用固定亂數種子建立價格序列與因子輸入，再交給專案的 Python 引擎計算 CTA 和壓力分數。期權頁使用合成未平倉量與波動率曲面，透過本機版的 [SPX 估算模型](src/spx_estimate.py) 產生逐履約價結果。產生器不連線，也不匯入本機快照。
+[靜態網站](docs/) 直接開啟 `docs/index.html` 時預設進入離線模擬總覽。[樣本產生器](scripts/build_demo.py) 使用固定亂數種子建立價格序列與因子輸入，再交給專案的 Python 引擎計算 CTA 和壓力分數。期權頁使用合成未平倉量與波動率曲面，透過本機版的 [SPX 估算模型](src/spx_estimate.py) 產生逐履約價結果。產生器不連線，也不匯入本機快照。
 
 ```sh
 python3 -B scripts/build_demo.py
@@ -91,6 +104,11 @@ python3 -B smoke_standalone.py
 node tests/demo.cjs
 node tests/demo.cjs --capture
 node tests/demo.cjs --online
+
+# 行情測試會連線。先在本機產生不納入 Git 的 docs/market.json
+python3 -B scripts/build_market.py
+node tests/market_pages.cjs
+node tests/market_pages.cjs --online
 ```
 
 `--capture` 會更新本文件的四張 PNG 插圖。`--online` 會檢查已發布的 GitHub Pages 版本。更多關於模型權重、資料來源限制、重構經過與驗證範圍，請參閱[維護筆記](MAINTENANCE.md)。
