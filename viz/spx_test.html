@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SPX／SPXW 延遲報價測試 · Macro Monitor</title>
+    <link rel="stylesheet" href="/spx-test/style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <article id="quotes">
+        <div class="row">
+          <h2>SPX／SPXW · 延遲報價測試</h2>
+          <a class="accent" href="/monitor">回到監控台</a>
+        </div>
+        <p class="note compact">
+          僅供本機整合測試。dxFeed 提供延遲買賣價，OCC 提供合約清單與未平倉量，兩者觀測時間不同。
+          每份合約分別顯示買賣時間，* 表示超過 30 分鐘。關閉分頁即停止更新。
+        </p>
+        <button class="accent" id="start-test">開始測試</button>
+        <button class="accent" id="clear-chain" hidden>停止並清除</button>
+        <p id="file-status" class="note" role="status"></p>
+        <div id="chain-view"></div>
+      </article>
+    </main>
+    <script src="/spx-test/options.js"></script>
+    <script>
+      const $ = (selector) => document.querySelector(selector);
+      const fmt = (value, digits) =>
+        value.toLocaleString('en-US', {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits,
+        });
+      connectChain(async () => {
+        const response = await fetch('/api/options/spx-test', {
+          method: 'POST',
+          headers: { 'X-Monitor-Test': 'SPX' },
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.timeout(180000),
+        });
+        if (!response.ok) throw Error();
+        return response.blob();
+      });
+    </script>
+  </body>
+</html>

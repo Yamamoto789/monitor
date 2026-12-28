@@ -64,10 +64,19 @@
 
 #### 在本機同步 SPX 和 SPXW
 
+**免帳號測試**　啟動[本機監控台](#本機啟動)，點選「SPX／SPXW 延遲報價測試」，或開啟 [127.0.0.1:8788/spx-test](http://127.0.0.1:8788/spx-test)。不用申請金鑰、安裝行情 SDK 或手動下載 CSV。首次載入約需半分鐘，前景每 15 分鐘重新檢查，關閉分頁即停止。
+
+- [OCC](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing) 提供合約清單和未平倉量。程式對清單內每一份未排除的 SPX、SPXW 合約，分批查詢 [dxFeed 官方測試服務](https://kb.dxfeed.com/en/getting-started.html) 的延遲 Bid 和 Ask。這個服務供整合測試使用，沒有正式行情可用性保證。
+- 畫面分列買賣時間。星號代表該側報價已超過 30 分鐘。買價為零也算收到資料，只有買價大於零且賣價不低於買價才列為有效雙向報價。覆蓋率以本輪 OCC 清單為準，盤中新掛牌的合約可能尚未出現在清單中。
+- 本機測試頁要求全數符合，缺漏時提示失敗並保留頁面上次成功結果。若要留一份測試檔，執行 `python3 scripts/sync_spx.py dx-demo --verify`，輸出至 `runtime/spx/dx-demo-verified.json`。一般開啟本機頁面不需要執行指令。
+
+##### 其他同步方式與本機檔案
+
 **[線上期權頁](https://yamamoto789.github.io/monitor/#options)沒有公開轉播完整 Bid／Ask。** 頁面可讀取本機同步檔案。金鑰留在本機，個人資料不會放進 GitHub Pages。請只在你的資料授權允許本機使用和儲存快照時啟用。
 
 | 想查看的資料 | 來源及需求 | 本機指令 |
 | --- | --- | --- |
+| 全鏈延遲報價整合測試與 OI | [dxFeed 測試 API](https://demo.dxfeed.com/webservice/rest/help) 與 OCC，免帳號 | `python3 scripts/sync_spx.py dx-demo --verify --watch` |
 | 合約、履約價和未平倉量，無買賣價 | [OCC 批次報表](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing)，免帳號 | `python3 scripts/sync_spx.py inventory` |
 | 日終最後買賣價 | [ThetaData 日報](https://docs.thetadata.us/operations/option_history_eod.html)，[免費方案](https://docs.thetadata.us/Articles/Getting-Started/Subscriptions.html)需帳號，延遲一天 | `runtime/theta/bin/python scripts/sync_spx.py eod --watch` |
 | 當日逐約買賣價和各自的時間 | [ThetaData 盤中快照](https://docs.thetadata.us/operations/option_snapshot_quote.html)，需相應方案 | `runtime/theta/bin/python scripts/sync_spx.py snapshot --watch` |
@@ -79,9 +88,9 @@ python3.13 -m venv runtime/theta
 runtime/theta/bin/python -m pip install thetadata==1.0.19
 ```
 
-啟動後在期權頁按「追蹤報價檔」，選取 `runtime/spx/` 內的 `inventory.json`、`eod.json` 或 `snapshot.json`。瀏覽器不支援追蹤時可單次讀檔。`--watch` 每小時檢查清單或日報，每 15 分鐘檢查盤中快照。移除該參數只執行一次。離開期權頁會停止讀檔，終端機按 Ctrl+C 停止同步。
+啟動後在期權頁按「追蹤報價檔」，選取 `runtime/spx/` 內的 `dx-demo-verified.json`、`inventory.json`、`eod.json` 或 `snapshot.json`。瀏覽器不支援追蹤時可單次讀檔。`--watch` 每小時檢查清單或日報，每 15 分鐘檢查盤中快照。移除該參數只執行一次。離開期權頁會停止讀檔，終端機按 Ctrl+C 停止同步。
 
-**如何判斷覆蓋範圍？** 程式分開請求 SPX 和 SPXW 的所有到期日、履約價和兩側合約。可加 `--verify` 比對 [ThetaData 當日曾報價合約清單](https://docs.thetadata.us/operations/option_list_contracts.html)，需要額外權限。只有完全符合才更新 `eod-verified.json` 或 `snapshot-verified.json`。未核對檔案另存，避免蓋掉已核對的結果。當日從未報價的掛牌合約不在這個核對範圍內。詳見[資料與時效規則](MAINTENANCE.md#spx-公開資料與授權報價)。
+**如何判斷 ThetaData 覆蓋範圍？** 程式分開請求 SPX 和 SPXW 的所有到期日、履約價和兩側合約。可加 `--verify` 比對 [ThetaData 當日曾報價合約清單](https://docs.thetadata.us/operations/option_list_contracts.html)，需要額外權限。只有完全符合才更新 `eod-verified.json` 或 `snapshot-verified.json`。未核對檔案另存，避免蓋掉已核對的結果。當日從未報價的掛牌合約不在這個核對範圍內。詳見[資料與時效規則](MAINTENANCE.md#spx-公開資料與授權報價)。
 
 
 ### [宏觀流動性](https://yamamoto789.github.io/monitor/#macro)

@@ -114,12 +114,14 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 
 線上版的 [SPX 讀取器](docs/options.js) 支援 48 MiB 以內的 Cboe 配對 CSV（含 EDT 或 EST 匯出時間）與 JSON（timestamp、data.symbol 為 SPX 或 _SPX、data.options 含 option、bid、ask，選填 open_interest、iv、gamma）。JSON 的 IV 使用小數。沒有時區的 JSON 時間按 UTC 處理。時間戳必須隨新快照遞增。報價檔追蹤僅限使用者選定檔案，不要求目錄權限。
 
-[同步指令](scripts/sync_spx.py) 和 [ThetaData 轉換器](src/data_sources/spx_chain.py) 支援三種本機資料。指令與安裝見 [README](README.md#spx-sync)。本機檔案只寫入 Git 忽略的 `runtime/spx/`，不會進入模型快取。網頁的公開自動來源會拒絕這三種個人檔案格式。請依[供應商授權](https://www.thetadata.net/terms-and-conditions)使用，個人資料不公開轉發。
+[同步指令](scripts/sync_spx.py) 、[dxFeed 測試轉換器](src/data_sources/dxfeed_demo.py) 和 [ThetaData 轉換器](src/data_sources/spx_chain.py) 支援四種本機資料。指令與安裝見 [README](README.md#spx-sync)。本機檔案只寫入 Git 忽略的 `runtime/spx/`，不會進入模型快取。網頁的公開自動來源會拒絕這四種本機檔案格式。請依[供應商授權](https://www.thetadata.net/terms-and-conditions)使用，個人資料不公開轉發。
 
+- `dxfeed-demo` 依 OCC 明列的 Call／Put 轉換代碼，以 [REST POST](https://demo.dxfeed.com/webservice/rest/help) 分批請求 Quote。每批最多 4,000 份，依序傳送，每批只補查一次未回應的代碼，符合正常 SPX 規模下的 [REST 請求限制](https://kb.dxfeed.com/en/market-data-api/data-access-solutions/rest.html)。分別保留兩側時間戳，時間單位為 Unix 毫秒。未收到價格或有效時間時該側留空，買價高於賣價時兩側都留空。報價來自各合約最近一筆事件，不能視為同一時刻的盤口。
+- [本機測試頁](viz/spx_test.html) 使用同源且限回環位址的 POST，快取 14 分鐘，前景每 15 分鐘更新。供應商將其定位為[延遲測試服務](https://kb.dxfeed.com/en/getting-started.html)，不得把本機服務代理到公開站或用於正式行情分發。資料不進入風險模型。命令列 `dx-demo` 允許輸出明列缺漏的測試檔，`--verify` 和本機頁則要求 OCC 每份合約均有有效時間與 0 ≤ Bid ≤ Ask 且 Ask > 0。
 - `occ-series` 只取 OCC 明列的 Call／Put 與未平倉量，排除截至最近已收盤交易日到期的系列。顯示的是擷取時間，報表未提供 OI 結算日。
 - `theta-eod` 根據美東 17:15 產生日報、再延遲一天的保守時限選交易日。顯示報告時間。各筆價格為日報的最後 NBBO，並非同一秒觀測。交易日判斷使用專案假日日曆。
 - `theta-snapshot` 限美東當日，拒絕混入前幾天的報價。摘要顯示最新一筆，各合約另列 UTC 時間。兩側沒有可用報價時留空，零買價保留但不計入有效雙向數量。這兩種檔案不會以模型或不同日期的 OI 補值。
-- 兩種報價同步都要求兩個系列各有有效的 Call 與 Put。重複合約、錯誤系列、跨日、時間倒退或嚴格比對不符時不替換前檔。嚴格比對使用供應商獨立的 quote 清單，並非 OCC 掛牌清單。兩次請求期間清單也可能變動，失敗時等下一輪再查。
+- 兩種 ThetaData 報價同步都要求兩個系列各有有效的 Call 與 Put。重複合約、錯誤系列、跨日、時間倒退或嚴格比對不符時不替換前檔。嚴格比對使用供應商獨立的 quote 清單，並非 OCC 掛牌清單。兩次請求期間清單也可能變動，失敗時等下一輪再查。
 
 [部署設定](scripts/configure_chain.py) 只允許不含憑證及查詢字串的公開 HTTPS .csv 或 .json URL，加入網站安全政策的連線名單。資料直接由訪客瀏覽器讀取。禁止將本機授權檔、需付費的個人報價或私人連結當作公開來源。[Cboe](https://www.cboe.com/data/quotes/spx/options) 禁止自動擷取報價表，[Market Data](https://www.marketdata.app/docs/account/data-policies/data-redistribution/) 的個人方案也不允許公開轉發。
 

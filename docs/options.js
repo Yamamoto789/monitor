@@ -14,7 +14,7 @@ function mountOptions() {
     </div>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
-      <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · ThetaData 日終或盤中報價、OCC 合約清單（僅 OI），也可選 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
+      <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · 支援 dxFeed 延遲測試檔、ThetaData 報價、OCC 清單（僅 OI）及 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
       <input type="file" id="contracts" accept=".csv,.json" aria-label="選擇 SPX 報價檔">
       <button id="watch" class="accent" hidden>追蹤報價檔 ↻</button>
       <button id="clear-chain" class="accent" hidden>停止並清除</button>
@@ -107,25 +107,37 @@ function parseQuotes(text) {
   }
   return groups;
 }
-function renderChain(zone, { groups, inventory, theta, intraday }) {
-  const columns = inventory
-    ? ['OI']
-    : intraday
-      ? ['Bid', 'Ask', '時間 UTC']
-      : theta
-        ? ['Bid', 'Ask']
-        : ['Bid', 'Ask', 'OI', 'IV %', 'Gamma'];
-  const fields = inventory ? [2] : intraday ? [0, 1, 10] : theta ? [0, 1] : [0, 1, 2, 3, 4];
+function renderChain(zone, { groups, inventory, theta, intraday, dx }) {
+  const columns = dx
+    ? ['Bid', 'Ask', 'OI', '買價 UTC', '賣價 UTC']
+    : inventory
+      ? ['OI']
+      : intraday
+        ? ['Bid', 'Ask', '時間 UTC']
+        : theta
+          ? ['Bid', 'Ask']
+          : ['Bid', 'Ask', 'OI', 'IV %', 'Gamma'];
+  const fields = dx
+    ? [0, 1, 2, 10, 12]
+    : inventory
+      ? [2]
+      : intraday
+        ? [0, 1, 10]
+        : theta
+          ? [0, 1]
+          : [0, 1, 2, 3, 4];
   function cells(pair, offset) {
     return fields
       .map((i) => {
-        const value = pair[i === 10 ? 10 + offset / 5 : offset + i];
+        const value = pair[i >= 10 ? i + offset / 5 : offset + i];
         if (value == null) return '<td>—</td>';
-        return (
-          '<td>' +
-          (i === 10 ? new Date(value).toISOString().slice(11, 19) : fmt(value, [2, 2, 0, 2, 6][i])) +
-          '</td>'
-        );
+        if (i >= 10) {
+          const iso = new Date(value).toISOString();
+          const old = Date.now() - value > 1800000;
+          const stamp = dx ? iso.slice(5, 19).replace('T', ' ') : iso.slice(11, 19);
+          return `<td title="${iso}">${stamp}${old && dx ? ' *' : ''}</td>`;
+        }
+        return '<td>' + fmt(value, [2, 2, 0, 2, 6][i]) + '</td>';
       })
       .join('');
   }
@@ -173,6 +185,10 @@ function jsonChain(snapshot) {
     throw Error();
   const time = Date.parse(timestamp.replace(' ', 'T') + (/(Z|[+-]\d\d:\d\d)$/.test(timestamp) ? '' : 'Z'));
   const groups = new Map();
+  const dx = snapshot.source === 'dxfeed-demo';
+  let priced = 0,
+    zeroBid = 0,
+    old = 0;
   const inventory = snapshot.source === 'occ-series';
   const intraday = snapshot.source === 'theta-snapshot';
   const theta = intraday || snapshot.source === 'theta-eod';
@@ -194,13 +210,33 @@ function jsonChain(snapshot) {
     if (
       [bid, ask, oi, iv, gamma].some((v) => v != null && (!Number.isFinite(v) || v < 0)) ||
       (oi != null && !Number.isSafeInteger(oi)) ||
-      (inventory
-        ? oi == null || bid != null || ask != null || iv != null || gamma != null
-        : !(theta && bid === null && ask === null) &&
-          (!Number.isFinite(bid) || !Number.isFinite(ask) || bid > ask))
+      (!dx &&
+        (inventory
+          ? oi == null || bid != null || ask != null || iv != null || gamma != null
+          : !(theta && bid === null && ask === null) &&
+            (!Number.isFinite(bid) || !Number.isFinite(ask) || bid > ask)))
     )
       throw Error();
     const offset = m[5] === 'C' ? 0 : 5;
+    if (dx) {
+      if (oi == null || (bid != null && ask != null && bid > ask)) throw Error();
+      const { bid_time: bt, ask_time: at } = record;
+      for (const [price, stamp, index] of [
+        [bid, bt, 10],
+        [ask, at, 12],
+      ]) {
+        if (price === null && stamp === null) continue;
+        if (!Number.isFinite(price) || !Number.isSafeInteger(stamp) || stamp <= 0 || stamp > time)
+          throw Error();
+        pair[index + offset / 5] = stamp;
+        latest = Math.max(latest, stamp);
+      }
+      if (bid != null && ask > 0) {
+        priced++;
+        if (bid === 0) zeroBid++;
+        if (Date.now() - Math.min(bt, at) > 1800000) old++;
+      }
+    }
     if (intraday) {
       const stamp = Date.parse(record.quoted_at);
       if (!Number.isFinite(stamp) || stamp > time || time - stamp >= 86400000) throw Error();
@@ -210,14 +246,26 @@ function jsonChain(snapshot) {
     pair.splice(offset, 5, bid ?? null, ask ?? null, oi ?? null, iv == null ? null : iv * 100, gamma ?? null);
     group.set(strike, pair);
   }
-  if (intraday && latest !== time) throw Error();
-  const origin = inventory
-    ? 'OCC 清單 · 僅未平倉量，無買賣價 · 擷取於'
-    : theta
-      ? intraday
-        ? 'ThetaData 盤中 · 最新一筆'
-        : 'ThetaData 日終 · 報告產生於'
-      : '';
+  if ((intraday || dx) && latest !== time) throw Error();
+  if (
+    dx &&
+    (snapshot.coverage?.requested !== seen.size ||
+      snapshot.coverage.priced !== priced ||
+      snapshot.coverage.valid !== priced - zeroBid ||
+      snapshot.coverage.received < priced ||
+      !Number.isInteger(snapshot.coverage.received) ||
+      snapshot.coverage.received > seen.size)
+  )
+    throw Error();
+  const origin = dx
+    ? 'dxFeed 延遲測試 · 最新一側'
+    : inventory
+      ? 'OCC 清單 · 僅未平倉量，無買賣價 · 擷取於'
+      : theta
+        ? intraday
+          ? 'ThetaData 盤中 · 最新一筆'
+          : 'ThetaData 日終 · 報告產生於'
+        : '';
   return {
     groups,
     time,
@@ -225,6 +273,10 @@ function jsonChain(snapshot) {
     theta,
     intraday,
     origin,
+    dx,
+    priced,
+    zeroBid,
+    old,
     count: seen.size,
     verified: theta && snapshot.verified === true,
   };
@@ -241,7 +293,7 @@ function readChain(text) {
 }
 
 let releaseChain;
-function connectChain() {
+function connectChain(localSource) {
   const input = $('#contracts'),
     watch = $('#watch'),
     clear = $('#clear-chain');
@@ -249,6 +301,7 @@ function connectChain() {
     status = $('#file-status');
   const url = $('meta[name="spx-public-feed"]')?.content;
   let timer,
+    resume,
     version = 0,
     lastTime = 0,
     caption = '',
@@ -256,6 +309,7 @@ function connectChain() {
   function reset() {
     version++;
     clearInterval(timer);
+    if (resume) document.removeEventListener('visibilitychange', resume);
     lastTime = 0;
     caption = '';
     reading = false;
@@ -266,10 +320,12 @@ function connectChain() {
   function connect(label, source, delay, publicFeed = false) {
     reset();
     const current = version;
+    let nextCheck = 0;
     clear.hidden = false;
     async function update() {
       if (reading || current !== version || !zone.isConnected || document.hidden) return;
       reading = true;
+      nextCheck = Date.now() + delay;
       try {
         const file = await source();
         if (!file.size || file.size > 48 * 1024 * 1024) throw Error();
@@ -277,7 +333,8 @@ function connectChain() {
         if (current !== version || !zone.isConnected) return;
         const chain = readChain(text);
         const { groups, time, inventory, theta, origin, verified } = chain;
-        if (publicFeed && (inventory || theta)) throw Error();
+        if (localSource && (!chain.dx || chain.priced !== chain.count)) throw Error();
+        if (publicFeed && (inventory || theta || chain.dx)) throw Error();
         if (!Number.isFinite(time) || time < lastTime || time > Date.now() + 300000) throw Error();
         let total = 0,
           valid = 0;
@@ -292,15 +349,17 @@ function connectChain() {
         const stale =
           age > 86400000
             ? '超過一天，僅供歷史檢視'
-            : chain.intraday && age > 1800000
+            : (chain.intraday || chain.dx) && age > 1800000
               ? '最新報價已超過 30 分鐘'
               : '';
         const roots = [...new Set([...groups.keys()].map((key) => key.split(' ')[1]))].sort();
         const scope = roots.length === 1 ? '僅 ' + roots[0] + '，缺另一系列' : 'SPX + SPXW';
-        if ((theta || inventory) && roots.length !== 2) throw Error();
-        const quality = inventory
-          ? `${fmt(chain.count, 0)} 份合約`
-          : `有效雙向報價 ${fmt(valid, 0)} / ${fmt(chain.count ?? total, 0)} · ${verified ? '檔案標示已核對同日報價清單' : '未核對全市場清單'}`;
+        if ((theta || inventory || chain.dx) && roots.length !== 2) throw Error();
+        const quality = chain.dx
+          ? `OCC 清單中有買賣價 ${fmt(chain.priced, 0)} / ${fmt(chain.count, 0)} · 有效雙向報價 ${fmt(valid, 0)} · 零買價 ${fmt(chain.zeroBid, 0)} · 至少一側超過 30 分鐘 ${fmt(chain.old, 0)}（*）`
+          : inventory
+            ? `${fmt(chain.count, 0)} 份合約`
+            : `有效雙向報價 ${fmt(valid, 0)} / ${fmt(chain.count ?? total, 0)} · ${verified ? '檔案標示已核對同日報價清單' : '未核對全市場清單'}`;
         caption = [
           label,
           origin,
@@ -319,13 +378,40 @@ function connectChain() {
         if (current === version)
           status.textContent = caption
             ? '更新失敗，保留前次 · ' + caption
-            : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
+            : localSource
+              ? '無法取得完整測試鏈。請檢查網路或稍後重試，未以估算值填補。'
+              : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
       } finally {
         if (current === version) reading = false;
       }
     }
-    if (delay) timer = setInterval(update, delay);
+    if (delay) {
+      timer = setInterval(update, delay);
+      resume = () => {
+        if (!document.hidden && Date.now() >= nextCheck) {
+          clearInterval(timer);
+          timer = setInterval(update, delay);
+          update();
+        }
+      };
+      document.addEventListener('visibilitychange', resume);
+    }
     update();
+  }
+  releaseChain = reset;
+  if (localSource) {
+    const start = $('#start-test');
+    start.onclick = () => {
+      start.hidden = true;
+      connect('每 15 分鐘檢查', localSource, 900000);
+      status.textContent = '正在依 OCC 清單分批核對 SPX 和 SPXW，首次需約半分鐘…';
+    };
+    clear.onclick = () => {
+      reset();
+      start.hidden = false;
+    };
+    start.click();
+    return;
   }
   clear.onclick = () => {
     reset();
@@ -349,7 +435,6 @@ function connectChain() {
       if (e.name !== 'AbortError') status.textContent = '未能開啟檔案。' + caption;
     }
   };
-  releaseChain = reset;
   if (!url) {
     status.textContent = '本站未取得全鏈公開轉播授權。可直接查看 Cboe，或選擇本機同步檔。';
     return;

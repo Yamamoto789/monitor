@@ -79,6 +79,18 @@ def main() -> int:
         for module in (ROOT / "viz").glob("*.js"):
             content, mime = get(base, "/viz/" + module.name, 200)
             assert mime == "application/javascript" and content == module.read_bytes()
+        assert b"/spx-test" in page
+        get(base, "/spx-test", 200)
+        get(base, "/spx-test/options.js", 200)
+        get(base, "/spx-test/style.css", 200)
+        get(base, "/api/options/spx-test", 404)
+        for origin, status in (("https://example.org", 403), (base, 400)):
+            request = Request(base + "/api/options/spx-test", data=b"", headers={"Origin": origin})
+            try:
+                with urlopen(request, timeout=4):
+                    raise AssertionError("Invalid test request succeeded")
+            except HTTPError as exc:
+                assert exc.code == status
         get(base, "/viz/package.json", 404)
         get(base, "/viz/../server.py", 404)
         controller, content_type = get(base, "/viz/monitor_controller.js", 200)

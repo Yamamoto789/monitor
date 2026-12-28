@@ -49,6 +49,15 @@ VIZ_ASSETS = {
 }
 
 
+VIZ_ASSETS.update(
+    {
+        "/spx-test": VIZ_DIR / "spx_test.html",
+        "/spx-test/options.js": ROOT_DIR / "docs" / "options.js",
+        "/spx-test/style.css": ROOT_DIR / "docs" / "style.css",
+    }
+)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_params: dict = {}  # 由 main() 注入
 
@@ -61,6 +70,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            if self.path in {"/spx-test", "/api/options/spx-test"}:
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Frame-Options", "DENY")
             if filename:
                 self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.end_headers()
@@ -69,11 +81,11 @@ class Handler(BaseHTTPRequestHandler):
             pass  # Browser navigation cancelled an in-flight response.
 
     def do_POST(self) -> None:  # noqa: N802
-        """Only the local dashboard may submit CSV bytes. No paths or remote URLs."""
+        """Local same-origin dashboard only. No user-supplied paths or remote URLs."""
         from data_sources.cboe_csv import MAX_BYTES
         from monitor_api.spx import analyze_csv
 
-        if self.path != "/api/options/spx-csv":
+        if self.path not in {"/api/options/spx-csv", "/api/options/spx-test"}:
             self.send_error(404)
             return
         host = self.headers.get("Host")
@@ -84,6 +96,22 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("Origin") != f"http://{host}"
         ):
             self.send_error(403)
+            return
+        if self.path == "/api/options/spx-test":
+            from data_sources import dxfeed_demo
+
+            if (
+                self.headers.get("X-Monitor-Test") != "SPX"
+                or self.headers.get("Transfer-Encoding")
+                or self.headers.get("Content-Length", "0") != "0"
+            ):
+                self.send_error(400)
+                return
+            try:
+                result = option_cache.get("spx-dx-test", 840, lambda: dxfeed_demo.fetch_chain(strict=True))
+                self._send_json(200, result)
+            except Exception as exc:
+                self._send_json(502, {"error": type(exc).__name__})
             return
         if self.headers.get_content_type() != "text/csv" or self.headers.get("Transfer-Encoding"):
             self.send_error(415)

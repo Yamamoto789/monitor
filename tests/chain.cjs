@@ -120,6 +120,15 @@ const chain = (time, bid = 12) =>
       console.log(await page.locator('#file-status').innerText());
       assert.ok((await page.locator('#expiry option').count()) > 2);
     }
+    if (process.argv[4]) {
+      const data = JSON.parse(require('node:fs').readFileSync(process.argv[4], 'utf8'));
+      await page.clock.setSystemTime(new Date(data.received_at));
+      await page.locator('#contracts').setInputFiles(process.argv[4]);
+      await status('dxFeed 延遲測試');
+      await status('有效雙向報價 ' + data.coverage.valid.toLocaleString('en-US'));
+      console.log(await page.locator('#file-status').innerText());
+      assert.match(await page.locator('#chain-view').innerText(), /買價 UTC/);
+    }
     if (process.argv[2]) {
       await page.locator('#contracts').setInputFiles(process.argv[2]);
       await status('歷史檢視');

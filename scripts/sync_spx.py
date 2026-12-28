@@ -15,7 +15,7 @@ from tempfile import NamedTemporaryFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from data_sources import occ, spx_chain
+from data_sources import dxfeed_demo, occ, spx_chain
 from market_calendar import is_us_session
 
 
@@ -38,7 +38,9 @@ def save(snapshot: dict, path: Path) -> None:
 
 def sync(mode: str, verify: bool) -> None:
     now = datetime.now(timezone.utc)
-    if mode == "inventory":
+    if mode == "dx-demo":
+        result = dxfeed_demo.fetch_chain(strict=verify)
+    elif mode == "inventory":
         result = spx_chain.inventory(occ.fetch_series(), datetime.now(timezone.utc))
     else:
         if not os.environ.get("THETADATA_API_KEY", "").strip():
@@ -60,14 +62,18 @@ def sync(mode: str, verify: bool) -> None:
     path = ROOT / "runtime" / "spx" / f"{name}.json"
     save(result, path)
     rows = result["data"]["options"]
-    valid = sum((r.get("bid") or 0) > 0 for r in rows)
+    valid = sum(0 < (r.get("bid") or 0) <= (r.get("ask") or 0) for r in rows)
     print(f"{path} · {result['timestamp']} · {len(rows)} 份合約 · 有效雙向報價 {valid}", flush=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("inventory", "eod", "snapshot"))
-    parser.add_argument("--verify", action="store_true", help="要求與 ThetaData 同日報價合約清單完全相符")
+    parser.add_argument("mode", choices=("inventory", "eod", "snapshot", "dx-demo"))
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="ThetaData 核對同日報價清單，dx-demo 要求 OCC 每份合約均有買賣價（含零買價）",
+    )
     parser.add_argument("--watch", action="store_true", help="持續更新，Ctrl+C 停止")
     args = parser.parse_args()
     if args.mode == "inventory" and args.verify:
@@ -81,9 +87,11 @@ def main() -> int:
             # SDK/network exceptions can contain private account information.
             detail = str(exc) if isinstance(exc, spx_chain.ChainError) else type(exc).__name__
             print(f"更新失敗，未替換檔案。{detail}", file=sys.stderr)
-            if not args.watch or (not os.environ.get("THETADATA_API_KEY") and args.mode != "inventory"):
+            if not args.watch or (
+                not os.environ.get("THETADATA_API_KEY") and args.mode in ("snapshot", "eod")
+            ):
                 return 1
-        time.sleep(900 if args.mode == "snapshot" else 3600)
+        time.sleep(900 if args.mode in ("snapshot", "dx-demo") else 3600)
 
 
 if __name__ == "__main__":
