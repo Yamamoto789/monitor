@@ -65,7 +65,13 @@ function riskPanel(summary, baseline, selected = 0) {
 }
 function paintRisk() {
   const target = $('#chain-risk');
-  if (target) target.innerHTML = riskPanel(riskSummary, riskBaseline, Number(target.dataset.shock || 0));
+  if (target) {
+    const opened = [...target.querySelectorAll('details')].map((d) => d.open);
+    target.innerHTML = riskPanel(riskSummary, riskBaseline, Number(target.dataset.shock || 0));
+    target.querySelectorAll('details').forEach((d, i) => {
+      d.open = !!opened[i];
+    });
+  }
 }
 function setSummary(summary) {
   riskSummary = summary;
@@ -91,9 +97,11 @@ function mountOptions() {
     </div>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
-      <p class="note compact" id="auto-note">免安裝 · 依 Cboe C1 合約目錄，瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>分批查詢延遲買賣價與未平倉量。前景每 15 分鐘更新，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
+      <p class="note compact" id="auto-note">免安裝 · 依 Cboe C1 合約目錄，瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>分批查詢延遲買賣價與未平倉量。行情約延遲 15 分鐘。全鏈預設每 60 秒檢查，OI 每 15 分鐘重查，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
+      <label class="note">全鏈更新 <select id="pace"><option value="60">每分鐘</option><option value="300">每 5 分鐘</option><option value="900">每 15 分鐘</option></select></label>
       <button class="accent" id="start-direct">重新同步全鏈</button>
       <button id="clear-chain" class="accent" hidden>停止並清除</button>
+      <p id="quote-age" class="note compact"></p>
       <p id="file-status" class="note" role="status"></p>
       <details class="personal"><summary>其他資料來源與本機檔案</summary>
       <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · 支援 dxFeed 延遲測試檔、ThetaData 報價、OCC 清單（僅 OI）及 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
@@ -110,7 +118,9 @@ function mountOptions() {
       </details>
       <input type="file" id="contracts" accept=".csv,.json" aria-label="選擇 SPX 報價檔">
       <button id="watch" class="accent" hidden>追蹤報價檔 ↻</button>
-      <div id="chain-risk"></div><div id="chain-view"></div></article>`;
+      <div id="chain-risk"></div>
+      <div id="focus" hidden><div class="row"><b></b><small></small></div><span></span><span></span></div>
+      <div id="chain-view"></div></article>`;
   connectChain();
   if (riskSummary) $('#clear-chain').hidden = false;
 }
@@ -203,7 +213,7 @@ function parseQuotes(text) {
   }
   return groups;
 }
-function renderChain(zone, { groups, inventory, theta, intraday, dx }, series) {
+function renderChain(zone, { groups, inventory, theta, intraday, dx, time }, series, choose) {
   const columns = dx
     ? ['Bid', 'Ask', 'OI', 'IV %', '遠期 Gamma', 'GEX 百萬美元', '買價 UTC', '賣價 UTC']
     : inventory
@@ -245,7 +255,10 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }, series) {
   }
   const previous = $('#expiry')?.value,
     target = $('#strike-input')?.value;
-  const scroll = zone.querySelector('.scroll')?.scrollTop;
+  const scroller = zone.querySelector('.scroll');
+  const focused = document.activeElement === $('#strike-input');
+  const scroll = scroller?.scrollTop,
+    left = scroller?.scrollLeft;
   zone.innerHTML = `<div class="row compact"><label>到期日 <select id="expiry"></select></label>
       <label>定位履約價 <input id="strike-input" type="number" min="0" step="any"></label></div>
       <p class="note" id="expiry-risk"></p><div class="scroll"><table><thead><tr><th>履約價</th>${['Call', 'Put'].map((side) => columns.map((k) => `<th>${side} ${k}</th>`).join('')).join('')}</tr></thead>
@@ -263,6 +276,9 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }, series) {
       ? strikes.reduce((a, b) => (Math.abs(a - target) <= Math.abs(b - target) ? a : b))
       : null;
     const detail = series?.get(select.value);
+    const near =
+      detail && strikes.reduce((a, b) => (Math.abs(a - detail.f) < Math.abs(b - detail.f) ? a : b));
+    if (choose) choose(select.value, selected ?? near ?? strikes[Math.floor(strikes.length / 2)], time);
     $('#expiry-risk').textContent = dx
       ? detail
         ? `本系列隱含遠期 ${fmt(detail.f, 2)} · 利率 ${fmt(detail.rate * 100, 2)}% · 淨 GEX ${fmt(detail.net / 1e6, 2)} 百萬美元 / 1% · ${detail.used} 份可解`
@@ -277,7 +293,7 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }, series) {
       .join('');
     if (event) $('#quotes-body .chosen')?.scrollIntoView({ block: 'nearest' });
     if (detail && !selected) {
-      const nearest = strikes.reduce((a, b) => (Math.abs(a - detail.f) < Math.abs(b - detail.f) ? a : b));
+      const nearest = near;
       const tr = $('#quotes-body').rows[strikes.indexOf(nearest)];
       const scroller = zone.querySelector('.scroll');
       scroller.scrollTop +=
@@ -287,7 +303,8 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }, series) {
   select.onchange = search.onchange = show;
   show();
 
-  if (scroll && select.value === previous) zone.querySelector('.scroll').scrollTop = scroll;
+  if (scroll != null && select.value === previous) zone.querySelector('.scroll').scrollTo(left, scroll);
+  if (focused) search.focus({ preventScroll: true });
 }
 
 function jsonChain(snapshot) {
@@ -422,7 +439,8 @@ function connectChain(localSource) {
     clear = $('#clear-chain');
   const zone = $('#chain-view'),
     status = $('#file-status');
-  const url = $('meta[name="spx-public-feed"]')?.content;
+  const feed = $('meta[name="spx-public-feed"]');
+  const url = feed?.content;
   let controller,
     timer,
     resume,
@@ -448,7 +466,9 @@ function connectChain(localSource) {
     controller = new AbortController();
     const current = version;
     const direct = source === directSource;
-    let nextCheck = 0,
+    const choose = direct ? watchStrike(controller.signal, $('#focus'), $('#quote-age')) : null;
+    let lastFile,
+      nextCheck = 0,
       lastDirectory = '';
     clear.hidden = false;
     async function update() {
@@ -457,6 +477,11 @@ function connectChain(localSource) {
       nextCheck = Date.now() + delay;
       try {
         const file = await source(controller.signal);
+        if (current !== version || !zone.isConnected) return;
+        if (lastFile && lastFile.lastModified === file.lastModified && lastFile.size === file.size) {
+          status.textContent = caption;
+          return;
+        }
         if (!file.size || file.size > 48 * 1024 * 1024) throw Error();
         const text = await file.text();
         if (current !== version || !zone.isConnected) return;
@@ -516,16 +541,18 @@ function connectChain(localSource) {
         status.textContent = caption;
         const result = chain.dx ? SpxRisk.analyze(chain, riskRates) : null;
         if (result && localSource) result.summary.local = chain.local ?? null;
-        renderChain(zone, chain, result?.series);
+        renderChain(zone, chain, result?.series, choose);
         setSummary(result?.summary);
         lastTime = time;
+        if (file instanceof File && delay) lastFile = file;
         if (direct) lastDirectory = chain.directoryDate;
       } catch (error) {
         if (current !== version) return;
         if (direct) {
           const reason =
             error.message === 'C1' ? 'C1 合約目錄過期或無法讀取' : '未取得完整的延遲報價與未平倉量';
-          status.textContent = reason + '，15 分鐘後重試。' + (caption ? '保留前次 · ' + caption : '');
+          status.textContent =
+            reason + '，' + delay / 1000 + ' 秒後重試。' + (caption ? '保留前次 · ' + caption : '');
           return;
         }
         status.textContent =
@@ -599,7 +626,7 @@ function connectChain(localSource) {
       if (!zone.isConnected) return;
       input.value = '';
       cancelAuto();
-      connect('本機追蹤 · 每 60 秒檢查', () => handle.getFile(), 60000);
+      connect('本機追蹤 · 每 2 秒檢查修改時間', () => handle.getFile(), 2000);
     } catch (e) {
       if (e.name !== 'AbortError') status.textContent = '未能開啟檔案。' + caption;
     }
@@ -607,20 +634,37 @@ function connectChain(localSource) {
   const occInput = $('#occ-test');
   function progress(signal) {
     return (done, total) => {
-      if (!signal.aborted) status.textContent = '分批核對延遲報價 · ' + fmt(done, 0) + ' / ' + fmt(total, 0);
+      if (!signal.aborted && !caption)
+        status.textContent = '分批核對延遲報價 · ' + fmt(done, 0) + ' / ' + fmt(total, 0);
     };
   }
+  const defaultNote = $('#auto-note').textContent;
+  const pace = $('#pace');
+  if (navigator.connection?.saveData) pace.value = '300';
+  let cache;
   function directSource(signal) {
-    return DelayedTest.automatic(signal, progress(signal));
+    if (!cache) {
+      cache = {};
+      signal.addEventListener(
+        'abort',
+        () => {
+          cache = null;
+        },
+        { once: true },
+      );
+    }
+    return DelayedTest.automatic(signal, progress(signal), cache);
   }
   function startDirect() {
     cancelAuto();
     directPaused = false;
     input.value = '';
-    connect('自動同步 · OI 與買賣價來自 dxFeed', directSource, 900000);
-    status.textContent = '正在核對 C1 合約目錄與延遲報價，首次約需半分鐘…';
+    if (feed) $('#auto-note').textContent = defaultNote;
+    const seconds = Number(pace.value);
+    connect('自動同步 · 每 ' + seconds + ' 秒檢查', directSource, seconds * 1000);
+    status.textContent = '正在核對 C1 合約目錄與延遲報價，請稍候…';
   }
-  $('#start-direct').onclick = startDirect;
+  pace.onchange = $('#start-direct').onclick = startDirect;
   function startTest(file) {
     input.value = '';
     directPaused = true;
@@ -665,22 +709,23 @@ function connectChain(localSource) {
     else startDirect();
     return;
   }
-  $('#auto-note').textContent =
-    '授權公開來源 · 每 15 分鐘檢查。按「重新同步全鏈」切換為 C1 與 dxFeed 延遲測試。';
+  const seconds = Number(feed.dataset.seconds || 900);
+  const feedLabel = '授權公開來源 · 每 ' + seconds + ' 秒檢查';
+  $('#auto-note').textContent = feedLabel + '。按「重新同步全鏈」切換為 C1 與 dxFeed 延遲測試。';
   connect(
-    '授權公開來源 · 每 15 分鐘檢查',
-    async () => {
+    feedLabel,
+    async (signal) => {
       const response = await fetch(url, {
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'error',
         referrerPolicy: 'no-referrer',
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       });
       if (!response.ok) throw Error();
       return response.blob();
     },
-    900000,
+    seconds * 1000,
     true,
   );
 }

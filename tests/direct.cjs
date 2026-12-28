@@ -21,6 +21,18 @@ const data = { date: '2026-12-28', count: 10204, series };
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(6000);
     await page.clock.install({ time: new Date('2026-12-28T15:30Z') });
+    await page.addInitScript(() => {
+      window.streams = [];
+      window.EventSource = class {
+        constructor(url) {
+          this.url = String(url);
+          window.streams.push(this);
+        }
+        close() {
+          this.closed = true;
+        }
+      };
+    });
     let round = 0,
       requests = 0;
     await page.route('**/*', (route) => {
@@ -32,15 +44,16 @@ const data = { date: '2026-12-28', count: 10204, series };
       if (r.url() === 'https://demo.dxfeed.com/webservice/rest/events.json') {
         requests++;
         const body = new URLSearchParams(r.postData());
-        assert.equal(body.get('events'), 'Quote,Summary');
+        assert.equal(body.get('events'), [1, 5].includes(round) ? 'Quote,Summary' : 'Quote');
         const names = body.get('symbols').split(',');
         assert.ok(names.length <= 4000 && !names.includes('.SPX261228C7000.125'));
         const Quote = {},
           Summary = {};
-        const time = Date.parse('2026-12-28T15:00Z') + 900000 * round;
+        const time = Date.parse('2026-12-28T15:14Z') + 60000 * round;
         for (const eventSymbol of names) {
+          if (round === 2 && eventSymbol === '.SPXW261228C7000.125') continue;
           Quote[eventSymbol] = { eventSymbol, bidTime: time, askTime: time, bidPrice: 1, askPrice: 2 };
-          if (round !== 2 || eventSymbol !== '.SPXW261228C7000.125')
+          if (body.get('events') === 'Quote,Summary')
             Summary[eventSymbol] = { eventSymbol, openInterest: 31 };
         }
         return route.fulfill({
@@ -57,27 +70,68 @@ const data = { date: '2026-12-28', count: 10204, series };
     await page.goto(base + '#options');
     await status('10,202 / 10,202');
     assert.equal(requests, 3);
-    await page.clock.runFor(900050);
+    await page.clock.runFor(500);
+    const push = (bid, clock) =>
+      page.evaluate(
+        ([bid, time]) => {
+          const stream = window.streams.at(-1);
+          const eventSymbol = new URL(stream.url).searchParams.get('symbols').split(',')[0];
+          stream.onmessage({
+            data: JSON.stringify({
+              status: 'OK',
+              Quote: {
+                [eventSymbol]: {
+                  eventSymbol,
+                  bidPrice: bid,
+                  askPrice: 99,
+                  bidTime: time,
+                  askTime: time,
+                },
+              },
+            }),
+          });
+          return eventSymbol;
+        },
+        [bid, Date.parse('2026-12-28T' + clock + 'Z')],
+      );
+    assert.equal(await push(11, '15:15:01'), '.SPXW261228C7000.125');
+    await push(66, '15:14:30');
+    await page.clock.runFor(1000);
+    assert.match(await page.locator('#focus').innerText(), /11\.00/);
+    assert.doesNotMatch(await page.locator('#quotes-body').innerText(), /11\.00/);
+    await page.selectOption('#expiry', { index: 1 });
+    await page.clock.runFor(500);
+    assert.equal(await page.evaluate(() => window.streams[0].closed), true);
+    assert.match(await push(12, '15:15:02'), /^\.SPXW270101C/);
+    await page.clock.runFor(60050);
     await status('保留前次');
     await status('15:15:00');
     assert.equal(requests, 7);
-    await page.clock.runFor(900050);
+    await page.clock.runFor(60050);
     await status('目錄過期');
     assert.equal(requests, 7);
-    await page.clock.runFor(900050);
-    await status('16:00:00');
+    await page.clock.runFor(60050);
+    await status('15:18:00');
     await page.click('nav [href="#overview"]');
-    await page.clock.runFor(900050);
+    await page.clock.runFor(60050);
     assert.equal(round, 4);
     await page.click('nav [href="#options"]');
-    await status('16:15:00');
+    await status('15:19:00');
+    await page.clock.runFor(500);
+    await page.evaluate(() => window.streams.at(-1).onerror());
+    await status('15:19:00');
+    assert.match(await page.locator('#focus small').innerText(), /30 秒後重試/);
+    await page.clock.runFor(30050);
+    assert.equal(await page.evaluate(() => window.streams.at(-1).closed), undefined);
     await page.click('#clear-chain');
-    await page.clock.runFor(900050);
+    await page.clock.runFor(60050);
     assert.equal(round, 5);
+    assert.equal(await page.evaluate(() => window.streams.every((s) => s.closed)), true);
+    assert.equal(await page.locator('#quote-age').innerText(), '');
     assert.equal(await page.locator('#quotes-body').count(), 0);
     assert.deepEqual(errors, []);
     console.log(
-      'Direct start, AM settlement, missing OI retry, stale index, recovery, navigation and stop OK',
+      'Direct start, AM settlement, stream isolation, OI reuse, missing quote retry, recovery and stop OK',
     );
   } finally {
     await browser.close();

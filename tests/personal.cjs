@@ -20,14 +20,22 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('requestfailed', (r) => {
-      if (r.url().includes('dxfeed')) console.log(r.failure());
+      if (r.url().includes('dxfeed') && r.resourceType() !== 'eventsource') console.log(r.failure());
     });
-    let count = 0;
+    let count = 0,
+      compact = 0;
     await page.route('**/*', (route) => {
       const r = route.request();
+      if (direct && r.url().startsWith('https://demo.dxfeed.com/webservice/rest/eventSource.json?')) {
+        const args = new URL(r.url()).searchParams;
+        assert.equal(args.get('events'), 'Quote');
+        assert.equal(args.get('symbols').split(',').length, 2);
+        return route.continue();
+      }
       if (r.url() === 'https://demo.dxfeed.com/webservice/rest/events.json') {
         const args = new URLSearchParams(r.postData());
-        assert.equal(args.get('events'), direct ? 'Quote,Summary' : 'Quote');
+        if (direct && args.get('events') === 'Quote') compact++;
+        else assert.equal(args.get('events'), direct ? 'Quote,Summary' : 'Quote');
         assert.deepEqual([...args.keys()], ['events', 'symbols', 'timeout']);
         assert.ok(
           args
@@ -45,6 +53,7 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       assert.match(file, /^[a-z]+\.(html|js|css|json|svg)$/);
       return route.fulfill({ path: 'docs/' + file });
     });
+    const start = Date.now();
     await page.goto(base + '#options');
     await page.locator('#equivalent table').waitFor();
     if (!direct) {
@@ -58,6 +67,7 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       null,
       { timeout: 160000 },
     );
+    console.log('loaded ms', Date.now() - start, 'checked', new Date().toISOString());
     console.log(count, await page.locator('#file-status').innerText());
     assert.ok(count > 0);
     if (direct) {
@@ -65,7 +75,24 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       assert.match(text, /C1 目錄 .*中有買賣價 ([0-9,]+) \/ \1 ·/);
     }
     await page.locator('#expiry-risk').waitFor({ timeout: 3000 });
-    console.log((await page.locator('#chain-risk').innerText()).slice(0, 410));
+    if (direct && process.argv.includes('--follow')) {
+      const initial = await page.locator('#file-status').innerText();
+      await page.locator('#focus span').first().filter({ hasText: 'UTC' }).waitFor({ timeout: 15000 });
+      console.log('pair', await page.locator('#focus').innerText());
+      console.log('age', await page.locator('#quote-age').innerText());
+      await page.waitForFunction(
+        (previous) => {
+          const status = document.querySelector('#file-status').textContent;
+          return status.includes('最新一側') && !status.includes('保留前次') && status !== previous;
+        },
+        initial,
+        { timeout: 90000 },
+      );
+      console.log('next', new Date().toISOString(), compact, await page.locator('#file-status').innerText());
+      assert.ok(compact > 0);
+      console.log('pair', await page.locator('#focus').innerText());
+    }
+    console.log((await page.locator('#chain-risk').innerText()).slice(0, 300));
     assert.match(await page.locator('#chain-risk').innerText(), /美債期限插值/);
     await page.locator('#chain-risk details summary').first().click();
     assert.ok((await page.locator('#chain-risk details tbody tr').count()) > 1);

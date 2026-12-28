@@ -132,9 +132,11 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 
 [合約索引建置器](scripts/build_series.py)下載 [Cboe C1 All Series 參照檔](https://cdn.cboe.com/resources/release_notes/2024/Cboe-Updates-Options-Symbol-Reference-and-Equities-Symbols-Traded-File-URLs.pdf)，按 Last-Modified 的紐約日期標示版本。檢查 SPX 與 SPXW、到期日、重複與缺邊後，將兩側共同的千分之一點整數履約價寫入 Pages 的 series.json。下載或驗證失敗時沿用上次部署的索引，保留原日期。超過六個日曆日則停用該索引，其他面板仍可用。
 
-[瀏覽器連線](docs/delayed.js)在期權頁自動啟動。排除已結算系列後直接向 dxFeed 測試端點查詢 Quote 和 Summary.openInterest。每批最多 4,000 個合約代碼，前景每 15 分鐘重讀索引與報價。缺漏或無效資料補查一次，仍缺少時保留上一輪，目錄日期或最新報價時間倒退也不替換。手動 OCC 檔與擴充功能模式使用 OCC 的 OI，只查 Quote。切換資料源或離頁時取消。原始 OI 與報價不會隨 Pages 發布。使用 `node tests/direct.cjs` 離線測試計時與失敗路徑，`node tests/personal.cjs --direct --online` 驗證無擴充功能的正式站。
+[瀏覽器連線](docs/delayed.js)在期權頁自動啟動。排除已結算系列後直接向 dxFeed 測試端點查詢 Quote 和 Summary.openInterest。每批最多 4,000 個合約代碼，同時最多三批。前景預設每分鐘重讀索引與買賣價，省流量模式為五分鐘。OI 在目前連線內沿用至多 15 分鐘，目錄日期、合約集合或紐約日改變時重新查詢。缺漏或無效資料補查一次，仍缺少時保留上一輪，目錄日期或最新報價時間倒退也不替換。手動 OCC 檔與擴充功能模式使用 OCC 的 OI，只查 Quote。切換資料源或離頁時取消。原始 OI 與報價不會隨 Pages 發布。使用 `node tests/direct.cjs` 離線測試計時與失敗路徑，`node tests/personal.cjs --direct --online` 驗證無擴充功能的正式站。
 
-若已有明確公開再分發權，可設定 `SPX_PUBLIC_FEED_URL`。一般 CSV／JSON 沿用展示模式。若需完整試算，JSON 的 `source` 須為 `licensed-spx-v1`，`timestamp` 是全鏈最新一側 UTC ISO 時間，`data.symbol` 為 SPX，`data.options` 含兩個根代碼的逐約記錄。每筆包括 OCC 格式的 `option`、`open_interest`、`bid`、`ask`、Unix 毫秒的 `bid_time` 和 `ask_time`。另附 `coverage`，其 `requested`、`received`、`priced` 必須等於唯一合約數，`valid` 等於正買價的有效雙向筆數。來源需自行驗證清單，格式標記無法證明授權或全市場覆蓋。公開更新通道拒收個人 dxFeed 測試檔。
+[單一履約價串流](docs/focus.js)透過 EventSource 直接向 dxFeed 示範服務訂閱兩份 Quote。限制每分鐘啟動八次，隱藏、切頁或清除時關閉，錯誤時 30 秒後重連。不接收倒退時間，時間戳取各合約較舊一側。串流和全鏈分開，兩者的行情都有來源延遲。`node tests/personal.cjs --direct --online --follow` 會等待下一輪真實報價，適合在活躍交易時段驗收。
+
+若已有明確公開再分發權，可設定 `SPX_PUBLIC_FEED_URL`。依合約及服務限制設定 `SPX_PUBLIC_FEED_SECONDS`（整數 5 至 900，預設 900），只影響該外部來源。一般 CSV／JSON 沿用展示模式。若需完整試算，JSON 的 `source` 須為 `licensed-spx-v1`，`timestamp` 是全鏈最新一側 UTC ISO 時間，`data.symbol` 為 SPX，`data.options` 含兩個根代碼的逐約記錄。每筆包括 OCC 格式的 `option`、`open_interest`、`bid`、`ask`、Unix 毫秒的 `bid_time` 和 `ask_time`。另附 `coverage`，其 `requested`、`received`、`priced` 必須等於唯一合約數，`valid` 等於正買價的有效雙向筆數。來源需自行驗證清單，格式標記無法證明授權或全市場覆蓋。公開更新通道拒收個人 dxFeed 測試檔。
 
 #### 自動連線測試
 

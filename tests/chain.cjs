@@ -30,7 +30,7 @@ const chain = (time, bid = 12) =>
         '-c',
         "from scripts.configure_chain import configure;print(configure(open('docs/index.html').read(),'" +
           feed +
-          "'))",
+          "','5'))",
       ],
       { encoding: 'utf8' },
     );
@@ -60,12 +60,12 @@ const chain = (time, bid = 12) =>
     await page.selectOption('#expiry', { index: 1 });
     await page.fill('#strike-input', '7000');
     payload = chain('09:55:00', 13);
-    await page.clock.runFor(900001);
+    await page.clock.runFor(5001);
     await status('09:55:00');
     assert.match(await page.locator('#quotes-body').innerText(), /13\.00/);
     assert.equal(await page.inputValue('#strike-input'), '7000');
     payload = chain('09:49:00');
-    await page.clock.runFor(900001);
+    await page.clock.runFor(5001);
     await status('保留前次');
     assert.match(await page.locator('#quotes-body').innerText(), /13\.00/);
     await page.evaluate((text) => {
@@ -77,7 +77,7 @@ const chain = (time, bid = 12) =>
     await page.click('#watch');
     await status('09:56:00');
     await page.evaluate((s) => (window.localText = s), chain('09:57:00'));
-    await page.clock.runFor(60001);
+    await page.clock.runFor(2001);
     await status('09:57:00');
     const local = (data) =>
       page.locator('#contracts').setInputFiles({
@@ -136,7 +136,7 @@ const chain = (time, bid = 12) =>
       assert.equal(await page.locator('#expiry option').count(), 49);
     }
     await page.click('#clear-chain');
-    await page.clock.runFor(900001);
+    await page.clock.runFor(5001);
     assert.equal(await page.locator('#quotes-body').count(), 0);
     assert.equal(reads, 3);
     assert.deepEqual(errors, []);

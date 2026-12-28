@@ -30,6 +30,7 @@ jobs:
       - run: python3 -B scripts/build_market.py
       - run: python3 -B scripts/configure_chain.py
         env:
+          SPX_PUBLIC_FEED_SECONDS: ${{ vars.SPX_PUBLIC_FEED_SECONDS }}
           SPX_PUBLIC_FEED_URL: ${{ vars.SPX_PUBLIC_FEED_URL }}
       - uses: actions/upload-pages-artifact@v4
         with:

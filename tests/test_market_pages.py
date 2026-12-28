@@ -126,6 +126,11 @@ class TestMarketPages(TestCase):
         expected = "https://vendor.example/quotes/SPX.json"
         page = configure(html, expected)
         self.assertIn(expected, page)
+        self.assertIn('data-seconds="900"', page)
+        self.assertIn('data-seconds="5"', configure(html, expected, "5"))
+        for invalid in ("-1", "4", "901", "5.1", '5">'):
+            with self.assertRaises(ValueError):
+                configure(html, expected, invalid)
         self.assertIn("connect-src 'self' https://vendor.example;", page)
         for url in (
             expected + "?key=bad",

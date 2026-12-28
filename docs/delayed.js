@@ -93,7 +93,8 @@ const DelayedTest = (() => {
     return rows;
   }
 
-  async function automatic(signal, progress) {
+  // Keep OI only for this connection. Any directory change requires another full Summary.
+  async function automatic(signal, progress, cache) {
     let rows, date;
     try {
       const response = await fetch('./series.json', {
@@ -109,7 +110,25 @@ const DelayedTest = (() => {
     } catch {
       throw Error('C1');
     }
-    return price(rows, signal, progress, date);
+    const now = Date.now();
+    const reuse =
+      cache?.date === date &&
+      cache.day === nyDay(now) &&
+      now >= cache.loaded &&
+      now - cache.loaded < 900000 &&
+      cache.oi.size === rows.size &&
+      [...rows.keys()].every((name) => cache.oi.has(name));
+    if (reuse) {
+      for (const [name, row] of rows) row.open_interest = cache.oi.get(name);
+    }
+    const file = await price(rows, signal, progress, date, !reuse);
+    if (cache && !reuse && !signal.aborted) {
+      cache.date = date;
+      cache.day = nyDay(now);
+      cache.loaded = now;
+      cache.oi = new Map([...rows].map(([name, row]) => [name, row.open_interest]));
+    }
+    return file;
   }
 
   async function quotes(names, signal, summary) {
@@ -164,34 +183,48 @@ const DelayedTest = (() => {
     );
   }
 
-  async function price(rows, signal, progress, directoryDate) {
-    const names = Array.from(rows.keys());
+  async function price(rows, signal, progress, directoryDate, requireOI = false) {
+    const names = [...rows.keys()];
+    const stop = new AbortController();
+    const task = AbortSignal.any([signal, stop.signal]);
     let latest = 0,
-      valid = 0;
-    for (let i = 0; i < names.length; i += 4000) {
-      const batch = names.slice(i, i + 4000);
-      const { Quote: events = {}, Summary: summaries = {} } = await quotes(batch, signal, directoryDate);
-      const complete = (k) => usable(k, events[k], summaries[k], Boolean(directoryDate));
-      const missing = batch.filter((k) => !complete(k));
-      if (missing.length) {
-        const retry = await quotes(missing, signal, directoryDate);
-        Object.assign(events, retry.Quote);
-        Object.assign(summaries, retry.Summary);
+      valid = 0,
+      next = 0,
+      done = 0;
+    async function worker() {
+      while (next < names.length) {
+        const batch = names.slice(next, next + 4000);
+        next += batch.length;
+        const { Quote: events = {}, Summary: summaries = {} } = await quotes(batch, task, requireOI);
+        const complete = (k) => usable(k, events[k], summaries[k], requireOI);
+        const missing = batch.filter((k) => !complete(k));
+        if (missing.length) {
+          const retry = await quotes(missing, task, requireOI);
+          Object.assign(events, retry.Quote);
+          Object.assign(summaries, retry.Summary);
+        }
+        task.throwIfAborted();
+        for (const name of batch) {
+          if (!complete(name)) throw Error('DX');
+          const e = events[name];
+          if (requireOI) rows.get(name).open_interest = summaries[name].openInterest;
+          if (e.bidPrice > 0) valid++;
+          latest = Math.max(latest, e.bidTime, e.askTime);
+          Object.assign(rows.get(name), {
+            bid: e.bidPrice,
+            ask: e.askPrice,
+            bid_time: e.bidTime,
+            ask_time: e.askTime,
+          });
+        }
+        done += batch.length;
+        progress(done, rows.size);
       }
-      for (const name of batch) {
-        const e = events[name];
-        if (!complete(name)) throw Error('DX');
-        if (directoryDate) rows.get(name).open_interest = summaries[name].openInterest;
-        if (e.bidPrice > 0) valid++;
-        latest = Math.max(latest, e.bidTime, e.askTime);
-        Object.assign(rows.get(name), {
-          bid: e.bidPrice,
-          ask: e.askPrice,
-          bid_time: e.bidTime,
-          ask_time: e.askTime,
-        });
-      }
-      progress(i + batch.length, rows.size);
+    }
+    try {
+      await Promise.all(Array.from({ length: directoryDate ? 3 : 1 }, worker));
+    } finally {
+      stop.abort();
     }
     return new Blob([
       JSON.stringify({
@@ -225,6 +258,6 @@ const DelayedTest = (() => {
       document.dispatchEvent(new Event('monitor-occ-read'));
     });
   }
-  return { inventory, request, fromExtension, directory, automatic, nyDay };
+  return { inventory, request, fromExtension, directory, automatic, nyDay, usable };
 })();
 if (typeof module !== 'undefined') module.exports = DelayedTest;
