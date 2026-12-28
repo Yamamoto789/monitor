@@ -46,6 +46,7 @@ async function testDashboard(macroFirst) {
     requestAnimationFrame: () => {},
     window: { matchMedia: () => ({ addEventListener() {} }), addEventListener() {} },
     document: {
+      addEventListener: (type, handler) => (listeners[`document:${type}`] = handler),
       documentElement: { dataset: { app: 'monitor' }, removeAttribute() {} },
       querySelectorAll: () => [],
       querySelector: () => null,
@@ -75,6 +76,7 @@ async function testDashboard(macroFirst) {
   const { loadMacroSections, loadMechanicalFlow, loadMomentumOptions } =
     await import('../viz/monitor_controller.js');
   const { renderMechanicalFlow } = await import('../viz/mechanical.js');
+  assert.equal(typeof listeners['document:toggle'], 'function');
   await import('../viz/app_boot.js');
   const { renderOCC } = await import('../viz/occ.js');
   const report = renderOCC({
