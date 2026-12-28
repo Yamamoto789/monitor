@@ -50,12 +50,12 @@ const SpxRisk = (() => {
     return { iv: v / root, gamma: (discount * density(m / v + v / 2)) / (f * v) };
   }
 
-  function midpoint(pair, side, time) {
+  function midpoint(pair, side, cutoff) {
     const offset = side * 5,
       bid = pair[offset],
       ask = pair[offset + 1];
     const older = Math.min(pair[10 + side], pair[12 + side]);
-    if (!(bid > 0 && ask >= bid && time - older <= 900000 && ask - bid <= (bid + ask) / 4)) return null;
+    if (!(bid > 0 && ask >= bid && older >= cutoff && ask - bid <= (bid + ask) / 4)) return null;
     return (bid + ask) / 2;
   }
 
@@ -112,7 +112,9 @@ const SpxRisk = (() => {
     });
   }
 
-  function analyze({ groups, time, count, priced }, rates) {
+  function analyze({ groups, time, count, priced, licensed, indices }, rates) {
+    const synchronized = Boolean(licensed && indices);
+    const cutoff = time - (synchronized ? 60000 : 900000);
     const curve = rateCurve(rates, time);
 
     const curves = Array.from({ length: 7 }, (_, i) => ({ shock: i - 3, call: 0, put: 0 }));
@@ -127,8 +129,8 @@ const SpxRisk = (() => {
       const candidates = [];
       for (const [k, pair] of group) {
         totalOI += (pair[2] ?? 0) + (pair[7] ?? 0);
-        const c = midpoint(pair, 0, time),
-          p = midpoint(pair, 1, time);
+        const c = midpoint(pair, 0, cutoff),
+          p = midpoint(pair, 1, cutoff);
         if (c && p) candidates.push({ diff: Math.abs(c - p), f: k + (c - p) / discount });
       }
       if (t <= 0 || candidates.length < 3) continue;
@@ -144,7 +146,7 @@ const SpxRisk = (() => {
       for (const [k, pair] of group) {
         const legs = [null, null];
         for (const side of [0, 1]) {
-          const mid = midpoint(pair, side, time),
+          const mid = midpoint(pair, side, cutoff),
             oi = pair[side * 5 + 2];
           if (mid === null || !Number.isSafeInteger(oi)) continue;
           const sign = side === 0 ? 1 : -1;
@@ -181,6 +183,8 @@ const SpxRisk = (() => {
       series,
       summary: {
         time,
+        synchronized,
+        indices: synchronized ? indices : undefined,
         rateDate: curve.date,
         surface: [...series]
           .sort(([a], [b]) => a.localeCompare(b))
@@ -238,6 +242,11 @@ const SpxRisk = (() => {
     return (1 - signal) * 50;
   }
 
+  function expiresAt(summary) {
+    const stamps = ['SPX', 'VIX'].map((k) => summary.indices?.Trade?.[k]?.time).filter(Number.isSafeInteger);
+    return Math.min(summary.time, ...stamps) + (summary.synchronized ? 60000 : 1800000);
+  }
+
   function overlay(summary, baseline, now = Date.now()) {
     const p = baseline?.intraday,
       row = baseline?.rows?.at(-1);
@@ -287,9 +296,8 @@ const SpxRisk = (() => {
     const skew = Math.max(...times) - Math.min(...times);
     if (
       skew > 60000 ||
-      !times.every(
-        (t) => Number.isSafeInteger(t) && open <= t && t <= close && t <= now && now - t <= 1800000,
-      )
+      now > expiresAt(summary) ||
+      !times.every((t) => Number.isSafeInteger(t) && open <= t && t <= close && t <= now)
     )
       return null;
 
@@ -307,6 +315,6 @@ const SpxRisk = (() => {
       ? scores
       : null;
   }
-  return { settlement, invert, analyze, overlay, local, rateCurve, smile };
+  return { settlement, invert, analyze, overlay, expiresAt, local, rateCurve, smile };
 })();
 if (typeof module !== 'undefined') module.exports = SpxRisk;

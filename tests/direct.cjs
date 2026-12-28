@@ -107,17 +107,17 @@ const data = { date: '2026-12-28', count: 10204, series };
     await page.clock.runFor(500);
     assert.equal(await page.evaluate(() => window.streams[0].closed), true);
     assert.match(await push(12, '15:15:02'), /^\.SPXW270101C/);
-    await page.clock.runFor(60050);
+    await page.clock.runFor(30050);
     await status('保留前次');
     await status('15:15:00');
     assert.equal(requests, 7);
-    await page.clock.runFor(60050);
+    await page.clock.runFor(30050);
     await status('目錄過期');
     assert.equal(requests, 7);
-    await page.clock.runFor(60050);
+    await page.clock.runFor(30050);
     await status('15:18:00');
     await page.click('nav [href="#overview"]');
-    await page.clock.runFor(60050);
+    await page.clock.runFor(30050);
     assert.equal(round, 4);
     await page.click('nav [href="#options"]');
     await status('15:19:00');
@@ -126,13 +126,75 @@ const data = { date: '2026-12-28', count: 10204, series };
     await status('15:19:00');
     assert.match(await page.locator('#focus small').innerText(), /30 秒後重試/);
     await page.clock.runFor(30050);
+    await status('15:20:00');
     assert.equal(await page.evaluate(() => window.streams.at(-1).closed), undefined);
     await page.click('#clear-chain');
-    await page.clock.runFor(60050);
-    assert.equal(round, 5);
+    await page.clock.runFor(30050);
+    assert.equal(round, 6);
     assert.equal(await page.evaluate(() => window.streams.every((s) => s.closed)), true);
     assert.equal(await page.locator('#quote-age').innerText(), '');
     assert.equal(await page.locator('#quotes-body').count(), 0);
+    // Synthetic personal file, with no network access. Expiry follows the oldest leg.
+    const time = await page.evaluate(() => Date.now());
+    const options = [];
+    for (const root of ['SPX', 'SPXW'])
+      for (const strike of [99, 100, 101])
+        for (const side of ['C', 'P']) {
+          const mid = side === 'C' ? 3 + (100 - strike) : 3;
+          options.push({
+            option: root + '270115' + side + String(strike * 1000).padStart(8, '0'),
+            bid: mid - 0.1,
+            ask: mid + 0.1,
+            open_interest: 5,
+            bid_time: time,
+            ask_time: time,
+          });
+        }
+    const dayId = Math.floor(time / 86400000);
+    const indices = { Trade: {}, Summary: {} };
+    for (const eventSymbol of ['SPX', 'VIX']) {
+      indices.Trade[eventSymbol] = { eventSymbol, dayId, time: time - 12000, price: 100 };
+      indices.Summary[eventSymbol] = { eventSymbol, dayId, prevDayId: dayId - 4, prevDayClosePrice: 99 };
+    }
+    await page.evaluate(() => {
+      riskBaseline = {
+        rows: [['2026-12-24', 0, 0, 0, 0, 20, 30, 40]],
+        intraday: {
+          anchor: '2026-12-24',
+          session: '2026-12-28',
+          fundingDay: '2026-12-23',
+          volatility: Array(252).fill(1),
+          sales: Array(252).fill(0),
+          weights: [0.25, 0.2, 0.2, 0.1, 0.05, 0.1, 0.1],
+          windows: [21, 63, 252].map((n) => [n, 0, 0, 1 / 3]),
+          k: 1,
+          floor: 0.01,
+          weak: 20,
+          funding: 50,
+        },
+      };
+    });
+    await page.locator('#contracts').setInputFiles({
+      name: 'test.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          source: 'licensed-spx-v1',
+          timestamp: new Date(time).toISOString(),
+          indices,
+          coverage: { requested: 12, received: 12, priced: 12, valid: 12 },
+          data: { symbol: 'SPX', options },
+        }),
+      ),
+    });
+    await status('授權鏈');
+    await page.locator('#alignment').filter({ hasText: '授權快照' }).waitFor();
+    assert.match(await page.locator('#quote-age').innerText(), /SPX .*VIX/);
+    await page.clock.runFor(49000);
+    assert.equal(await page.locator('#alignment').count(), 0);
+    assert.match(await page.locator('#chain-risk').innerText(), /超過 60 秒/);
+    assert.equal(round, 6);
+    assert.equal(await page.evaluate(() => window.streams.every((s) => s.closed)), true);
     assert.deepEqual(errors, []);
     console.log(
       'Direct start, AM settlement, stream isolation, OI reuse, missing quote retry, recovery and stop OK',

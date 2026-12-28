@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 from urllib.request import Request
@@ -27,6 +28,10 @@ def quotes(symbols: list[str]) -> dict:
     request = Request(URL, data=body, headers={"User-Agent": "Macro-Monitor/1.0 (integration test)"})
     with urlopen(request, timeout=25) as response:
         payload = json.load(response)
+    return checked_quotes(payload, symbols)
+
+
+def checked_quotes(payload: dict, symbols: list[str]) -> dict:
     events = payload.get("Quote")
     if payload.get("status") not in ("OK", "TIMED_OUT") or not isinstance(events, dict) or not events:
         raise ChainError("dxFeed 無有效回應")
@@ -46,7 +51,12 @@ def _price(value: object, stamp: object, now_ms: int) -> tuple[float | None, int
 def fetch_chain(*, strict: bool = False) -> dict:
     report = occ.fetch_series()
     reference = spx_chain.inventory(report, datetime.now(timezone.utc))
-    rows = reference["data"]["options"]
+    return price_chain(reference, quotes, strict=strict, source="dxfeed-demo")
+
+
+def price_chain(reference: dict, fetch: Callable[[list[str]], dict], *, strict: bool, source: str) -> dict:
+    """Price a copy so repeated snapshots never mutate the cached OCC inventory."""
+    rows = [row.copy() for row in reference["data"]["options"]]
     mapped = {symbol(r["option"]): r for r in rows}
     names = list(mapped)
     if not names or len(names) != len(rows):
@@ -56,10 +66,10 @@ def fetch_chain(*, strict: bool = False) -> dict:
     sides = set()
     for start in range(0, len(names), BATCH):
         batch = names[start : start + BATCH]
-        events = quotes(batch)
+        events = fetch(batch)
         missing = [name for name in batch if name not in events]
         if missing:
-            events.update(quotes(missing))
+            events.update(fetch(missing))
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         for name in batch:
             row = mapped[name]
@@ -85,10 +95,10 @@ def fetch_chain(*, strict: bool = False) -> dict:
     if strict and priced != len(rows):
         raise ChainError(f"僅 {priced}/{len(rows)} 份合約具備買賣價，保留原檔")
     return {
-        "source": "dxfeed-demo",
+        "source": source,
         "timestamp": datetime.fromtimestamp(latest / 1000, timezone.utc).isoformat(),
         "occ_received_at": reference["timestamp"],
         "received_at": datetime.now(timezone.utc).isoformat(),
         "coverage": {"requested": len(rows), "received": received, "priced": priced, "valid": valid},
-        "data": reference["data"],
+        "data": {"symbol": "SPX", "options": rows},
     }

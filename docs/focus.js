@@ -1,25 +1,25 @@
 'use strict';
 
+function quoteAge(ms) {
+  if (!Number.isSafeInteger(ms) || ms <= 0 || ms > Date.now()) return '時間無效';
+  const seconds = Math.floor((Date.now() - ms) / 1000);
+  return Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
+}
+
 // A single delayed Call/Put pair. No events from this stream enter the chain or risk model.
 const watchStrike = (() => {
   const starts = [];
   const endpoint = 'https://demo.dxfeed.com/webservice/rest/eventSource.json';
   const utc = (ms) => new Date(ms).toISOString().slice(11, 19);
-  function age(ms) {
-    const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    return Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
-  }
-  return function watch(signal, panel, freshness) {
+  return function watch(signal, panel) {
     let key,
       symbols,
       stream,
       timer,
       latest,
-      snapshot,
       message = '';
     function paint() {
       if (document.hidden) return;
-      if (snapshot) freshness.textContent = '全鏈最新一側距今 ' + age(snapshot) + ' · 各合約時間見下表';
       if (!key) return;
       panel.hidden = false;
       panel.querySelector('small').textContent = message;
@@ -36,7 +36,7 @@ const watchStrike = (() => {
               ' · ' +
               utc(Math.min(q.bidTime, q.askTime)) +
               ' UTC · ' +
-              age(Math.min(q.bidTime, q.askTime)) +
+              quoteAge(Math.min(q.bidTime, q.askTime)) +
               '前'
             : '  —');
       });
@@ -102,12 +102,10 @@ const watchStrike = (() => {
         clearInterval(clock);
         document.removeEventListener('visibilitychange', resume);
         panel.hidden = true;
-        freshness.textContent = '';
       },
       { once: true },
     );
-    return function choose(expiry, strike, time) {
-      snapshot = time;
+    return function choose(expiry, strike) {
       const label = expiry + ' · ' + strike;
       if (key === label) return paint();
       close();

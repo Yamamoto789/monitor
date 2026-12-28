@@ -98,7 +98,10 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       const initial = await page.locator('#file-status').innerText();
       await page.locator('#focus span').first().filter({ hasText: 'UTC' }).waitFor({ timeout: 15000 });
       console.log('pair', await page.locator('#focus').innerText());
-      console.log('age', await page.locator('#quote-age').innerText());
+      const age = await page.locator('#quote-age').innerText();
+      console.log('age', age);
+      if (process.argv.includes('--aligned'))
+        assert.match(age, /全鏈最新一側距今 \d+ 分 \d+ 秒 · SPX \d+ 分 \d+ 秒 · VIX \d+ 分 \d+ 秒/);
       await page.waitForFunction(
         (previous) => {
           const status = document.querySelector('#file-status').textContent;

@@ -14,7 +14,7 @@
 
 ## 快速使用
 
-- **打開即自動查詢 SPX／SPXW**　進入[期權結構](https://yamamoto789.github.io/monitor/#options)，往下看「逐履約價報價」。無需安裝、帳號、金鑰或選檔。**來源約延遲 15 分鐘。** 網頁在前景時預設每 60 秒檢查全鏈，可選 5 或 15 分鐘節省流量。瀏覽器啟用省流量提示時預設 5 分鐘。離開期權頁會停止，返回後重新查詢。按「停止並清除」會暫停至按下「重新同步全鏈」或重新載入網站。
+- **打開即自動查詢 SPX／SPXW**　進入[期權結構](https://yamamoto789.github.io/monitor/#options)，往下看「逐履約價報價」。無需安裝、帳號、金鑰或選檔。**來源約延遲 15 分鐘。** 網頁在前景時預設每 30 秒檢查全鏈，可選 1、5 或 15 分鐘節省流量。畫面分列期權最新一側、SPX 和 VIX 距今多久。縮短檢查間隔只能減少網頁等待時間。瀏覽器啟用省流量提示時預設 5 分鐘。離開期權頁會停止，返回後重新查詢。按「停止並清除」會暫停至按下「重新同步全鏈」或重新載入網站。
 - **追蹤單一履約價**　選到期日並輸入履約價，離開輸入框後自動訂閱最接近的 Call／Put。留空時優先選最接近隱含遠期的履約價。表格上方的延遲串流每秒顯示最新收到的買賣價，時間取各合約較早一側。全鏈距今時間取最新一側。兩者都保留來源時間，流動性低或休市時報價可能更舊。串流不改寫整鏈及 IV、Gamma、GEX 試算。
 - **看懂覆蓋率**　合約範圍依畫面標示日期的 [Cboe C1 系列目錄](https://cdn.cboe.com/resources/release_notes/2024/Cboe-Updates-Options-Symbol-Reference-and-Equities-Symbols-Traded-File-URLs.pdf)，排除已結算系列。瀏覽器直接向 [dxFeed REST 測試服務](https://demo.dxfeed.com/webservice/rest-demo.jsp)分批查詢延遲 Bid、Ask 和 OI。報價時間為全鏈最新一側，星號標出超過 30 分鐘的報價。零買價、有效雙向報價與 IV 可解數量分列。目錄可能尚未收錄盤中新掛牌合約。
 - **備用方式**　展開「其他資料來源與本機檔案」，可改用 [OCC 原始清單](https://marketdata.theocc.com/series-search?symbolType=U&symbol=SPX)、[選用擴充功能](#occ-auto)或[本機同步](#spx-sync)。選擇 OCC 清單時只更新買賣價，OI 沿用該檔，跨紐約日期須重選。
@@ -37,7 +37,7 @@
 
 | 資料 | 更新頻率與讀法 |
 |---|---|
-| SPX／SPXW 逐約延遲測試 | C1 目錄隨部署更新。瀏覽器預設每分鐘查詢目錄與買賣價，每 15 分鐘重查未平倉量。所選履約價另用 [dxFeed 事件串流](https://demo.dxfeed.com/webservice/rest/help)，僅供個人整合測試。服務可用性與延遲不保證，Pages 不轉播報價和持倉量。 |
+| SPX／SPXW 逐約延遲測試 | C1 目錄隨部署更新。瀏覽器預設每 30 秒查詢目錄與買賣價，每 15 分鐘重查未平倉量。所選履約價另用 [dxFeed 事件串流](https://demo.dxfeed.com/webservice/rest/help)，僅供個人整合測試。服務可用性與延遲不保證，Pages 不轉播報價和持倉量。 |
 | [GammaTape](https://gammatape.com/gex-widget) | 可切換 SPX、SPY、QQQ、NDX。供應商元件盤中約每 15 分鐘更新，休市顯示最近一次資料。0DTE Gamma 和 GEX 是第三方估算，不提供完整逐筆報價鏈。 |
 | [S&P 500 經 FRED 提供](https://fred.stlouisfed.org/series/SP500) | S&P Dow Jones Indices LLC 的日收盤資料用於計算公開版壓力分數。走勢圖保留 126 個觀測日，另發布期間較長的回測統計。觀測日可能落後最近收盤。 |
 | [美國財政部](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve) | 每日 2、10、30 年期美債殖利率，保留 126 個觀測日。10 年減 2 年的利差以基點顯示。 |
@@ -94,7 +94,8 @@
 
 打開[期權結構](https://yamamoto789.github.io/monitor/#options)，等待「盤中同步」出現，再切換到[總覽](https://yamamoto789.github.io/monitor/#overview)或[情境分析](https://yamamoto789.github.io/monitor/#stress)。表格在同一組盤中輸入下比較「盤中基準」和「含 GEX」。離開期權頁即停止更新，超時自動隱藏合併分數。
 
-- **同步條件**　每輪由瀏覽器向 dxFeed 查詢 SPX、VIX 的延遲指數與昨收。兩個指數與期權鏈最新一側的時間須落在同一個紐約正常交易時段，三者最早與最晚相差最多 60 秒，距現在都不得超過 30 分鐘。行情本身約延遲 15 分鐘，個別合約可能更舊。
+- **延遲測試**　每輪由瀏覽器向 dxFeed 查詢 SPX、VIX 的延遲指數與昨收。兩個指數與期權鏈最新一側的時間須落在同一個紐約正常交易時段，三者最早與最晚相差最多 60 秒，距現在都不得超過 30 分鐘。行情本身約延遲 15 分鐘，個別合約可能更舊。
+- **授權快照**　若已有 SPX／SPXW 期權和 SPX、VIX 指數的即時權限，可使用[授權同步](#spx-sync)。同一份快照中的鏈最新價、SPX 與 VIX 均須在最近 60 秒內。任一逾時就撤下合併分數，保留有時間標記的快照。個別合約任一側落後鏈最新價逾 60 秒時排除該合約。授權檔不會混入測試站的指數或串流。
 - **盤中更新**　以前一交易日為基準，把 SPX 盤中價視為假設收盤，重算 CTA、ETF 賣壓，並以盤中 VIX 分位更新第七因子。各情境對 SPX 和期權遠期施加相同百分比變動。含 GEX 試算將第七因子的 25% 分配給 Put 絕對曝險占比，仍保留第七因子總權重 10%。
 - **日線輸入**　動能、板塊輪動、板塊廣度與 ETF 槓桿存量沿用前一交易日。融資利差使用建置時可取得、早於試算交易日的最近一期。頁面分列兩個日期。盤中試算不覆寫日線、回測或事前預測。
 - **缺資料時**　若前一交易日資料不齊、昨收日期不符、時間超限、報價缺漏、只有一個根代碼可解，或可解合約涵蓋不到 50% 的 OI，就不顯示合併分數。單獨載入[本機同步](#spx-sync)的報價檔仍可檢視可用的 IV、Gamma 和 GEX，檔案不會上傳。
@@ -137,6 +138,7 @@
 
 | 想查看的資料 | 來源及需求 | 本機指令 |
 | --- | --- | --- |
+| 授權盤中全鏈、SPX 和 VIX | 需 dxFeed 正式 REST 權限及允許儲存快照，OI 來自 OCC | `python3 scripts/sync_spx.py dx-live --watch` |
 | 全鏈延遲報價整合測試與 OI | [dxFeed 測試 API](https://demo.dxfeed.com/webservice/rest/help) 與 OCC，免帳號 | `python3 scripts/sync_spx.py dx-demo --verify --watch` |
 | 合約、履約價和未平倉量，無買賣價 | [OCC 批次報表](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing)，免帳號 | `python3 scripts/sync_spx.py inventory` |
 | 日終最後買賣價 | [ThetaData 日報](https://docs.thetadata.us/operations/option_history_eod.html)，[免費方案](https://docs.thetadata.us/Articles/Getting-Started/Subscriptions.html)需帳號，延遲一天 | `runtime/theta/bin/python scripts/sync_spx.py eod --watch` |
@@ -149,7 +151,9 @@ python3.13 -m venv runtime/theta
 runtime/theta/bin/python -m pip install thetadata==1.0.19
 ```
 
-啟動後在期權頁按「追蹤報價檔」，選取 `runtime/spx/` 內的 `dx-demo-verified.json`、`inventory.json`、`eod.json` 或 `snapshot.json`。瀏覽器不支援追蹤時可單次讀檔。`--watch` 每小時檢查清單或日報，每 15 分鐘檢查盤中快照。移除該參數只執行一次。離開期權頁會停止讀檔，終端機按 Ctrl+C 停止同步。
+**已有 dxFeed 授權時**　僅在執行程式的主機設定 `DXFEED_HOST`（供應商指定的正式主機名稱）及 `DXFEED_TOKEN`（短效 Bearer token）。執行上表的 `dx-live` 指令，在期權頁按「追蹤報價檔」選取 `runtime/spx/dx-live.json`。正常交易時段每輪結束後等待 30 秒，未取得合格快照時保留前檔。此模式預設關閉，不會設定本機排程或公開上傳。詳見[驗證規則](MAINTENANCE.md#spx-greeks)。
+
+**其他模式**　啟動後在期權頁按「追蹤報價檔」，選取 `runtime/spx/` 內的 `dx-demo-verified.json`、`inventory.json`、`eod.json` 或 `snapshot.json`。瀏覽器不支援追蹤時可單次讀檔。`--watch` 每小時檢查清單或日報，每 15 分鐘檢查盤中快照。移除該參數只執行一次。離開期權頁會停止讀檔，終端機按 Ctrl+C 停止同步。
 
 **如何判斷 ThetaData 覆蓋範圍？** 程式分開請求 SPX 和 SPXW 的所有到期日、履約價和兩側合約。可加 `--verify` 比對 [ThetaData 當日曾報價合約清單](https://docs.thetadata.us/operations/option_list_contracts.html)，需要額外權限。只有完全符合才更新 `eod-verified.json` 或 `snapshot-verified.json`。未核對檔案另存，避免蓋掉已核對的結果。當日從未報價的掛牌合約不在這個核對範圍內。詳見[資料與時效規則](MAINTENANCE.md#spx-公開資料與授權報價)。
 

@@ -142,11 +142,15 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 
 [合約索引建置器](scripts/build_series.py)下載 [Cboe C1 All Series 參照檔](https://cdn.cboe.com/resources/release_notes/2024/Cboe-Updates-Options-Symbol-Reference-and-Equities-Symbols-Traded-File-URLs.pdf)，按 Last-Modified 的紐約日期標示版本。檢查 SPX 與 SPXW、到期日、重複與缺邊後，將兩側共同的千分之一點整數履約價寫入 Pages 的 series.json。下載或驗證失敗時沿用上次部署的索引，保留原日期。超過六個日曆日則停用該索引，其他面板仍可用。
 
-[瀏覽器連線](docs/delayed.js)在期權頁自動啟動。排除已結算系列後直接向 dxFeed 測試端點查詢 Quote 和 Summary.openInterest。每批最多 4,000 個合約代碼，同時最多三批。前景預設每分鐘重讀索引與買賣價，省流量模式為五分鐘。OI 在目前連線內沿用至多 15 分鐘，目錄日期、合約集合或紐約日改變時重新查詢。缺漏或無效資料補查一次，仍缺少時保留上一輪，目錄日期或最新報價時間倒退也不替換。手動 OCC 檔與擴充功能模式使用 OCC 的 OI，只查 Quote。切換資料源或離頁時取消。原始 OI 與報價不會隨 Pages 發布。使用 `node tests/direct.cjs` 離線測試計時與失敗路徑，`node tests/personal.cjs --direct --online` 驗證無擴充功能的正式站。
+[瀏覽器連線](docs/delayed.js)在期權頁自動啟動。排除已結算系列後直接向 dxFeed 測試端點查詢 Quote 和 Summary.openInterest。每批最多 4,000 個合約代碼，同時最多三批。前景預設每 30 秒重讀索引與買賣價，省流量模式為五分鐘。OI 在目前連線內沿用至多 15 分鐘，目錄日期、合約集合或紐約日改變時重新查詢。缺漏或無效資料補查一次，仍缺少時保留上一輪，目錄日期或最新報價時間倒退也不替換。手動 OCC 檔與擴充功能模式使用 OCC 的 OI，只查 Quote。切換資料源或離頁時取消。原始 OI 與報價不會隨 Pages 發布。使用 `node tests/direct.cjs` 離線測試計時與失敗路徑，`node tests/personal.cjs --direct --online` 驗證無擴充功能的正式站。
 
 [單一履約價串流](docs/focus.js)透過 EventSource 直接向 dxFeed 示範服務訂閱兩份 Quote。限制每分鐘啟動八次，隱藏、切頁或清除時關閉，錯誤時 30 秒後重連。不接收倒退時間，時間戳取各合約較舊一側。串流和全鏈分開，兩者的行情都有來源延遲。`node tests/personal.cjs --direct --online --follow` 會等待下一輪真實報價，適合在活躍交易時段驗收。
 
 若已有明確公開再分發權，可設定 `SPX_PUBLIC_FEED_URL`。依合約及服務限制設定 `SPX_PUBLIC_FEED_SECONDS`（整數 5 至 900，預設 900），只影響該外部來源。一般 CSV／JSON 沿用展示模式。若需完整試算，JSON 的 `source` 須為 `licensed-spx-v1`，`timestamp` 是全鏈最新一側 UTC ISO 時間，`data.symbol` 為 SPX，`data.options` 含兩個根代碼的逐約記錄。每筆包括 OCC 格式的 `option`、`open_interest`、`bid`、`ask`、Unix 毫秒的 `bid_time` 和 `ask_time`。另附 `coverage`，其 `requested`、`received`、`priced` 必須等於唯一合約數，`valid` 等於正買價的有效雙向筆數。來源需自行驗證清單，格式標記無法證明授權或全市場覆蓋。公開更新通道拒收個人 dxFeed 測試檔。
+
+授權鏈可另附同一來源的 `indices`。依 [dxFeed REST](https://kb.dxfeed.com/en/market-data-api/data-access-solutions/rest.html) 結構，`indices.Trade` 和 `indices.Summary` 均以 `SPX`、`VIX` 為鍵。兩者都需 `eventSymbol` 與 `dayId`，Trade 另需 `price`、`time`（Unix 毫秒），Summary 另需 `prevDayId`、`prevDayClosePrice`。交易日編號為交易日日期與 1970-01-01 相隔的日數。缺任何一項、交易日不符或時間逾限時不做盤中合併。要持續提供 60 秒內的快照，需依授權調整來源與公開端兩邊的更新週期並預留傳輸時間，公開端預設 900 秒不適用。
+
+[個人取價器](src/data_sources/dxfeed_live.py)僅連接供應商指定的 `*.dxfeed.com` 正式主機，固定使用 HTTPS POST 到 `/webservice/rest/events.json`，以 [Bearer 標頭](https://kb.dxfeed.com/en/data-services/real-time-and-delayed-services/token-based-authorization/establishing-connection.html)驗證，不接受重新導向。需要對應 REST 服務、SPX／SPXW 逐約即時買賣價和兩項指數的權限。盤中每輪重新取得所有報價及兩項指數，OCC 清單與 OI 最多沿用 15 分鐘。所有合約必須有買賣價，且兩個根代碼各自至少有一份 Call 和一份 Put 的正買價與賣價均在最近 60 秒內。只保存通過驗證的欄位。失敗時不切換為測試行情。此取價器與 GitHub 歷史收集分開，個人授權不代表可以轉發給訪客。
 
 #### 自動連線測試
 
@@ -170,10 +174,10 @@ IV 曲面取價外 Put 和 Call，平價採 Call，依 ln(K/F) 插值。區間�
 
 [定價程式](docs/greeks.js) 由本機測試頁和 Pages 共用。dxFeed 資料只在本機或目前的瀏覽器分頁內計算，不能用於公開轉播。個人檔案與試算結果不進入 `market.json` 或歷史回測。原有 FlashAlpha 曲面估算獨立保留。
 
-1. 以鏈內最後一筆買賣時間為估值時刻。買價必須大於零，兩側時間皆不可落後該時刻超過 15 分鐘，價差不得超過中價的 50%。SPX 結算採美東 09:30 近似，SPXW 採 16:00 或提早收盤的 13:00。2026 到 2027 年提前收盤清單依專案日曆，後續年度須一併維護。年期按實際秒數除以 365 天。
+1. 以鏈內最後一筆買賣時間為估值時刻。買價必須大於零，兩側時間皆不可落後該時刻超過 15 分鐘（附指數的授權鏈為 60 秒），價差不得超過中價的 50%。SPX 結算採美東 09:30 近似，SPXW 採 16:00 或提早收盤的 13:00。2026 到 2027 年提前收盤清單依專案日曆，後續年度須一併維護。年期按實際秒數除以 365 天。
 2. 每個根代碼與到期日獨立估計遠期 F。折現 D = exp(−r(T) T)，取最多七組買賣權中價差絕對值最小的履約價，以 K + (C − P) / D 的排序中位值作 F。至少三組且過半估計須在 F 上下 0.5% 內。r(T) 採報價日之前最多七天內最近的美債票面殖利率曲線，按年期線性插值，端點外採最近端點。票面利率直接近似連續折現率，沒有進行零息曲線剝離。缺少曲線時明示 4.5% 備援。
 3. 用 Black–76 對各腿中價做 34 次二分反推，年化 IV 範圍 0.01% 到 500%。排除超出價格界限者。遠期 Gamma = D × φ(d₁) / (F × IV × √T)。每 1% GEX = 符號 × Gamma × F² × 0.01 × 100 × OI。情境從 −3% 到 +3%，按相同比例平移每個遠期，在固定 IV、到期時間和 OI 下重算 Gamma。
-4. 報價鏈需全部有價、兩個根代碼均可估算，OI 覆蓋率至少 50%，各情境 Call 和 Put 絕對曝險均大於零。[盤中七因子](docs/greeks.js)只接受該交易日同步的 SPX 與 VIX。三個來源時間差至多 60 秒，最舊不超過 30 分鐘。指數昨收日須等於七因子日線末日，試算日須是交易日曆上的下一交易日。缺資料只保留可用的 GEX。另行提供的本機擴充模型僅允許同日收盤後一小時內仍新鮮的報價與當日收盤分數比較。
+4. 報價鏈需全部有價、兩個根代碼均可估算，OI 覆蓋率至少 50%，各情境 Call 和 Put 絕對曝險均大於零。[盤中七因子](docs/greeks.js)只接受該交易日同步的 SPX 與 VIX。三個來源時間差至多 60 秒，最舊不超過 30 分鐘（附指數的授權鏈為 60 秒）。指數昨收日須等於七因子日線末日，試算日須是交易日曆上的下一交易日。缺資料只保留可用的 GEX。另行提供的本機擴充模型僅允許同日收盤後一小時內仍新鮮的報價與當日收盤分數比較。
 5. 2026-12-29 起，七因子建置可用 Cboe 補最近已收盤日缺少的 SPX 或 VIX。上次共同收盤價誤差須在 0.011 點內，成功時在 study 的 `cboeCloses` 記錄來源。初次修復補入 2026-12-24 的 SPX 收盤。建置另輸出下一交易日的 CTA 對數報酬統計量、ETF 賣壓與 VIX 相對分位門檻，沒有輸出有序價格歷史。正式權重、歷史評分和事前預測的口徑不變。
 6. `node tests/greeks.cjs` 將七個盤中情境與 Python 公式對照，另測時間、日期及覆蓋率。盤中可用 `node tests/personal.cjs --direct --online --aligned --follow` 測試正式站連續兩輪行情。離線檔驗證使用 `node tests/risk.cjs`，確認僅憑過去的報價檔不能產生同步分數。
 

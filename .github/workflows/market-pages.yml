@@ -24,6 +24,7 @@ jobs:
       - run: python3 -B -m unittest discover -s tests -p 'test_market_pages.py'
       - run: python3 -B -m unittest discover -s tests -p 'test_research*.py'
       - run: python3 -B -m unittest discover -s tests -p 'test_weight_study.py'
+      - run: python3 -B -m unittest discover -s tests -p 'test_dxfeed*.py'
       - run: node tests/greeks.cjs
       - run: python3 -B -m unittest discover -s tests -p 'test_series.py'
       - run: python3 -B scripts/build_series.py

@@ -40,33 +40,49 @@ function riskPanel(summary, baseline, selected = 0) {
     ['淨 GEX', valid ? billions(row.call - row.put) : '—', '十億美元 / 1%'],
     ['Call GEX', valid ? billions(row.call) : '—', '假設多頭'],
     ['Put GEX', valid ? billions(-row.put) : '—', '假設空頭'],
-    ['盤中七因子＋GEX', score ? fmt(score.score, 2) : '—', score ? '未含 GEX ' + fmt(score.base, 2) : '未併入評分'],
+    [
+      '盤中七因子＋GEX',
+      score ? fmt(score.score, 2) : '—',
+      score ? '未含 GEX ' + fmt(score.base, 2) : '未併入評分',
+    ],
   ];
   const unavailable = !summary.eligible
     ? '報價或 OI 覆蓋不足'
-    : Date.now() - time > 1800000
-      ? '報價超過 30 分鐘，僅顯示歷史估算'
-      : !baseline?.intraday || baseline.fallback
-        ? '等待上一交易日的完整七因子資料'
-        : !summary.indices
-          ? '缺少同步的 SPX 與 VIX 指數，請使用盤中自動同步'
-          : '指數與期權時間差超過 60 秒、已過期或交易日不符';
+    : summary.synchronized && Date.now() > SpxRisk.expiresAt(summary)
+      ? '授權鏈或指數超過 60 秒，僅顯示快照'
+      : Date.now() - time > 1800000
+        ? '報價超過 30 分鐘，僅顯示歷史估算'
+        : !baseline?.intraday || baseline.fallback
+          ? '等待上一交易日的完整七因子資料'
+          : !summary.indices
+            ? '缺少同步的 SPX 與 VIX 指數，請使用盤中自動同步'
+            : '指數與期權時間差超過 60 秒、已過期或交易日不符';
   const when = new Date(time).toISOString().slice(0, 19).replace('T', ' ');
   return `<div class="risk">
     <div class="row"><h2>SPX 報價鏈 · ${selected ? (selected > 0 ? '+' : '') + selected + '% 情境' : '基準'}</h2>
       <span class="note">${when} UTC</span></div>
     <div class="risk-stats">${stats.map(([label, value, unit]) => `<div><span>${label}</span><b>${value}</b><small>${unit}</small></div>`).join('')}</div>
     <p class="note">IV 與 Gamma 可解 ${fmt(used, 0)} / ${fmt(count, 0)} 份 · OI 覆蓋 ${fmt(100 * coverage, 1)}% · ${solved} / ${groups} 組系列</p>
-    ${score ? `<p class="note compact" id="alignment">盤中同步 · SPX ${fmt(summary.indices.Trade.SPX.price, 2)} · VIX ${fmt(summary.indices.Trade.VIX.price, 2)} · 兩指數與鏈最新價相差至多 ${Math.ceil(score.skew / 1000)} 秒</p>
-    <p class="note compact">沿用 ${base[0]} 收盤的動能、輪動、板塊廣度與槓桿存量 · 融資利差 ${baseline.intraday.fundingDay}。盤中重算 CTA ${fmt(score.cta,2)}、ETF 再平衡 ${fmt(score.etf,2)}、VIX 分位 ${fmt(score.vol,2)}。Put 曝險占比 ${fmt(score.share, 1)}% · 第七因子 ${fmt(score.old, 2)} → ${fmt(score.forced, 2)}。</p>` : `<p class="note compact">${unavailable}，不調整七因子。</p>`}
+    ${
+      score
+        ? `<p class="note compact" id="alignment">${summary.synchronized ? '授權快照' : '延遲行情'} · 盤中同步 · SPX ${fmt(summary.indices.Trade.SPX.price, 2)} · VIX ${fmt(summary.indices.Trade.VIX.price, 2)} · 兩指數與鏈最新價相差至多 ${Math.ceil(score.skew / 1000)} 秒</p>
+    <p class="note compact">沿用 ${base[0]} 收盤的動能、輪動、板塊廣度與槓桿存量 · 融資利差 ${baseline.intraday.fundingDay}。盤中重算 CTA ${fmt(score.cta, 2)}、ETF 再平衡 ${fmt(score.etf, 2)}、VIX 分位 ${fmt(score.vol, 2)}。Put 曝險占比 ${fmt(score.share, 1)}% · 第七因子 ${fmt(score.old, 2)} → ${fmt(score.forced, 2)}。</p>`
+        : `<p class="note compact">${unavailable}，不調整七因子。</p>`
+    }
     ${summary.local !== undefined ? `<p class="note compact">${local ? `本機 ${7 - missing.length}/7 項 ${summary.local.date}${missing.length ? '（缺 ' + missing.join('、') + '）' : ''} · 第七項有效權重 ${fmt(summary.local.weight * 100, 1)}% · ${fmt(local.base, 2)} → ${fmt(local.score, 2)}（原第七項 75% ＋ Put 曝險占比 25%）` : '本機基準或第七項缺失、時間不符，暫停本機版試算。'}</p>` : ''}
-    ${valid ? `<div class="scroll"><table><thead><tr><th>變動</th><th>淨 GEX（十億美元）</th>${scores ? '<th>盤中基準</th><th>含 GEX</th><th>差額</th>' : ''}</tr></thead><tbody>${curves.map((c, i) => {
-      const r = scores?.[i];
-      return `<tr class="${c.shock === selected ? 'chosen' : ''}"><th>${c.shock}%</th><td>${billions(c.call - c.put)}</td>${r ? `<td>${fmt(r.base, 2)}</td><td>${fmt(r.score, 2)}</td><td>${r.score > r.base ? '+' : ''}${fmt(r.score - r.base, 2)}</td>` : ''}</tr>`;
-    }).join('')}</tbody></table></div>` : ''}
+    ${
+      valid
+        ? `<div class="scroll"><table><thead><tr><th>變動</th><th>淨 GEX（十億美元）</th>${scores ? '<th>盤中基準</th><th>含 GEX</th><th>差額</th>' : ''}</tr></thead><tbody>${curves
+            .map((c, i) => {
+              const r = scores?.[i];
+              return `<tr class="${c.shock === selected ? 'chosen' : ''}"><th>${c.shock}%</th><td>${billions(c.call - c.put)}</td>${r ? `<td>${fmt(r.base, 2)}</td><td>${fmt(r.score, 2)}</td><td>${r.score > r.base ? '+' : ''}${fmt(r.score - r.base, 2)}</td>` : ''}</tr>`;
+            })
+            .join('')}</tbody></table></div>`
+        : ''
+    }
     ${surfaceTable(summary)}
     <details class="note compact"><summary>反推方法與限制</summary>
-      逐系列以近價平 Call／Put 中價推算遠期，按各到期日的利率用 Black–76 反推年化 IV 與遠期 Gamma。排除過期、零買價、相對價差超過 50%、落後鏈內最新報價逾 15 分鐘或無解的合約。
+      逐系列以近價平 Call／Put 中價推算遠期，按各到期日的利率用 Black–76 反推年化 IV 與遠期 Gamma。排除過期、零買價、相對價差超過 50%、落後鏈內最新報價逾 ${summary.synchronized ? '60 秒' : '15 分鐘'}或無解的合約。
       GEX 按每份 100 美元、遠期平移 1% 估算。Call 正、Put 負只是假設，OI 無法確認做市商方向。各情境固定 IV 與 OI，按相同比例移動遠期與盤中 SPX，VIX 固定。
       盤中第七因子用重算後的三項和 Put 絕對曝險占比等權平均，總權重仍為 10%。此試算未回測，不改動原始歷史分數。
     </details></div>`;
@@ -85,8 +101,7 @@ function setSummary(summary) {
   riskSummary = summary;
   clearTimeout(riskTimeout);
   if (summary) {
-    const oldest = Math.min(summary.time, ...['SPX', 'VIX'].map(k => summary.indices?.Trade?.[k]?.time).filter(Number.isSafeInteger));
-    const remaining = (summary.local ? summary.time + 3600001 : oldest + 1800001) - Date.now();
+    const remaining = (summary.local ? summary.time + 3600000 : SpxRisk.expiresAt(summary)) + 1 - Date.now();
     if (remaining > 0) riskTimeout = setTimeout(paintRisk, remaining);
   }
   paintRisk();
@@ -106,15 +121,15 @@ function mountOptions() {
     </div>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
-      <p class="note compact" id="auto-note">免安裝 · 依 Cboe C1 合約目錄，瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>分批查詢延遲買賣價與未平倉量。行情約延遲 15 分鐘。全鏈預設每 60 秒檢查，OI 每 15 分鐘重查，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
-      <label class="note">全鏈更新 <select id="pace"><option value="60">每分鐘</option><option value="300">每 5 分鐘</option><option value="900">每 15 分鐘</option></select></label>
+      <p class="note compact" id="auto-note">免安裝 · 依 Cboe C1 合約目錄，瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>分批查詢延遲買賣價與未平倉量。行情約延遲 15 分鐘。全鏈預設每 30 秒檢查（省流量模式為 5 分鐘），OI 每 15 分鐘重查，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
+      <label class="note">全鏈更新 <select id="pace"><option value="30">每 30 秒</option><option value="60">每分鐘</option><option value="300">每 5 分鐘</option><option value="900">每 15 分鐘</option></select></label>
       <button class="accent" id="start-direct">重新同步全鏈</button>
       <button id="clear-chain" class="accent" hidden>停止並清除</button>
       <p id="quote-age" class="note compact"></p>
       <p id="file-status" class="note" role="status"></p>
       <details class="personal"><summary>其他資料來源與本機檔案</summary>
       <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · 支援 dxFeed 延遲測試檔、ThetaData 報價、OCC 清單（僅 OI）及 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
-      <p class="note compact">載入 dxFeed 測試檔即可反推 IV、Gamma、GEX。盤中七因子需使用自動同步取得同時段指數。離頁僅保留本分頁的彙總結果。<a class="accent" href="http://127.0.0.1:8788/spx-test" target="_blank" rel="noopener noreferrer">已啟動本機監控台？開啟自動試算 ↗</a></p>
+      <p class="note compact">載入 dxFeed 測試檔即可反推 IV、Gamma、GEX。盤中七因子可用延遲自動同步，或讀取同時含 SPX、VIX 的授權鏈。後者三項時間須在最近 60 秒內。離頁僅保留本分頁的彙總結果。<a class="accent" href="http://127.0.0.1:8788/spx-test" target="_blank" rel="noopener noreferrer">已啟動本機監控台？開啟自動試算 ↗</a></p>
       <div id="occ-extension" class="personal" hidden>
         <button class="accent" id="occ-auto">自動同步 OCC 與延遲報價</button>
         <p class="note compact">擴充功能直接向 OCC 取得清單與 OI，再向 dxFeed 查詢代碼。啟用後在本分頁回到期權頁即自動開始，每 15 分鐘更新。停止並清除可取消。</p>
@@ -222,7 +237,7 @@ function parseQuotes(text) {
   }
   return groups;
 }
-function renderChain(zone, { groups, inventory, theta, intraday, dx, time }, series, choose) {
+function renderChain(zone, { groups, inventory, theta, intraday, dx }, series, choose) {
   const columns = dx
     ? ['Bid', 'Ask', 'OI', 'IV %', '遠期 Gamma', 'GEX 百萬美元', '買價 UTC', '賣價 UTC']
     : inventory
@@ -287,7 +302,7 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx, time }, ser
     const detail = series?.get(select.value);
     const near =
       detail && strikes.reduce((a, b) => (Math.abs(a - detail.f) < Math.abs(b - detail.f) ? a : b));
-    if (choose) choose(select.value, selected ?? near ?? strikes[Math.floor(strikes.length / 2)], time);
+    if (choose) choose(select.value, selected ?? near ?? strikes[Math.floor(strikes.length / 2)]);
     $('#expiry-risk').textContent = dx
       ? detail
         ? `本系列隱含遠期 ${fmt(detail.f, 2)} · 利率 ${fmt(detail.rate * 100, 2)}% · 淨 GEX ${fmt(detail.net / 1e6, 2)} 百萬美元 / 1% · ${detail.used} 份可解`
@@ -420,6 +435,7 @@ function jsonChain(snapshot) {
     origin,
     dx,
     licensed,
+    indices: licensed ? snapshot.indices : undefined,
     directoryDate: snapshot.directoryDate,
     local: snapshot.local_baseline,
     priced,
@@ -475,7 +491,31 @@ function connectChain(localSource) {
     controller = new AbortController();
     const current = version;
     const direct = source === directSource;
-    const choose = direct ? watchStrike(controller.signal, $('#focus'), $('#quote-age')) : null;
+    const choose = direct ? watchStrike(controller.signal, $('#focus')) : null;
+    const age = $('#quote-age');
+    let clocks;
+    function paintClocks() {
+      if (!age || !clocks || document.hidden) return;
+      age.textContent = [
+        '全鏈最新一側距今 ' + quoteAge(clocks.time),
+        ...['SPX', 'VIX'].map((name) => {
+          const stamp = clocks.indices?.Trade?.[name]?.time;
+          return name + ' ' + (stamp == null ? '缺資料' : quoteAge(stamp));
+        }),
+        '各合約時間見下表',
+      ].join(' · ');
+    }
+    if (age) {
+      const tick = setInterval(paintClocks, 1000);
+      controller.signal.addEventListener(
+        'abort',
+        () => {
+          clearInterval(tick);
+          age.textContent = '';
+        },
+        { once: true },
+      );
+    }
     let lastFile,
       nextCheck = 0,
       lastDirectory = '';
@@ -518,11 +558,12 @@ function connectChain(localSource) {
               if (pair[k] > 0 && pair[k + 1] >= pair[k]) valid++;
             }
         if (!inventory && !valid) throw Error();
-        const age = Date.now() - time;
+        if (chain.licensed && chain.indices && time > Date.now()) throw Error();
+        const elapsed = Date.now() - time;
         const stale =
-          age > 86400000
+          elapsed > 86400000
             ? '超過一天，僅供歷史檢視'
-            : (chain.intraday || chain.dx) && age > 1800000
+            : (chain.intraday || chain.dx) && elapsed > 1800000
               ? '最新報價已超過 30 分鐘'
               : '';
         const roots = [...new Set([...groups.keys()].map((key) => key.split(' ')[1]))].sort();
@@ -555,6 +596,9 @@ function connectChain(localSource) {
         if (result && direct) result.summary.indices = indices;
         if (result && localSource) result.summary.local = chain.local ?? null;
         renderChain(zone, chain, result?.series, choose);
+        clocks = direct || chain.licensed ? { time, indices: result?.summary.indices } : null;
+        if (age && !clocks) age.textContent = '';
+        paintClocks();
         setSummary(result?.summary);
         lastTime = time;
         if (file instanceof File && delay) lastFile = file;

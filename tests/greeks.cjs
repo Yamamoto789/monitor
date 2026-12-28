@@ -97,6 +97,19 @@ for (const eventSymbol of ['SPX', 'VIX']) {
   };
 }
 const live = { ...summary, indices };
+const licensed = risk.analyze({ ...input, licensed: true, indices }).summary;
+assert.equal(risk.overlay(licensed, baseline, time + 60000).length, 7);
+assert.equal(risk.overlay(licensed, baseline, time + 60001), null);
+assert.equal(risk.overlay(live, baseline, time + 900000).length, 7);
+indices.Trade.VIX.time -= 12000;
+assert.equal(risk.expiresAt(licensed), time + 48000);
+assert.equal(risk.overlay(licensed, baseline, time + 48001), null);
+indices.Trade.VIX.time = time;
+const sample = groups.get('2027-01-15 SPX').get(100);
+sample[10] -= 60001;
+assert.equal(risk.analyze({ ...input, licensed: true, indices }).summary.eligible, false);
+assert.equal(risk.analyze(input).summary.eligible, true);
+sample[10] = time;
 const scores = risk.overlay(live, baseline, time);
 assert.equal(scores.length, 7);
 scores.forEach(({ cta, etf, vol, base, score }, i) =>
@@ -166,6 +179,8 @@ const fixture = {
   coverage: { requested: 1, received: 1, priced: 1, valid: 1 },
 };
 assert.equal(jsonChain(fixture).licensed, true);
+assert.equal(jsonChain({ ...fixture, indices }).indices, indices);
+assert.equal(jsonChain({ ...fixture, indices, source: 'dxfeed-demo' }).indices, undefined);
 fixture.coverage.requested = 2;
 assert.throws(() => jsonChain(fixture));
 global.SpxRisk = risk;

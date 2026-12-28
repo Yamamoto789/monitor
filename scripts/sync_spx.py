@@ -1,4 +1,4 @@
-"""Fetch personal quotes locally. Keys stay with the official client."""
+"""Fetch personal quotes locally. Credentials stay on the collecting host."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from tempfile import NamedTemporaryFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from data_sources import dxfeed_demo, occ, spx_chain
+from data_sources import dxfeed_demo, dxfeed_live, occ, spx_chain
 from market_calendar import is_us_session
 
 
@@ -36,9 +36,13 @@ def save(snapshot: dict, path: Path) -> None:
             temp.unlink(missing_ok=True)
 
 
-def sync(mode: str, verify: bool) -> None:
+def sync(mode: str, verify: bool, feed: dxfeed_live.LiveFeed | None = None) -> None:
     now = datetime.now(timezone.utc)
-    if mode == "dx-demo":
+    if mode == "dx-live":
+        if feed is None:
+            raise spx_chain.ChainError("缺少 dxFeed 授權連線")
+        result = feed.snapshot()
+    elif mode == "dx-demo":
         result = dxfeed_demo.fetch_chain(strict=verify)
     elif mode == "inventory":
         result = spx_chain.inventory(occ.fetch_series(), datetime.now(timezone.utc))
@@ -68,7 +72,7 @@ def sync(mode: str, verify: bool) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("inventory", "eod", "snapshot", "dx-demo"))
+    parser.add_argument("mode", choices=("inventory", "eod", "snapshot", "dx-demo", "dx-live"))
     parser.add_argument(
         "--verify",
         action="store_true",
@@ -78,9 +82,15 @@ def main() -> int:
     args = parser.parse_args()
     if args.mode == "inventory" and args.verify:
         parser.error("inventory 只有 OCC 系列，不支援報價清單比對")
+    feed = None
+    if args.mode == "dx-live":
+        try:
+            feed = dxfeed_live.LiveFeed(os.getenv("DXFEED_HOST", ""), os.getenv("DXFEED_TOKEN", ""))
+        except spx_chain.ChainError as exc:
+            parser.error(str(exc))
     while True:
         try:
-            sync(args.mode, args.verify)
+            sync(args.mode, args.verify, feed)
             if not args.watch:
                 return 0
         except Exception as exc:
@@ -91,7 +101,7 @@ def main() -> int:
                 not os.environ.get("THETADATA_API_KEY") and args.mode in ("snapshot", "eod")
             ):
                 return 1
-        time.sleep(900 if args.mode in ("snapshot", "dx-demo") else 3600)
+        time.sleep({"dx-live": 30, "snapshot": 900, "dx-demo": 900}.get(args.mode, 3600))
 
 
 if __name__ == "__main__":
