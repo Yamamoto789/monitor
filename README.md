@@ -10,7 +10,7 @@
 
 正式評分維持原權重。候選權重與 GEX 試算獨立記錄，不自動取代主模型。歷史回算可能包含修訂後的資料，事前驗證只採實際入庫時已產生的預測。這次凍結代表功能範圍穩定，模型效力仍須累積樣本驗證。
 
-[設定本機歷史收集與查看狀態](#research-agent)　·　[維護與驗收原則](MAINTENANCE.md#freeze)
+**歷史資料由 GitHub Actions 自動收集，無需保持電腦開機。** [查看收集時段與資料範圍](#research-agent)　·　[維護與驗收原則](MAINTENANCE.md#freeze)
 
 ## 快速使用
 
@@ -82,11 +82,11 @@
 
 [總覽](https://yamamoto789.github.io/monitor/#overview)另列時間留出檢驗和候選分數。因子延後一個交易日，目標為其後五日實現波動。先用 504 筆已走完區間的樣本訓練，每 63 個交易日重估一次。2026 年起的留出段固定使用 2025 年底以前的資料擬合。這是回顧性時間切分，研究時已檢視過整段行情。主分數及警報繼續用原權重。
 
-本機收集器保存兩版實際產生的分數與時間。執行 `python3 scripts/evaluate_models.py`，從 SQLite 重算並在現用資料庫旁輸出 `model-study.json`。事前檢驗只取每個觀測日第一次記錄的版本，從寫入 UTC 日期之後的第一個交易日開始。未滿 20 組完整區間時只顯示筆數。
+私有研究排程保存兩版實際產生的分數與入庫時間。事前檢驗只取每個觀測日第一次記錄的版本，從寫入 UTC 日期之後的第一個交易日開始。未滿 20 組完整區間時只顯示筆數。
 
 #### 獨立 GEX 歷史檢驗
 
-- 自算資料採每個交易日收盤前一小時內最後一份合格的完整鏈，需在紐約同日入庫。分開計算原版與加入 Put 絕對曝險占比的結果。請在允許儲存資料的前提下運行下方本機收集器。
+- 自算資料採每個交易日收盤前一小時內最後一份合格的完整鏈，需在紐約同日入庫。分開計算原版與加入 Put 絕對曝險占比的結果。詳見[歷史資料自動收集](#research-agent)。
 - 個人持有的雙邊資料可用 `python3 scripts/evaluate_models.py --split-csv runtime/split.csv`。欄位為 `date,available_at,call_gex,put_gex`，同一天兩側必須採相同單位、覆蓋與時點。available_at 為含時區的 ISO 時間。結果保存於 `runtime/split-study.json`。
 - 只有淨 GEX 時可用 `python3 scripts/evaluate_models.py --net-csv runtime/net.csv`。需 `date,price,gex`，日期遞增，price 為 SPX 收盤。僅以先前 252 筆為基準測試淨值的反向分位，另外產生 `runtime/net-study.json`。淨額無法還原雙邊比重。三組結果均不回寫正式模型。工具不會向外下載或公開第三方 GEX 歷史。
 
@@ -156,7 +156,26 @@ runtime/theta/bin/python -m pip install thetadata==1.0.19
 
 ### 歷史資料自動收集
 
-公開 Demo 的 GitHub Actions 負責更新公開頁面。本機 [LaunchAgent](scripts/research_agent.py) 負責個人研究紀錄，無需開著瀏覽器、監控台或終端機。請在資料使用條件允許本機保存時使用。原始鏈、資料庫、研究報告及日誌不會隨 Git 或 Pages 發布。
+**日常收集由獨立的私有 GitHub Actions 工作流程執行。** 本機自動排程已停用。關機、休眠或關閉瀏覽器都不影響雲端收集。既有本機 SQLite 紀錄保留在原處，兩邊的資料不會自動同步或合併。
+
+| 工作 | 預定時間（紐約） | 私有紀錄 |
+|---|---|---|
+| SPX／SPXW | 交易日 09:47 起約每 15 分鐘，12:56 及 15:56 另查收盤時段 | OCC 合約與未平倉量、dxFeed 延遲買賣價、定價曲線、IV、Gamma 與 GEX 重算結果 |
+| 七因子與擴充模型 | 每日 08:26、18:26 | 可回填的日線、分數修訂、事前預測及資料品質 |
+| 驗證報告 | 隨每日兩輪模型更新 | 合格 GEX 日數、事前預測筆數及已走完的驗證區間 |
+
+**如何解讀時間**　排程會依實際啟動時間、假日和提早收盤日曆判斷是否收集，並略過已完成的時段。GitHub 可能延後或略過排程，dxFeed 測試報價本身另有約 15 分鐘延遲。每日 GEX 檢驗只採紐約同日入庫、報價時間在收盤前一小時內的最後一份合格快照。漏掉的盤中快照保留缺口，回填日線不計為事前預測。
+
+**公開範圍**　[公開建置流程](.github/workflows/market-pages.yml)更新 GitHub Pages 的公開指標與 C1 合約目錄。網頁由瀏覽器直接查詢報價，合約範圍可能與研究用的 OCC 清單不同。雲端保存的原始報價、逐筆研究紀錄及驗證報告僅供私有倉庫成員存取，不隨本專案或 Pages 發布。複製公開倉庫不會啟用私有工作流程。
+
+#### 選用的本機研究工具
+
+可在專案根目錄執行 `python3 -B scripts/collect_research.py --status` 查閱本機舊資料，或用 `python3 -B scripts/evaluate_models.py` 從 SQLite 重算並在資料庫旁輸出 `model-study.json`。這些指令只讀取本機觀測，不會啟動背景排程。
+
+<details>
+<summary>自行建立本機歷史庫或重新啟用 macOS 排程</summary>
+
+僅在資料使用條件允許儲存時使用。已有雲端排程的維護者通常無需安裝 [LaunchAgent](scripts/research_agent.py)。
 
 **在 macOS 首次安裝或更新收集程式**　需要 Python 3.10 以上、Node.js 18 以上和 curl。在此專案根目錄執行下列指令。首次安裝前先關閉舊的手動收集程序及監控台，避免同時寫入舊庫。安裝後可重新開啟監控台。
 
@@ -174,8 +193,6 @@ python3 -B scripts/collect_research.py --status
 | 本機擴充版 | 每 12 小時 | 更新現有機械性資金流模型，記錄可用的分數、成分與來源。 |
 | 驗證報告 | 每 6 小時 | 重算 `model-study.json`，列出合格 GEX 日數、事前預測筆數及已走完的驗證區間。 |
 
-線上報價鏈使用 C1 目錄，本機歷史沿用 OCC 清單，合約範圍可能不同。延遲行情按原始報價時間歸檔，不能當成精確收盤價。只有同日寫入、報價時間位於收盤前一小時且符合品質條件的最後一份快照才進入每日 GEX 檢驗。未滿 20 筆完整區間的比較僅列筆數。
-
 **怎麼檢查**　`--status` 第一行是現用 SQLite 路徑。各表依序列出不同觀測時間數、首末觀測及含修訂的總筆數。排程狀態的 `checked` 是最近檢查時間，`success` 是工作成功時間，`result.observed` 是資料日期或報價時間，三者可能不同。相同內容不重複入庫。資料源出錯會保留上次成功結果並列出 `error`，同一交易時段可再試，其他工作失敗後約 30 分鐘重試。可用空間低於 4 GiB 時排程暫停並標示 `low_disk`，不自動清除歷史。
 
 ```sh
@@ -186,7 +203,9 @@ python3 -B scripts/evaluate_models.py
 
 首次安裝會將舊的 `runtime/research.sqlite3` 複製到使用者的 `~/Library/Application Support/Macro Monitor/runtime/`，校驗後保留舊庫作備份。專案中的 `runtime/research-agent/` 指向現用資料目錄。後續重新安裝只更新執行檔與設定，不覆寫歷史。使用 `python3 -B scripts/research_agent.py uninstall` 停用登入排程，資料及指向現用資料庫的連結會保留。
 
-**手動使用**　未安裝排程時資料仍在 `runtime/`。可用 `python3 -B scripts/collect_research.py --live` 手動取一次，或用 `--watch` 前景連續收集，Ctrl+C 停止。不必同時運行兩種模式。無參數會回填日線及處理既有核對檔。以 `--replay` 加上 `--status` 所列的完整 SPX UTC 時間戳可離線重播，`identical` 表示重算結果與入庫時相同。
+**手動使用**　若從未安裝排程，資料會存放在 `runtime/`。可用 `python3 -B scripts/collect_research.py --live` 手動取一次，或用 `--watch` 前景連續收集，Ctrl+C 停止。不必同時運行兩種模式。無參數會回填日線及處理既有核對檔。以 `--replay` 加上 `--status` 所列的完整 SPX UTC 時間戳可離線重播，`identical` 表示重算結果與入庫時相同。
+
+</details>
 
 ### [宏觀流動性](https://yamamoto789.github.io/monitor/#macro)
 
