@@ -6,6 +6,16 @@
 
 這個資料夾是可獨立執行的 Monitor 專案，服務資金流、槓桿、Momentum & Leadership、Market Structure 與宏觀流動性頁面。它使用自己的 `src/`、`config/`、`server.py` 與 `viz/`；這些檔案是從 Option 專案在建立時固定的引擎快照，之後可各自演進。Monitor 執行時不會從 Option 資料夾匯入程式、讀取其快取，或透過 symlink 依賴 Option。
 
+<a id="freeze"></a>
+
+## v1.0 候選版維護範圍
+
+自 2026-12-29 起凍結功能。修復時保留原指標口徑、正式七因子權重、資料時點與缺值處理。模型或資料口徑若有必要更正，需記錄生效版本、受影響樣本與回歸測試，保留舊的事前預測。新增功能或調整正式模型須另行決定。
+
+[本機排程](README.md#research-agent)和公開建置分離。LaunchAgent 的識別碼為 `io.github.Yamamoto789.monitor.research`，安裝位置在使用者的 `~/Library/LaunchAgents/`。背景工作讀取安裝時複製到 Application Support 的程式與設定，避免要求桌面存取權。修改收集程式、Node 路徑或專案設定後重新執行 install。手動停用不刪除資料。排查時先看 `--status`、`research-status.json`，無法啟動再看 `~/Library/Logs/io.github.Yamamoto789.monitor.research.log`。執行完即退出屬正常行為。核對最近一次退出碼及 `checked` 是否持續更新。
+
+驗收要涵蓋正常交易日、假日、提前收盤、夏令時間、重複觸發、上游失敗、低磁碟空間、重裝保留資料與 SQLite 重播。應定期核對 `config/market_holidays.json` 的年份覆蓋。資料庫及外部報價不得加入 Git 或 Pages 發布目錄。
+
 ## 為什麼需要重構
 
 Monitor 是本機單體應用。Python 提供 HTTP API 與金融模型，瀏覽器用原生 JavaScript、HTML 和 CSS 顯示結果，歷史資料保存在本機檔案。最初從 Option 拆出時，部分期權邏輯、資料取得、評分和畫面更新交織在一起。新增功能時若只在其中一條路徑修補，同一份資料就可能產生互相矛盾的結果。

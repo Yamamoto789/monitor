@@ -4,6 +4,14 @@
 
 **[查看市場行情 ↗](https://yamamoto789.github.io/monitor/)**　·　[SPX −2% 情境](https://yamamoto789.github.io/monitor/#stress)　·　[SPX 期權結構](https://yamamoto789.github.io/monitor/#options)　·　[本機啟動](#本機啟動)　·　[模型與維護筆記](MAINTENANCE.md)
 
+## v1.0 候選版 · 功能凍結
+
+**自 2026-12-29 起，維護重點是資料可靠性和事前驗證。** 凍結範圍涵蓋七因子、壓力情境、宏觀流動性、槓桿、動能與板塊輪動、SPX 期權分析及現有五個線上頁面。維護工作限於錯誤修復、資料源相容、歷史收集與回放、測試、安全及必要的技術債清理。新增因子、交易訊號、頁面和架構改寫先暫停。
+
+正式評分維持原權重。候選權重與 GEX 試算獨立記錄，不自動取代主模型。歷史回算可能包含修訂後的資料，事前驗證只採實際入庫時已產生的預測。這次凍結代表功能範圍穩定，模型效力仍須累積樣本驗證。
+
+[設定本機歷史收集與查看狀態](#research-agent)　·　[維護與驗收原則](MAINTENANCE.md#freeze)
+
 ## 快速使用
 
 - **打開即自動查詢 SPX／SPXW**　進入[期權結構](https://yamamoto789.github.io/monitor/#options)，往下看「逐履約價報價」。無需安裝、帳號、金鑰或選檔。**來源約延遲 15 分鐘。** 網頁在前景時預設每 60 秒檢查全鏈，可選 5 或 15 分鐘節省流量。瀏覽器啟用省流量提示時預設 5 分鐘。離開期權頁會停止，返回後重新查詢。按「停止並清除」會暫停至按下「重新同步全鏈」或重新載入網站。
@@ -74,7 +82,7 @@
 
 [總覽](https://yamamoto789.github.io/monitor/#overview)另列時間留出檢驗和候選分數。因子延後一個交易日，目標為其後五日實現波動。先用 504 筆已走完區間的樣本訓練，每 63 個交易日重估一次。2026 年起的留出段固定使用 2025 年底以前的資料擬合。這是回顧性時間切分，研究時已檢視過整段行情。主分數及警報繼續用原權重。
 
-本機收集器保存兩版實際產生的分數與時間。執行 `python3 scripts/evaluate_models.py`，從 SQLite 重算並輸出 `runtime/model-study.json`。事前檢驗只取每個觀測日第一次記錄的版本，從寫入 UTC 日期之後的第一個交易日開始。未滿 20 組完整區間時只顯示筆數。
+本機收集器保存兩版實際產生的分數與時間。執行 `python3 scripts/evaluate_models.py`，從 SQLite 重算並在現用資料庫旁輸出 `model-study.json`。事前檢驗只取每個觀測日第一次記錄的版本，從寫入 UTC 日期之後的第一個交易日開始。未滿 20 組完整區間時只顯示筆數。
 
 #### 獨立 GEX 歷史檢驗
 
@@ -144,17 +152,41 @@ runtime/theta/bin/python -m pip install thetadata==1.0.19
 **如何判斷 ThetaData 覆蓋範圍？** 程式分開請求 SPX 和 SPXW 的所有到期日、履約價和兩側合約。可加 `--verify` 比對 [ThetaData 當日曾報價合約清單](https://docs.thetadata.us/operations/option_list_contracts.html)，需要額外權限。只有完全符合才更新 `eod-verified.json` 或 `snapshot-verified.json`。未核對檔案另存，避免蓋掉已核對的結果。當日從未報價的掛牌合約不在這個核對範圍內。詳見[資料與時效規則](MAINTENANCE.md#spx-公開資料與授權報價)。
 
 
-### 在本機保留與重播研究資料
+<a id="research-agent"></a>
 
-[收集器](scripts/collect_research.py)將歷史日線和模型輸入存入 Git 忽略的 `runtime/research.sqlite3`。本機監控台成功更新擴充版時也會保存分數及來源。以下指令在專案根目錄執行。若需定價或重播期權，須有 Node.js 18 以上，無需安裝 npm 套件。僅在資料使用條件允許本機儲存時收集。
+### 歷史資料自動收集
+
+公開 Demo 的 GitHub Actions 負責更新公開頁面。本機 [LaunchAgent](scripts/research_agent.py) 負責個人研究紀錄，無需開著瀏覽器、監控台或終端機。請在資料使用條件允許本機保存時使用。原始鏈、資料庫、研究報告及日誌不會隨 Git 或 Pages 發布。
+
+**在 macOS 首次安裝或更新收集程式**　需要 Python 3.10 以上、Node.js 18 以上和 curl。在此專案根目錄執行下列指令。首次安裝前先關閉舊的手動收集程序及監控台，避免同時寫入舊庫。安裝後可重新開啟監控台。
 
 ```sh
-python3 scripts/collect_research.py --status
-python3 scripts/collect_research.py --live
-python3 scripts/collect_research.py --watch
+python3 -B scripts/research_agent.py install
+python3 -B scripts/collect_research.py --status
 ```
 
-`--live` 執行一輪，`--watch` 在前景持續執行，約每 15 分鐘查詢 OCC 和延遲報價，每 6 小時重建日線，Ctrl+C 停止。無參數會回填歷史並處理既有核對檔。把 `--status` 所列的 SPX 完整時間戳傳給 `--replay` 即可離線重算並與存檔比對。資料庫保留修訂版本，重複快照不另存，不會自動清除。GitHub Pages 提供公開分數、利率、彙總統計及獨立建置的合約索引，不會帶出本機快照。
+排程在使用者登入時載入，每五分鐘檢查一次到期工作。開機未登入、休眠或離線時可能漏掉盤中資料。恢復後從當前時段繼續，能重新下載的日線會回填，錯過的報價與事前預測保留缺口。
+
+| 本機工作 | 預設週期 | 保存內容 |
+|---|---|---|
+| SPX／SPXW | 紐約交易日 09:45 起，每 15 分鐘一個時段，收盤前最後 5 分鐘另查一次 | OCC 清單與 OI、dxFeed 延遲買賣價、定價曲線、IV／Gamma 覆蓋及 GEX 結果。依專案假日與提早收盤日曆處理。 |
+| 七因子 | 每 6 小時 | 重建可取得的歷史日線、保存修訂，並記錄最新可校準日的原版與候選分數。 |
+| 本機擴充版 | 每 12 小時 | 更新現有機械性資金流模型，記錄可用的分數、成分與來源。 |
+| 驗證報告 | 每 6 小時 | 重算 `model-study.json`，列出合格 GEX 日數、事前預測筆數及已走完的驗證區間。 |
+
+線上報價鏈使用 C1 目錄，本機歷史沿用 OCC 清單，合約範圍可能不同。延遲行情按原始報價時間歸檔，不能當成精確收盤價。只有同日寫入、報價時間位於收盤前一小時且符合品質條件的最後一份快照才進入每日 GEX 檢驗。未滿 20 筆完整區間的比較僅列筆數。
+
+**怎麼檢查**　`--status` 第一行是現用 SQLite 路徑。各表依序列出不同觀測時間數、首末觀測及含修訂的總筆數。排程狀態的 `checked` 是最近檢查時間，`success` 是工作成功時間，`result.observed` 是資料日期或報價時間，三者可能不同。相同內容不重複入庫。資料源出錯會保留上次成功結果並列出 `error`，同一交易時段可再試，其他工作失敗後約 30 分鐘重試。可用空間低於 4 GiB 時排程暫停並標示 `low_disk`，不自動清除歷史。
+
+```sh
+python3 -B scripts/research_agent.py status
+python3 -B scripts/collect_research.py --status
+python3 -B scripts/evaluate_models.py
+```
+
+首次安裝會將舊的 `runtime/research.sqlite3` 複製到使用者的 `~/Library/Application Support/Macro Monitor/runtime/`，校驗後保留舊庫作備份。專案中的 `runtime/research-agent/` 指向現用資料目錄。後續重新安裝只更新執行檔與設定，不覆寫歷史。使用 `python3 -B scripts/research_agent.py uninstall` 停用登入排程，資料及指向現用資料庫的連結會保留。
+
+**手動使用**　未安裝排程時資料仍在 `runtime/`。可用 `python3 -B scripts/collect_research.py --live` 手動取一次，或用 `--watch` 前景連續收集，Ctrl+C 停止。不必同時運行兩種模式。無參數會回填日線及處理既有核對檔。以 `--replay` 加上 `--status` 所列的完整 SPX UTC 時間戳可離線重播，`identical` 表示重算結果與入庫時相同。
 
 ### [宏觀流動性](https://yamamoto789.github.io/monitor/#macro)
 

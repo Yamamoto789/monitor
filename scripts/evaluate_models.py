@@ -56,8 +56,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     result = evaluate(args.net_csv, args.split_csv)
     out = (
-        ROOT
-        / "runtime"
+        (ROOT / "runtime" if args.split_csv or args.net_csv else research_store.DATA)
         / (
             "split-study.json"
             if args.split_csv

@@ -10,7 +10,9 @@ import sqlite3
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-DB = ROOT / "runtime/research.sqlite3"
+AGENT = ROOT / "runtime/research-agent"
+DATA = AGENT.resolve() if AGENT.is_symlink() else ROOT / "runtime"
+DB = DATA / "research.sqlite3"
 
 
 def encode(row: object) -> str:
