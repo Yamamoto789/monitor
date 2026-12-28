@@ -44,6 +44,8 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
         assert.match(name, /^[a-z]+\.(html|js|css|svg|json)$/);
         return route.fulfill({ path: 'docs/' + name });
       });
+    // Keep layout and file tests offline. personal.cjs --direct exercises the live service.
+    await page.route(base + 'series.json', (route) => route.abort());
     const res = page.waitForResponse(base + 'market.json');
     await page.goto(base + '#overview');
     const data = await (await res).json();

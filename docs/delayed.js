@@ -44,10 +44,82 @@ const DelayedTest = (() => {
     return rows;
   }
 
-  async function quotes(names, signal) {
+  function nyDay(now) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    return ['year', 'month', 'day'].map((k) => parts.find((p) => p.type === k).value).join('-');
+  }
+
+  function directory(data, now) {
+    const { date, count, series } = data;
+    const age = Date.parse(nyDay(now)) - Date.parse(date);
+    if (
+      !/^20\d\d-\d\d-\d\d$/.test(date) ||
+      new Date(date).toISOString().slice(0, 10) !== date ||
+      !(age >= 0 && age <= 6 * 86400000) ||
+      !Number.isInteger(count) ||
+      count < 10000 ||
+      count > 60000
+    )
+      throw Error('C1');
+    const rows = new Map(),
+      roots = new Set();
+    let listed = 0;
+    for (const [key, strikes] of Object.entries(series)) {
+      if (!/^SPXW?\d{6}$/.test(key) || !Array.isArray(strikes) || !strikes.length) throw Error('C1');
+      const root = key.slice(0, -6);
+      const expiry = '20' + key.slice(-6, -4) + '-' + key.slice(-4, -2) + '-' + key.slice(-2);
+      if (expiry < date || new Date(expiry).toISOString().slice(0, 10) !== expiry) throw Error('C1');
+      const expired = SpxRisk.settlement(expiry + ' ' + root) <= now;
+      let previous = 0;
+      for (const strike of strikes) {
+        if (!Number.isSafeInteger(strike) || strike <= previous || strike >= 1e8) throw Error('C1');
+        previous = strike;
+        listed += 2;
+        if (expired) continue;
+        roots.add(root);
+        for (const side of ['C', 'P']) {
+          rows.set('.' + key + side + strike / 1000, {
+            option: key + side + String(strike).padStart(8, '0'),
+          });
+        }
+      }
+    }
+    if (listed !== count || roots.size !== 2 || Object.keys(series).length < 30) throw Error('C1');
+    return rows;
+  }
+
+  async function automatic(signal, progress) {
+    let rows, date;
+    try {
+      const response = await fetch('./series.json', {
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      });
+      if (!response.ok || Number(response.headers.get('content-length')) > 1000000) throw Error();
+      const data = await response.json();
+      rows = directory(data, Date.now());
+      date = data.date;
+    } catch {
+      throw Error('C1');
+    }
+    return price(rows, signal, progress, date);
+  }
+
+  async function quotes(names, signal, summary) {
     const response = await fetch('https://demo.dxfeed.com/webservice/rest/events.json', {
       method: 'POST',
-      body: new URLSearchParams({ events: 'Quote', symbols: names.join(','), timeout: '5' }),
+      body: new URLSearchParams({
+        events: summary ? 'Quote,Summary' : 'Quote',
+        symbols: names.join(','),
+        timeout: '5',
+      }),
       cache: 'no-store',
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
@@ -56,42 +128,60 @@ const DelayedTest = (() => {
     });
     if (!response.ok) throw Error();
     const payload = await response.json();
-    if (!['OK', 'TIMED_OUT'].includes(payload.status) || !payload.Quote) throw Error();
-    return payload.Quote;
+    if (!['OK', 'TIMED_OUT'].includes(payload.status)) throw Error();
+    return payload;
   }
 
   async function request(file, signal, progress) {
     const now = Date.now();
-    const day = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(ms);
     if (
       !file.size ||
       file.size > 12000000 ||
-      day(file.lastModified) !== day(now) ||
+      nyDay(file.lastModified) !== nyDay(now) ||
       file.lastModified > now + 60000
     )
       throw Error('OCC_DATE');
     const rows = inventory(await file.text(), now);
     if (!rows.size) throw Error();
+    return price(rows, signal, progress);
+  }
+
+  function usable(name, quote, summary, requireOI) {
+    return (
+      quote?.eventSymbol === name &&
+      Number.isFinite(quote.bidPrice) &&
+      Number.isFinite(quote.askPrice) &&
+      quote.bidPrice >= 0 &&
+      quote.askPrice > 0 &&
+      quote.bidPrice <= quote.askPrice &&
+      [quote.bidTime, quote.askTime].every(
+        (t) => Number.isSafeInteger(t) && t > 0 && t <= Date.now() + 5000,
+      ) &&
+      (!requireOI ||
+        (summary?.eventSymbol === name &&
+          Number.isSafeInteger(summary.openInterest) &&
+          summary.openInterest >= 0))
+    );
+  }
+
+  async function price(rows, signal, progress, directoryDate) {
     const names = Array.from(rows.keys());
     let latest = 0,
       valid = 0;
     for (let i = 0; i < names.length; i += 4000) {
       const batch = names.slice(i, i + 4000);
-      const events = await quotes(batch, signal);
-      const missing = batch.filter((k) => !events[k]);
-      if (missing.length) Object.assign(events, await quotes(missing, signal));
+      const { Quote: events = {}, Summary: summaries = {} } = await quotes(batch, signal, directoryDate);
+      const complete = (k) => usable(k, events[k], summaries[k], Boolean(directoryDate));
+      const missing = batch.filter((k) => !complete(k));
+      if (missing.length) {
+        const retry = await quotes(missing, signal, directoryDate);
+        Object.assign(events, retry.Quote);
+        Object.assign(summaries, retry.Summary);
+      }
       for (const name of batch) {
         const e = events[name];
-        if (
-          e?.eventSymbol !== name ||
-          !Number.isFinite(e.bidPrice) ||
-          !Number.isFinite(e.askPrice) ||
-          e.bidPrice < 0 ||
-          e.askPrice <= 0 ||
-          e.bidPrice > e.askPrice ||
-          ![e.bidTime, e.askTime].every((t) => Number.isSafeInteger(t) && t > 0 && t <= Date.now() + 5000)
-        )
-          throw Error();
+        if (!complete(name)) throw Error('DX');
+        if (directoryDate) rows.get(name).open_interest = summaries[name].openInterest;
         if (e.bidPrice > 0) valid++;
         latest = Math.max(latest, e.bidTime, e.askTime);
         Object.assign(rows.get(name), {
@@ -106,6 +196,7 @@ const DelayedTest = (() => {
     return new Blob([
       JSON.stringify({
         source: 'dxfeed-demo',
+        directoryDate,
         timestamp: new Date(latest).toISOString(),
         coverage: { requested: rows.size, received: rows.size, priced: rows.size, valid },
         data: { symbol: 'SPX', options: [...rows.values()] },
@@ -134,6 +225,6 @@ const DelayedTest = (() => {
       document.dispatchEvent(new Event('monitor-occ-read'));
     });
   }
-  return { inventory, request, fromExtension };
+  return { inventory, request, fromExtension, directory, automatic, nyDay };
 })();
 if (typeof module !== 'undefined') module.exports = DelayedTest;

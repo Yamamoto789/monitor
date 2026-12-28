@@ -91,21 +91,26 @@ function mountOptions() {
     </div>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
+      <p class="note compact" id="auto-note">免安裝 · 依 Cboe C1 合約目錄，瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>分批查詢延遲買賣價與未平倉量。前景每 15 分鐘更新，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
+      <button class="accent" id="start-direct">重新同步全鏈</button>
+      <button id="clear-chain" class="accent" hidden>停止並清除</button>
+      <p id="file-status" class="note" role="status"></p>
+      <details class="personal"><summary>其他資料來源與本機檔案</summary>
       <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · 支援 dxFeed 延遲測試檔、ThetaData 報價、OCC 清單（僅 OI）及 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
       <p class="note compact">載入 dxFeed 測試檔即可反推 IV、Gamma、GEX，並在七因子與情境分析中對照。離頁僅保留本分頁的彙總結果。<a class="accent" href="http://127.0.0.1:8788/spx-test" target="_blank" rel="noopener noreferrer">已啟動本機監控台？開啟自動試算 ↗</a></p>
       <div id="occ-extension" class="personal" hidden>
         <button class="accent" id="occ-auto">自動同步 OCC 與延遲報價</button>
         <p class="note compact">擴充功能直接向 OCC 取得清單與 OI，再向 dxFeed 查詢代碼。啟用後在本分頁回到期權頁即自動開始，每 15 分鐘更新。停止並清除可取消。</p>
       </div>
-      <p class="note compact" id="occ-install">不想每天選檔？<a class="accent" href="./occ-monitor.zip" download>下載 Chrome 選用擴充套件</a> · <a href="https://github.com/Yamamoto789/monitor#occ-auto">安裝方式與權限</a></p>
-      <details class="personal"><summary>免安裝 · 在瀏覽器測試延遲報價</summary>
+      <p class="note compact" id="occ-install">備用 OCC 來源 · <a class="accent" href="./occ-monitor.zip" download>下載 Chrome 選用擴充套件</a> · <a href="https://github.com/Yamamoto789/monitor#occ-auto">安裝方式與權限</a></p>
+      <details class="personal"><summary>手動選取 OCC 清單</summary>
         <p class="note compact">先<a class="accent" target="_blank" rel="noreferrer" href="https://marketdata.theocc.com/series-search?symbolType=U&amp;symbol=SPX">下載今天的 OCC SPX 清單 ↗</a>，再選取原始文字檔。只將合約代碼送至 <a href="https://kb.dxfeed.com/en/getting-started.html">dxFeed 測試服務</a>，不傳送檔案或持倉量。測試期間每 15 分鐘更新延遲買賣價，清單及 OI 沿用選檔內容，紐約換日後請重新下載。覆蓋率僅相對該檔。</p>
         <label>選取 OCC 清單並開始測試 <input id="occ-test" type="file"></label>
       </details>
+      </details>
       <input type="file" id="contracts" accept=".csv,.json" aria-label="選擇 SPX 報價檔">
       <button id="watch" class="accent" hidden>追蹤報價檔 ↻</button>
-      <button id="clear-chain" class="accent" hidden>停止並清除</button>
-      <p id="file-status" class="note" role="status"></p><div id="chain-risk"></div><div id="chain-view"></div></article>`;
+      <div id="chain-risk"></div><div id="chain-view"></div></article>`;
   connectChain();
   if (riskSummary) $('#clear-chain').hidden = false;
 }
@@ -389,6 +394,7 @@ function jsonChain(snapshot) {
     origin,
     dx,
     licensed,
+    directoryDate: snapshot.directoryDate,
     local: snapshot.local_baseline,
     priced,
     zeroBid,
@@ -408,7 +414,8 @@ function readChain(text) {
   return { groups, time: Date.parse(stamp.replace(/ EDT$/i, ' -0400').replace(/ EST$/i, ' -0500')) };
 }
 
-let releaseChain;
+let releaseChain,
+  directPaused = false;
 function connectChain(localSource) {
   const input = $('#contracts'),
     watch = $('#watch'),
@@ -440,7 +447,9 @@ function connectChain(localSource) {
     setSummary(null);
     controller = new AbortController();
     const current = version;
-    let nextCheck = 0;
+    const direct = source === directSource;
+    let nextCheck = 0,
+      lastDirectory = '';
     clear.hidden = false;
     async function update() {
       if (reading || current !== version || !zone.isConnected || document.hidden) return;
@@ -482,8 +491,14 @@ function connectChain(localSource) {
         const roots = [...new Set([...groups.keys()].map((key) => key.split(' ')[1]))].sort();
         const scope = roots.length === 1 ? '僅 ' + roots[0] + '，缺另一系列' : 'SPX + SPXW';
         if ((theta || inventory || chain.dx) && roots.length !== 2) throw Error();
+        if (direct && (!chain.directoryDate || chain.directoryDate < lastDirectory)) throw Error('C1');
+        const directory = direct
+          ? 'C1 目錄 ' +
+            chain.directoryDate +
+            (chain.directoryDate < DelayedTest.nyDay(Date.now()) ? '（沿用較早目錄）' : ' ')
+          : 'OCC 清單';
         const quality = chain.dx
-          ? `${chain.licensed ? '來源清單' : 'OCC 清單'}中有買賣價 ${fmt(chain.priced, 0)} / ${fmt(chain.count, 0)} · 有效雙向報價 ${fmt(valid, 0)} · 零買價 ${fmt(chain.zeroBid, 0)} · 至少一側超過 30 分鐘 ${fmt(chain.old, 0)}（*）`
+          ? `${chain.licensed ? '來源清單' : directory}中有買賣價 ${fmt(chain.priced, 0)} / ${fmt(chain.count, 0)} · 有效雙向報價 ${fmt(valid, 0)} · 零買價 ${fmt(chain.zeroBid, 0)} · 至少一側超過 30 分鐘 ${fmt(chain.old, 0)}（*）`
           : inventory
             ? `${fmt(chain.count, 0)} 份合約`
             : `有效雙向報價 ${fmt(valid, 0)} / ${fmt(chain.count ?? total, 0)} · ${verified ? '檔案標示已核對同日報價清單' : '未核對全市場清單'}`;
@@ -504,18 +519,25 @@ function connectChain(localSource) {
         renderChain(zone, chain, result?.series);
         setSummary(result?.summary);
         lastTime = time;
+        if (direct) lastDirectory = chain.directoryDate;
       } catch (error) {
-        if (current === version)
-          status.textContent =
-            error.message === 'OCC_READ'
-              ? 'OCC 自動同步失敗，請核對擴充功能或改用下方選檔。' + caption
-              : error.message === 'OCC_DATE'
-                ? '請重新下載並選取紐約當日的 OCC 原始清單。前次報價未更新。'
-                : caption
-                  ? '更新失敗，保留前次 · ' + caption
-                  : localSource
-                    ? '無法取得完整測試鏈。請檢查網路或稍後重試，未以估算值填補。'
-                    : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
+        if (current !== version) return;
+        if (direct) {
+          const reason =
+            error.message === 'C1' ? 'C1 合約目錄過期或無法讀取' : '未取得完整的延遲報價與未平倉量';
+          status.textContent = reason + '，15 分鐘後重試。' + (caption ? '保留前次 · ' + caption : '');
+          return;
+        }
+        status.textContent =
+          error.message === 'OCC_READ'
+            ? 'OCC 自動同步失敗，請核對擴充功能或改用下方選檔。' + caption
+            : error.message === 'OCC_DATE'
+              ? '請重新下載並選取紐約當日的 OCC 原始清單。前次報價未更新。'
+              : caption
+                ? '更新失敗，保留前次 · ' + caption
+                : localSource
+                  ? '無法取得完整測試鏈。請檢查網路或稍後重試，未以估算值填補。'
+                  : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
       } finally {
         if (current === version) reading = false;
       }
@@ -551,6 +573,7 @@ function connectChain(localSource) {
   }
   const auto = $('#occ-auto');
   const cancelAuto = () => {
+    directPaused = true;
     try {
       sessionStorage.removeItem('auto-occ');
     } catch {}
@@ -582,16 +605,30 @@ function connectChain(localSource) {
     }
   };
   const occInput = $('#occ-test');
+  function progress(signal) {
+    return (done, total) => {
+      if (!signal.aborted) status.textContent = '分批核對延遲報價 · ' + fmt(done, 0) + ' / ' + fmt(total, 0);
+    };
+  }
+  function directSource(signal) {
+    return DelayedTest.automatic(signal, progress(signal));
+  }
+  function startDirect() {
+    cancelAuto();
+    directPaused = false;
+    input.value = '';
+    connect('自動同步 · OI 與買賣價來自 dxFeed', directSource, 900000);
+    status.textContent = '正在核對 C1 合約目錄與延遲報價，首次約需半分鐘…';
+  }
+  $('#start-direct').onclick = startDirect;
   function startTest(file) {
     input.value = '';
+    directPaused = true;
     connect(
       file ? '個人連線測試 · OI 來自所選檔案' : '個人連線測試 · OCC 自動同步',
       async (signal) => {
         const batch = file ?? (await DelayedTest.fromExtension(signal));
-        return DelayedTest.request(batch, signal, (done, total) => {
-          if (!signal.aborted)
-            status.textContent = '逐批測試延遲報價 · ' + fmt(done, 0) + ' / ' + fmt(total, 0);
-        });
+        return DelayedTest.request(batch, signal, progress(signal));
       },
       900000,
     );
@@ -624,9 +661,12 @@ function connectChain(localSource) {
     }
   }
   if (!url) {
-    status.textContent = '本站未取得全鏈公開轉播授權。可直接查看 Cboe，或選擇本機同步檔。';
+    if (directPaused) status.textContent = '自動更新已暫停。按「重新同步全鏈」恢復。';
+    else startDirect();
     return;
   }
+  $('#auto-note').textContent =
+    '授權公開來源 · 每 15 分鐘檢查。按「重新同步全鏈」切換為 C1 與 dxFeed 延遲測試。';
   connect(
     '授權公開來源 · 每 15 分鐘檢查',
     async () => {

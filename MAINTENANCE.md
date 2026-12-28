@@ -130,7 +130,9 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 
 #### 個人連線測試和授權來源
 
-[個人測試](docs/delayed.js)只在訪客選擇原始 OCC Series Search 檔後發動，直接向 dxFeed 發送 Quote 查詢，含每批最多 4,000 個合約代碼。前景每 15 分鐘更新，缺漏重試一次，仍缺少時保留上一輪。切換資料源或離頁時取消。紐約換日須重新下載清單。原始 OI 與報價不會隨 Pages 發布。
+[合約索引建置器](scripts/build_series.py)下載 [Cboe C1 All Series 參照檔](https://cdn.cboe.com/resources/release_notes/2024/Cboe-Updates-Options-Symbol-Reference-and-Equities-Symbols-Traded-File-URLs.pdf)，按 Last-Modified 的紐約日期標示版本。檢查 SPX 與 SPXW、到期日、重複與缺邊後，將兩側共同的千分之一點整數履約價寫入 Pages 的 series.json。下載或驗證失敗時沿用上次部署的索引，保留原日期。超過六個日曆日則停用該索引，其他面板仍可用。
+
+[瀏覽器連線](docs/delayed.js)在期權頁自動啟動。排除已結算系列後直接向 dxFeed 測試端點查詢 Quote 和 Summary.openInterest。每批最多 4,000 個合約代碼，前景每 15 分鐘重讀索引與報價。缺漏或無效資料補查一次，仍缺少時保留上一輪，目錄日期或最新報價時間倒退也不替換。手動 OCC 檔與擴充功能模式使用 OCC 的 OI，只查 Quote。切換資料源或離頁時取消。原始 OI 與報價不會隨 Pages 發布。使用 `node tests/direct.cjs` 離線測試計時與失敗路徑，`node tests/personal.cjs --direct --online` 驗證無擴充功能的正式站。
 
 若已有明確公開再分發權，可設定 `SPX_PUBLIC_FEED_URL`。一般 CSV／JSON 沿用展示模式。若需完整試算，JSON 的 `source` 須為 `licensed-spx-v1`，`timestamp` 是全鏈最新一側 UTC ISO 時間，`data.symbol` 為 SPX，`data.options` 含兩個根代碼的逐約記錄。每筆包括 OCC 格式的 `option`、`open_interest`、`bid`、`ask`、Unix 毫秒的 `bid_time` 和 `ask_time`。另附 `coverage`，其 `requested`、`received`、`priced` 必須等於唯一合約數，`valid` 等於正買價的有效雙向筆數。來源需自行驗證清單，格式標記無法證明授權或全市場覆蓋。公開更新通道拒收個人 dxFeed 測試檔。
 

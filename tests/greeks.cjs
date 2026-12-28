@@ -116,3 +116,18 @@ assert.equal(inventory(lines, time).get('.SPXW270115P7100.125').open_interest, 3
 assert.throws(() => inventory(lines.replace('SPXW', 'XSP'), time));
 assert.throws(() => inventory(lines.replace('7100', '-100'), time));
 console.log('Curve, OTM smile, licensed schema and OCC direct test parser OK');
+
+const { directory } = require('../docs/delayed.js');
+const c1Series = {};
+for (let i = 1; i <= 30; i++) {
+  const key = (i === 15 ? 'SPX' : 'SPXW') + '2701' + String(i).padStart(2, '0');
+  c1Series[key] = Array.from({ length: 170 }, (_, j) => 7000125 + j * 5000);
+}
+const catalog = { date: '2026-12-28', count: 10200, series: c1Series };
+const ref = Date.parse('2026-12-28T15:00Z');
+assert.equal(directory(catalog, ref).get('.SPX270115C7000.125').option, 'SPX270115C07000125');
+assert.throws(() => directory({ ...catalog, count: 10202 }, ref));
+assert.throws(() => directory(catalog, ref + 7 * 86400000));
+c1Series.SPX270115[1] = c1Series.SPX270115[0];
+assert.throws(() => directory(catalog, ref));
+console.log('C1 symbol conversion, size, age and duplicate checks OK');

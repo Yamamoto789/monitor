@@ -22,10 +22,12 @@ const file = 'runtime/spx/dx-demo-verified.json';
       assert.match(name, /^[a-z]+\.(js|css|html|json|svg)$/);
       return route.fulfill({ path: 'docs/' + name });
     });
+    // Replay at receipt time, before the one-hour overlay cutoff.
+    const data = JSON.parse(fs.readFileSync(file));
+    await page.clock.setFixedTime(new Date(data.received_at ?? data.timestamp));
     await page.goto(base + '?v=gex1#options');
     await page.locator('#equivalent table').waitFor();
     offline = true;
-    const data = JSON.parse(fs.readFileSync(file));
     await page.locator('#contracts').setInputFiles(file);
     const status = page.locator('#file-status');
     await status.filter({ hasText: 'dxFeed' }).waitFor();

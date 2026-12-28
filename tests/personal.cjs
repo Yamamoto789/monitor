@@ -1,7 +1,8 @@
-// Opt-in live integration test: pass the current OCC Series Search text file.
+// Opt-in live integration test: use --direct for the default C1 flow, --extension or an OCC file for backups.
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const online = process.argv.includes('--online');
+const direct = process.argv.includes('--direct');
 const extension = process.argv.includes('--extension');
 const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'https://monitor.test/';
 (async () => {
@@ -26,7 +27,7 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       const r = route.request();
       if (r.url() === 'https://demo.dxfeed.com/webservice/rest/events.json') {
         const args = new URLSearchParams(r.postData());
-        assert.equal(args.get('events'), 'Quote');
+        assert.equal(args.get('events'), direct ? 'Quote,Summary' : 'Quote');
         assert.deepEqual([...args.keys()], ['events', 'symbols', 'timeout']);
         assert.ok(
           args
@@ -38,22 +39,31 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
         return route.continue();
       }
       if (!r.url().startsWith(base) || r.method() !== 'GET') return route.abort();
+      if (!direct && r.url() === base + 'series.json') return route.abort();
       if (online) return route.continue();
       const file = new URL(r.url()).pathname.slice(new URL(base).pathname.length) || 'index.html';
       assert.match(file, /^[a-z]+\.(html|js|css|json|svg)$/);
       return route.fulfill({ path: 'docs/' + file });
     });
-    await page.goto(base + '?study=2#options');
+    await page.goto(base + '#options');
     await page.locator('#equivalent table').waitFor();
-    assert.equal(count, 0);
-    if (extension) await page.locator('#occ-auto').click({ timeout: 7000 });
-    else await page.locator('#occ-test').setInputFiles(process.argv[2]);
+    if (!direct) {
+      assert.equal(count, 0);
+      await page.locator('#quotes > details > summary').click();
+      if (extension) await page.locator('#occ-auto').click({ timeout: 7000 });
+      else await page.locator('#occ-test').setInputFiles(process.argv[2]);
+    }
     await page.waitForFunction(
-      () => document.querySelector('#file-status').textContent.match(/失敗|無法|重新下載|最新一側/),
+      () => document.querySelector('#file-status').textContent.match(/失敗|重試|重新下載|最新一側/),
       null,
       { timeout: 160000 },
     );
     console.log(count, await page.locator('#file-status').innerText());
+    assert.ok(count > 0);
+    if (direct) {
+      const text = await page.locator('#file-status').innerText();
+      assert.match(text, /C1 目錄 .*中有買賣價 ([0-9,]+) \/ \1 ·/);
+    }
     await page.locator('#expiry-risk').waitFor({ timeout: 3000 });
     console.log((await page.locator('#chain-risk').innerText()).slice(0, 410));
     assert.match(await page.locator('#chain-risk').innerText(), /美債期限插值/);

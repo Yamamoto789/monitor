@@ -6,19 +6,18 @@
 
 ## 快速使用
 
-- **免每日選檔**　[Chrome 選用擴充功能](#occ-auto)可在期權頁自動同步 OCC 清單及延遲測試報價，免帳號、免 Python。使用手動模式可略過安裝。
-
-- **只用瀏覽器看延遲報價**　到[期權結構](https://yamamoto789.github.io/monitor/#options)展開「免安裝」，用[官方連結下載 OCC 清單](https://marketdata.theocc.com/series-search?symbolType=U&symbol=SPX)，選取原始文字檔。若瀏覽器直接顯示文字，可另存純文字。頁面會直接向 [dxFeed 測試服務](https://kb.dxfeed.com/en/getting-started.html)分批查詢合約代碼。無需本機伺服器、帳號或金鑰。測試開始後前景每 15 分鐘更新買賣價，離開期權頁即停止。OI 和合約範圍沿用所選清單，跨紐約日期須重選。程式只檢查檔案修改日期，無法驗證清單交易日或是否漏列當日新合約。清單和 OI 不會上傳。
-- **自動更新清單和報價**　[本機測試頁](#spx-sync)可一併更新兩者。線上站未取得公開再分發授權，不託管完整報價。個人測試服務的可用性不受保證。
+- **打開即自動查詢 SPX／SPXW**　進入[期權結構](https://yamamoto789.github.io/monitor/#options)，往下看「逐履約價報價」。無需安裝、帳號、金鑰或選檔。首次約需半分鐘。網頁在前景時每 15 分鐘重查，離開期權頁會停止，返回後重新查詢。按「停止並清除」會暫停至按下「重新同步全鏈」或重新載入網站。
+- **看懂覆蓋率**　合約範圍依畫面標示日期的 [Cboe C1 系列目錄](https://cdn.cboe.com/resources/release_notes/2024/Cboe-Updates-Options-Symbol-Reference-and-Equities-Symbols-Traded-File-URLs.pdf)，排除已結算系列。瀏覽器直接向 [dxFeed REST 測試服務](https://demo.dxfeed.com/webservice/rest-demo.jsp)分批查詢延遲 Bid、Ask 和 OI。報價時間為全鏈最新一側，星號標出超過 30 分鐘的報價。零買價、有效雙向報價與 IV 可解數量分列。目錄可能尚未收錄盤中新掛牌合約。
+- **備用方式**　展開「其他資料來源與本機檔案」，可改用 [OCC 原始清單](https://marketdata.theocc.com/series-search?symbolType=U&symbol=SPX)、[選用擴充功能](#occ-auto)或[本機同步](#spx-sync)。選擇 OCC 清單時只更新買賣價，OI 沿用該檔，跨紐約日期須重選。
 - **比較七因子與歷史結果**　[資金總覽](https://yamamoto789.github.io/monitor/#overview)下方顯示歷史檢驗。展開本機監控台的「七因子共同基準」可直接讀取同一份公開分數。面板優先匹配同日，無法匹配時列出各自日期並隱藏差額。本機擴充版另用 SPY 成交、更多證券、FINRA 與 CFTC，缺項會重分配權重。
 
 <a id="occ-auto"></a>
 
-### 自動同步 OCC 與延遲報價
+### 備用來源 · 選用 OCC 擴充功能
 
 1. 下載 [Macro Monitor OCC 擴充套件](https://yamamoto789.github.io/monitor/occ-monitor.zip)並解壓縮。已有專案時可直接使用 [extension/occ](extension/occ)。
 2. 在 Chrome 開啟 `chrome://extensions`，啟用開發人員模式，按「載入未封裝項目」，選取含有 manifest.json 的資料夾。此為自行載入版，沒有發布到 Chrome 線上應用程式商店。
-3. 重新整理[期權頁](https://yamamoto789.github.io/monitor/#options)，按「自動同步 OCC 與延遲報價」。前景每 15 分鐘更新。離開期權頁會暫停，在同分頁返回會繼續。按「停止並清除」或切換檔案可取消自動模式。可在擴充功能頁停用或移除。
+3. 重新整理[期權頁](https://yamamoto789.github.io/monitor/#options)，展開「其他資料來源與本機檔案」，按「自動同步 OCC 與延遲報價」。前景每 15 分鐘更新。離開期權頁會暫停，在同分頁返回會繼續。按「停止並清除」或切換檔案可取消自動模式。可在擴充功能頁停用或移除。
 4. 查看逐約報價、定價覆蓋率及 IV 曲面，再開啟總覽或情境分析。
 
 套件的內容指令碼只匹配此專案的正式網站，背景服務只向 [OCC 批次查詢](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing)發送固定 SPX 查詢，不收任意網址，不帶帳號資訊。網頁取得清單後，直接向 [dxFeed](https://kb.dxfeed.com/en/getting-started.html)查詢合約代碼。GitHub Pages 不轉播買賣價，不提供正式行情授權。訪客端測試不會寫入本機 SQLite。
@@ -29,13 +28,14 @@
 
 | 資料 | 更新頻率與讀法 |
 |---|---|
+| SPX／SPXW 逐約延遲測試 | C1 目錄隨部署更新。瀏覽器每 15 分鐘重新讀取目錄及向 dxFeed 查詢行情，僅供個人整合測試。服務可用性與延遲不保證，Pages 不轉播報價和持倉量。 |
 | [GammaTape](https://gammatape.com/gex-widget) | 可切換 SPX、SPY、QQQ、NDX。供應商元件盤中約每 15 分鐘更新，休市顯示最近一次資料。0DTE Gamma 和 GEX 是第三方估算，不提供完整逐筆報價鏈。 |
 | [S&P 500 經 FRED 提供](https://fred.stlouisfed.org/series/SP500) | S&P Dow Jones Indices LLC 的日收盤資料用於計算公開版壓力分數。走勢圖保留 126 個觀測日，另發布期間較長的回測統計。觀測日可能落後最近收盤。 |
 | [美國財政部](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve) | 每日 2、10、30 年期美債殖利率，保留 126 個觀測日。10 年減 2 年的利差以基點顯示。 |
 | 聯準會 H.4.1 | 每週三的總資產 [WALCL](https://fred.stlouisfed.org/series/WALCL) 減財政部帳戶 [WDTGAL](https://fred.stlouisfed.org/series/WDTGAL) 與其他逆回購 [WLRRAOL](https://fred.stlouisfed.org/series/WLRRAOL)，再換算成十億美元。此淨流動性代理值保留 52 週。原始資料來自 Board of Governors of the Federal Reserve System (US)，經 St. Louis Fed 的 FRED 取得。 |
 | [CFTC TFF](https://www.cftc.gov/dea/newcot/FinFutWk.txt) | 每週期貨持倉，涵蓋 S&P 500、Nasdaq-100、道瓊及 VIX。淨口數為多頭減空頭。 |
 
-[GitHub Actions](https://github.com/Yamamoto789/monitor/actions/workflows/market-pages.yml) 預定每日 UTC 01:23、12:23、18:23、22:23 檢查六組資料（美債、聯準會、純期貨、期貨與選擇權合併報告、四因子價格模型及七因子模型）。排程可能延遲。檢核失敗時優先沿用該組上次通過驗證的資料並標記，沒有可用值時顯示「—」。全部失敗則保留原站。GammaTape 直接在瀏覽器載入，網站不保存其報價。
+[GitHub Actions](https://github.com/Yamamoto789/monitor/actions/workflows/market-pages.yml) 預定每日 UTC 01:23、12:23、13:23、18:23、22:23 檢查 C1 目錄與六組資料（美債、聯準會、純期貨、期貨與選擇權合併報告、四因子價格模型及七因子模型）。排程可能延遲。檢核失敗時優先沿用該組上次通過驗證的資料並標記，沒有可用值時顯示「—」。全部失敗則保留原站。GammaTape 直接在瀏覽器載入，網站不保存其報價。
 
 ## 如何讀五個頁面
 
@@ -83,7 +83,7 @@
 
 #### 加入報價鏈的七因子試算
 
-在[期權結構](https://yamamoto789.github.io/monitor/#options)選取[本機同步](#spx-sync)產生的 `dx-demo-verified.json`，即可逐約查看年化 IV、遠期 Gamma、每 1% 變動的 GEX 及各側報價時間。切到[總覽](https://yamamoto789.github.io/monitor/#overview)或[情境分析](https://yamamoto789.github.io/monitor/#stress)可對照原分數與含 GEX 的結果。離開期權頁即停止讀檔，彙總結果只存在當前分頁記憶體內，可隨時清除。公開網站沒有託管或轉播個人報價。
+打開[期權結構](https://yamamoto789.github.io/monitor/#options)等待自動查詢，或選取[本機同步](#spx-sync)產生的 `dx-demo-verified.json`，即可逐約查看年化 IV、遠期 Gamma、每 1% 變動的 GEX 及各側報價時間。切到[總覽](https://yamamoto789.github.io/monitor/#overview)或[情境分析](https://yamamoto789.github.io/monitor/#stress)可對照原分數與含 GEX 的結果。離開期權頁即停止讀檔，彙總結果只存在當前分頁記憶體內，可隨時清除。公開網站沒有託管或轉播個人報價。
 
 - **七因子**　試算時第七項改用原被動賣壓確認分數的 75%，加上 Put 占全部絕對 GEX 的百分比乘以 25%。公開版第七項總權重仍為 10%，其餘六項維持原值。這是未經回測的額外情境，不會替換歷史曲線。
 - **報價範圍**　使用個人延遲測試、dxFeed 測試檔或具備逐側時間與 OI 的授權鏈反推。買價為零、價差過寬、過期或無解的合約保留原報價，估算欄顯示「—」。報價完整度、可解合約數和 OI 覆蓋率分開顯示。
@@ -104,7 +104,7 @@
 - **每週部位**　同日的 [CFTC 合併報告](https://www.cftc.gov/dea/newcot/FinComWk.txt) 減去[純期貨報告](https://www.cftc.gov/dea/newcot/FinFutWk.txt)，得到標普 500 期貨選擇權的期貨等值差額。這與 SPX 指數期權逐約未平倉量不同。日期不一致時不計算差額。
 - **逐履約價**　網站提供 [Cboe 報價鏈入口](https://www.cboe.com/delayed_quotes/spx/quote_table)。目前沒有取得允許公開轉載全鏈的授權。可在瀏覽器內讀取有權使用的 Cboe 格式 CSV 或 JSON，按到期日和履約價查詢 Bid、Ask、未平倉量、IV 和 Gamma。支援檔案存取 API 的瀏覽器可選「追蹤報價檔」，前景每 60 秒讀取同一檔案，由授權軟體提供新快照。選檔本身不會下載市場資料。離開期權頁或按「停止並清除」即停用，檔案不會上傳。
 - **報價時效與範圍**　只計算 Bid 大於零且 Ask 不低於 Bid 的有效雙向報價。以檔案時間標示，超過一天會顯示歷史提示。一般檔案的合約數只代表收到的內容。ThetaData 可選擇核對同日曾出現報價的合約清單，與每份合約都有有效雙向報價是兩件事。買賣報價的網頁統計與本機模型另行篩選 IV、到期時間及成交量的口徑不同。
-- **公開自動源**　僅限有權向所有訪客公開完整內容的 HTTPS CSV 或 JSON。維護者可設定 GitHub Actions 變數 `SPX_PUBLIC_FEED_URL` 並部署。網址會公開，禁止加入金鑰或簽名。來源須允許跨來源讀取，格式見[維護筆記](MAINTENANCE.md#spx-公開資料與授權報價)。期權頁會每 15 分鐘重新檢查，錯誤或時間倒退時保留前次並提示。未設定時停用，不抓取交易所網頁。
+- **公開自動源**　僅限有權向所有訪客公開完整內容的 HTTPS CSV 或 JSON。維護者可設定 GitHub Actions 變數 `SPX_PUBLIC_FEED_URL` 並部署。網址會公開，禁止加入金鑰或簽名。來源須允許跨來源讀取，格式見[維護筆記](MAINTENANCE.md#spx-公開資料與授權報價)。期權頁會每 15 分鐘重新檢查，錯誤或時間倒退時保留前次並提示。未設定時使用 C1 目錄及瀏覽器直連測試。
 
 [![CFTC 標普 500 期貨及選擇權每週報告比較](assets/options.png)](https://yamamoto789.github.io/monitor/#options)
 
@@ -153,7 +153,7 @@ python3 scripts/collect_research.py --live
 python3 scripts/collect_research.py --watch
 ```
 
-`--live` 執行一輪，`--watch` 在前景持續執行，約每 15 分鐘查詢 OCC 和延遲報價，每 6 小時重建日線，Ctrl+C 停止。無參數會回填歷史並處理既有核對檔。把 `--status` 所列的 SPX 完整時間戳傳給 `--replay` 即可離線重算並與存檔比對。資料庫保留修訂版本，重複快照不另存，不會自動清除。GitHub Pages 只會帶出公開分數、利率及彙總統計。
+`--live` 執行一輪，`--watch` 在前景持續執行，約每 15 分鐘查詢 OCC 和延遲報價，每 6 小時重建日線，Ctrl+C 停止。無參數會回填歷史並處理既有核對檔。把 `--status` 所列的 SPX 完整時間戳傳給 `--replay` 即可離線重算並與存檔比對。資料庫保留修訂版本，重複快照不另存，不會自動清除。GitHub Pages 提供公開分數、利率、彙總統計及獨立建置的合約索引，不會帶出本機快照。
 
 ### [宏觀流動性](https://yamamoto789.github.io/monitor/#macro)
 
@@ -193,18 +193,21 @@ Monitor 可獨立運行。頁面中的 Option 連結指向另一個本機服務�
 
 ## 重現線上版與插圖
 
-[資料收集器](scripts/build_market.py) 使用 Python 3.10 以上版本及 curl。它會連網檢查來源，在 docs 產生不納入版本控制的 market.json。線上資料由 [GitHub Actions](.github/workflows/market-pages.yml) 自動產生。直接以 file:// 開啟時會提供正式站連結。
+[資料收集器](scripts/build_market.py) 使用 Python 3.10 以上版本及 curl。它會連網檢查來源，在 docs 產生不納入版本控制的 market.json。[合約索引建置器](scripts/build_series.py) 另產生 series.json，僅含目錄日期、合約數、系列代碼與履約價。線上資料由 [GitHub Actions](.github/workflows/market-pages.yml) 自動產生。直接以 file:// 開啟時會提供正式站連結。
 
 ```sh
 python3 -B scripts/build_market.py
+python3 -B scripts/build_series.py
 python3 -B -m unittest discover -s tests
 python3 -B smoke_standalone.py
 ```
 
-瀏覽器測試需要 Node.js、playwright-core 和 Chrome。前兩項以實際取得的快照檢查本機頁面，另可使用 --online 驗收正式站。--capture 會更新上方四張圖片，期權插圖只截取 CFTC 區塊。
+瀏覽器測試需要 Node.js、playwright-core 和 Chrome。direct.cjs 離線驗證自動更新，personal.cjs --direct --online 會直接向測試服務查詢完整鏈。--capture 會更新上方四張圖片，期權插圖只截取 CFTC 區塊。
 
 ```sh
 node tests/chain.cjs
+node tests/direct.cjs
+node tests/personal.cjs --direct --online
 node tests/demo.cjs --capture
 node tests/market_pages.cjs
 node tests/demo.cjs --online
