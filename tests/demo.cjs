@@ -47,7 +47,7 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
     const res = page.waitForResponse(base + 'market.json');
     await page.goto(base + '#overview');
     const data = await (await res).json();
-    const last = data.pressure.rows.at(-1);
+    const last = data.seven.rows.at(-1);
     console.log(data.checked, last[0], last[1], data.combined?.rows[0][0]);
     const click = async (selector) => {
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -81,13 +81,20 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
             await page.locator('#equivalent').locator('..').screenshot({ path: 'assets/options.png' });
           else await page.screenshot({ path: 'assets/' + tab + '.png', fullPage: true });
         }
-        for (const b of await page.locator('[data-control]').all()) {
+        if (tab === 'overview' || tab === 'stress') {
+          const selectModel = (v) => page.locator('[data-control="模型"][data-value="' + v + '"]');
+          await selectModel(0).click();
+          assert.equal(await page.locator('.factor').count(), 4);
+          await selectModel(1).click();
+          assert.equal(await page.locator('.factor').count(), 7);
+        }
+        for (const b of await page.locator('[data-control]:not([data-control="模型"])').all()) {
           await b.click();
           if (tab === 'stress') {
             const i = Number(await b.getAttribute('data-value')) + 3;
             assert.equal(
               parseFloat(await page.locator('.big').innerText()),
-              Number(last[6 + i * 5].toFixed(1)),
+              Number(last[9 + i * 8].toFixed(1)),
             );
           }
         }
@@ -104,7 +111,7 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
       console.log(width, 'OK');
     }
     await page.route(base + 'market.json', (r) =>
-      r.fulfill({ json: { ...data, pressure: null, combined: null } }),
+      r.fulfill({ json: { ...data, seven: null, combined: null } }),
     );
     await click('#reload');
     await page.locator('#equivalent').filter({ hasText: '暫不計算' }).waitFor();

@@ -12,7 +12,19 @@ const fmt = (v, d = 1) => v.toLocaleString('en-US', { minimumFractionDigits: d, 
 const signed = (v, d = 1) => (v > 0 ? '+' : '') + fmt(v, d);
 const last = (a) => a[a.length - 1];
 const page = () => (Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'market');
-const factorNames = ['CTA 賣壓', '單日跌幅分位', '21 日波動分位', '63 日回撤分位'];
+const priceNames = ['CTA 賣壓', '單日跌幅分位', '21 日波動分位', '63 日回撤分位'];
+const sevenNames = [
+  'CTA 賣壓',
+  'ETF 再平衡',
+  '融資流動性',
+  '動能平倉',
+  '板塊輪動',
+  'ETF 槓桿存量',
+  '被動賣壓確認',
+];
+const weights = [25, 20, 20, 10, 5, 10, 10];
+let seven = 1,
+  factorNames = sevenNames;
 const levels = ['低壓', '中等壓力', '高壓', '極高壓力'];
 const color = (v) => [palette[0], palette[1], palette[2], '#ff8a91'][Math.min(3, Math.floor(v / 25))];
 const tag = (v) =>
@@ -64,7 +76,7 @@ function overview() {
   const v = last(priceHistory);
   return (
     cards(
-      factorNames.map((label, i) =>
+      factorNames.slice(0, 4).map((label, i) =>
         kpi(
           label,
           priceHistory.map((r) => r[i + 2]),
@@ -72,12 +84,17 @@ function overview() {
         ),
       ),
     ) +
-    `<div class="grid split"><article><div class="row"><h2>SPX 價格壓力</h2>${range()}</div>
+    `<div class="grid split"><article><div class="row"><h2>${seven ? '七因子壓力' : 'SPX 價格壓力'}</h2>${range()}</div>
   <div class="key"><span class="big">${fmt(v[1])}<small> / 100</small></span>${tag(v[1])}</div>
   ${plot('價格壓力')}<div class="legend">${legend(palette[0], '綜合分數')}${legend(palette[2], '中線 50')}<span>近 ${period} 個觀測日</span></div></article>
-  <article><h2>壓力來源 · 各 25%</h2>${factorNames.map((n, i) => bar(n, v[i + 2])).join('')}
+  <article class="factors"><h2>壓力來源 · ${seven ? '權重與分數' : '各 25%'}</h2>${factorNames.map((n, i) => bar(seven ? n + ' ' + weights[i] + '%' : n, v[i + 2])).join('')}
+  ${
+    seven
+      ? '<p class="note border">數值為模型分數。ETF 涵蓋 UPRO 和 SPXU，板塊涵蓋七個 Nasdaq 產業指數。</p>'
+      : `
   <p class="note border">CTA 以 21、63、252 日趨勢估算。其餘三項與各自之前 252 個交易日比較，數值越高表示壓力越大。</p>
-  <p class="note compact">這是價格模型，無法直接量測機構交易、槓桿 ETF 再平衡或強制平倉金額。</p></article></div>` +
+  <p class="note compact">這是價格模型，無法直接量測機構交易、槓桿 ETF 再平衡或強制平倉金額。</p>`
+  }</article></div>` +
     explain(
       '如果 SPX 再跌 2%',
       `以上述觀測日收盤為基準，模型分數由 ${fmt(v[1])} 變為 ${fmt(shocks[1][1])}。`,
@@ -131,27 +148,58 @@ function macroView() {
 function paintAnalysis(snapshot, dateLabel) {
   const key = page(),
     weekly = key === 'macro',
-    group = weekly ? 'liquidity' : 'pressure';
+    group = weekly ? 'liquidity' : seven ? 'seven' : 'pressure';
+  factorNames = seven ? sevenNames : priceNames;
+  const chooser = weekly
+    ? ''
+    : `<div class="model-switch">${switches('模型', ['七因子 · 公開版', '四因子 · 價格'], [1, 0], seven)}</div>`;
   const rows = snapshot?.[group]?.rows;
   if (!rows) {
     $('#panel').innerHTML =
-      `<article>${dateLabel(group)} · ${weekly ? '聯準會 H.4.1' : 'SPX 收盤資料'}</article>`;
+      chooser +
+      `<article>${dateLabel(group)} · ${weekly ? '聯準會 H.4.1' : seven ? '七因子需全部資料齊備，可另查四因子價格模型。' : 'SPX 收盤資料'}</article>`;
     return;
   }
   if (weekly) macro = rows.map(([date, a, t, r]) => [(a - t - r) / 1000, a / 1000, t / 1000, r / 1000, date]);
   else {
-    priceHistory = rows.map((r) => r.slice(0, 6));
-    shocks = Array.from({ length: 7 }, (_, i) => [i - 3, ...last(rows).slice(6 + i * 5, 11 + i * 5)]);
+    const stride = factorNames.length + 1;
+    priceHistory = rows.map((r) => r.slice(0, stride + 1));
+    shocks = Array.from({ length: 7 }, (_, i) => [
+      i - 3,
+      ...last(rows).slice(1 + (i + 1) * stride, 1 + (i + 2) * stride),
+    ]);
   }
   const source = weekly
     ? '聯準會 H.4.1 · WALCL / WDTGAL / WLRRAOL'
-    : 'S&P Dow Jones Indices LLC · SPX 收盤模型';
+    : seven
+      ? 'SPX、Nasdaq、VIX、SOFR、IORB 與 ProShares · 共同觀測日'
+      : 'S&P Dow Jones Indices LLC · SPX 收盤模型';
   $('#panel').innerHTML =
-    `<p class="note provenance"><a class="accent" href="https://fred.stlouisfed.org/series/${weekly ? 'WALCL' : 'SP500'}">${source} / FRED ↗</a>　${dateLabel(group)}</p>` +
-    (weekly ? macroView() : key === 'overview' ? overview() : stress());
+    chooser +
+    `<p class="note provenance"><a class="accent" href="${!weekly && seven ? 'https://github.com/Yamamoto789/monitor#seven' : 'https://fred.stlouisfed.org/series/' + (weekly ? 'WALCL' : 'SP500')}">${source} ↗</a>　${dateLabel(group)}</p>` +
+    (weekly ? macroView() : key === 'overview' ? overview() : stress()) +
+    (weekly || !seven
+      ? ''
+      : `<article class="method compact"><h2>七因子怎麼算？</h2>
+    <p class="note compact">公開版沿用本機模型權重，使用日線代理指標。分數衡量壓力，無法直接證明機構交易或強制平倉。</p>
+    <div class="scroll"><table><thead><tr><th>因子</th><th>權重</th><th>資料與算法</th></tr></thead><tbody>${[
+      'SPX 收盤 · 21、63、252 日波動調整趨勢',
+      'UPRO、SPXU 前日資產 × 每日槓桿重設係數 × SPX 報酬，估算賣出額分位',
+      '前一可用日 SOFR 減 IORB 的歷史分位，反映融資壓力',
+      'Nasdaq 七產業 · 過去一年扣除最近一個月的強弱分組',
+      '七產業中動能減速、耗盡或平倉的比例',
+      '兩檔 ETF 的槓桿總曝險分位，未涵蓋全市場融資',
+      'VIX 分位、跌破 50 日均線的產業比例與 ETF 賣壓平均',
+    ]
+      .map((v, i) => `<tr><th>${factorNames[i]}</th><td>${weights[i]}%</td><td>${v}</td></tr>`)
+      .join('')}</tbody></table></div>
+    <p class="note compact">各分位採用先前 252 筆觀測。情境試算只改變 SPX 最後收盤，重算 CTA、ETF 再平衡及其對被動賣壓的影響。其他輸入固定。</p></article>`);
+
   draw();
 }
 function render() {
+  releaseChain?.();
+  releaseChain = undefined;
   const key = page();
   document.querySelectorAll('nav a').forEach((a) => {
     if (a.hash === '#' + key) a.setAttribute('aria-current', 'page');
@@ -254,6 +302,7 @@ document.addEventListener('click', (e) => {
   if (!b?.dataset.control) return;
   const control = b.dataset.control,
     v = +b.dataset.value;
+  if (control === '模型') seven = v;
   if (control === '觀察期') period = v;
   if (control === '漲跌') shock = v;
   if (control === '週數') weeks = v;

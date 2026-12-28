@@ -14,10 +14,12 @@ function mountOptions() {
     </div>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
-      <p class="note compact">完整報價鏈未公開轉載。可選擇有權使用的 Cboe CSV，在瀏覽器內查詢到期日、履約價、買賣價差與未平倉量。檔案不會上傳，離開此頁即清除。</p>
-      <input type="file" id="contracts" accept=".csv" aria-label="選擇 SPX 報價 CSV">
+      <p class="note compact">可讀取有權使用的 Cboe 格式 CSV 或 JSON。追蹤模式只讀取你選定的檔案，由報價軟體更新同一檔案後自動重讀。離開此頁即停止，檔案不會上傳。</p>
+      <input type="file" id="contracts" accept=".csv,.json" aria-label="選擇 SPX 報價檔">
+      <button id="watch" class="accent" hidden>追蹤報價檔 ↻</button>
+      <button id="clear-chain" class="accent" hidden>停止並清除</button>
       <p id="file-status" class="note" role="status"></p><div id="chain-view"></div></article>`;
-  $('#contracts').onchange = importChain;
+  connectChain();
 }
 function paintOptions(snapshot, dateLabel) {
   const futures = snapshot?.positions?.rows[0],
@@ -105,48 +107,194 @@ function parseQuotes(text) {
   }
   return groups;
 }
-async function importChain(event) {
-  const input = event.target,
-    file = input.files[0],
-    zone = $('#chain-view'),
-    status = $('#file-status');
-  zone.replaceChildren();
-  status.textContent = '';
-  if (!file) return;
-  try {
-    if (file.size > 12 * 1024 * 1024) throw Error();
-    const text = await file.text();
-    if (!input.isConnected || file !== input.files[0]) return;
-    const groups = parseQuotes(text);
-    status.textContent = '本機檔案 · ' + csvLine(text.trim().split(/\r?\n/, 2)[1])[0] + ' · 未自動更新';
-    zone.innerHTML = `<div class="row compact"><label>到期日 <select id="expiry"></select></label>
+function renderChain(zone, groups) {
+  const previous = $('#expiry')?.value,
+    target = $('#strike-input')?.value;
+  const scroll = zone.querySelector('.scroll')?.scrollTop;
+  zone.innerHTML = `<div class="row compact"><label>到期日 <select id="expiry"></select></label>
       <label>定位履約價 <input id="strike-input" type="number" min="0" step="any"></label></div>
       <div class="scroll"><table><thead><tr><th>履約價</th>${['Call', 'Put'].map((side) => ['Bid', 'Ask', 'OI', 'IV %', 'Gamma'].map((k) => `<th>${side} ${k}</th>`).join('')).join('')}</tr></thead>
       <tbody id="quotes-body"></tbody></table></div>`;
-    const select = $('#expiry'),
-      search = $('#strike-input');
-    for (const name of [...groups.keys()].sort()) select.add(new Option(name, name));
-    function show() {
-      const group = groups.get(select.value),
-        strikes = [...group.keys()].sort((a, b) => a - b);
-      const target = search.valueAsNumber;
-      const selected = Number.isFinite(target)
-        ? strikes.reduce((a, b) => (Math.abs(a - target) <= Math.abs(b - target) ? a : b))
-        : null;
-      $('#quotes-body').innerHTML = strikes
-        .map(
-          (k) =>
-            `<tr class="${k === selected ? 'chosen' : ''}"><th>${k}</th>${group
-              .get(k)
-              .map((v, i) => `<td>${v === null ? '—' : fmt(v, [2, 2, 0, 2, 6][i % 5])}</td>`)
-              .join('')}</tr>`,
-        )
-        .join('');
-      $('#quotes-body .chosen')?.scrollIntoView({ block: 'nearest' });
-    }
-    select.onchange = search.onchange = show;
-    show();
-  } catch {
-    status.textContent = '無法讀取。請確認是 SPX 配對報價 CSV，欄位完整且小於 12 MiB。';
+  const select = $('#expiry'),
+    search = $('#strike-input');
+  for (const name of [...groups.keys()].sort()) select.add(new Option(name, name));
+  if (groups.has(previous)) select.value = previous;
+  if (target) search.value = target;
+  function show(event) {
+    const group = groups.get(select.value),
+      strikes = [...group.keys()].sort((a, b) => a - b);
+    const target = search.valueAsNumber;
+    const selected = Number.isFinite(target)
+      ? strikes.reduce((a, b) => (Math.abs(a - target) <= Math.abs(b - target) ? a : b))
+      : null;
+    $('#quotes-body').innerHTML = strikes
+      .map(
+        (k) =>
+          `<tr class="${k === selected ? 'chosen' : ''}"><th>${k}</th>${group
+            .get(k)
+            .map((v, i) => `<td>${v === null ? '—' : fmt(v, [2, 2, 0, 2, 6][i % 5])}</td>`)
+            .join('')}</tr>`,
+      )
+      .join('');
+    if (event) $('#quotes-body .chosen')?.scrollIntoView({ block: 'nearest' });
   }
+  select.onchange = search.onchange = show;
+  show();
+
+  if (scroll && select.value === previous) zone.querySelector('.scroll').scrollTop = scroll;
+}
+
+function jsonChain(snapshot) {
+  const { timestamp, data } = snapshot;
+  if (
+    !/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?$/.test(timestamp) ||
+    !['SPX', '_SPX'].includes(data.symbol) ||
+    !Array.isArray(data.options) ||
+    !data.options.length
+  )
+    throw Error();
+  const time = Date.parse(timestamp.replace(' ', 'T') + (/(Z|[+-]\d\d:\d\d)$/.test(timestamp) ? '' : 'Z'));
+  const groups = new Map();
+  for (const record of data.options) {
+    const m = /^(SPXW?)(\d\d)(\d\d)(\d\d)([CP])(\d{8})$/.exec(record.option);
+    if (!m) throw Error();
+    const expiry = `20${m[2]}-${m[3]}-${m[4]}`,
+      strike = Number(m[6]) / 1000;
+    if (new Date(expiry).toISOString().slice(0, 10) !== expiry || !strike) throw Error();
+    const key = expiry + ' ' + m[1];
+    if (!groups.has(key)) groups.set(key, new Map());
+    const group = groups.get(key),
+      pair = group.get(strike) ?? Array(10).fill(null);
+    const { bid, ask, open_interest: oi, iv, gamma } = record;
+    if (
+      [bid, ask, oi, iv, gamma].some((v) => v != null && (!Number.isFinite(v) || v < 0)) ||
+      (oi != null && !Number.isSafeInteger(oi)) ||
+      !Number.isFinite(bid) ||
+      !Number.isFinite(ask) ||
+      bid > ask
+    )
+      throw Error();
+    const offset = m[5] === 'C' ? 0 : 5;
+    if (pair[offset] !== null) throw Error();
+    pair.splice(offset, 5, bid, ask, oi ?? null, iv == null ? null : iv * 100, gamma ?? null);
+    group.set(strike, pair);
+  }
+  return { groups, time };
+}
+function readChain(text) {
+  if (text.trimStart().startsWith('{')) return jsonChain(JSON.parse(text));
+  const groups = parseQuotes(text);
+  const stamp = csvLine(text.trim().split(/\r?\n/, 2)[1])[0]
+    .replace(/^Date:\s*/i, '')
+    .replace(/,\s*/g, ' ');
+  // Require the explicit Eastern offset for ambiguous clock times.
+  if (!/ (EDT|EST)$/i.test(stamp)) throw Error();
+  return { groups, time: Date.parse(stamp.replace(/ EDT$/i, ' -0400').replace(/ EST$/i, ' -0500')) };
+}
+
+let releaseChain;
+function connectChain() {
+  const input = $('#contracts'),
+    watch = $('#watch'),
+    clear = $('#clear-chain');
+  const zone = $('#chain-view'),
+    status = $('#file-status');
+  const url = $('meta[name="spx-public-feed"]')?.content;
+  let timer,
+    version = 0,
+    lastTime = 0,
+    caption = '',
+    reading = false;
+  function reset() {
+    version++;
+    clearInterval(timer);
+    lastTime = 0;
+    caption = '';
+    reading = false;
+    zone.replaceChildren();
+    clear.hidden = true;
+    status.textContent = '';
+  }
+  function connect(label, source, delay) {
+    reset();
+    const current = version;
+    clear.hidden = false;
+    async function update() {
+      if (reading || current !== version || !zone.isConnected || document.hidden) return;
+      reading = true;
+      try {
+        const file = await source();
+        if (!file.size || file.size > 12 * 1024 * 1024) throw Error();
+        const text = await file.text();
+        if (current !== version || !zone.isConnected) return;
+        const { groups, time } = readChain(text);
+        if (!Number.isFinite(time) || time < lastTime || time > Date.now() + 300000) throw Error();
+        let total = 0,
+          valid = 0;
+        for (const group of groups.values())
+          for (const pair of group.values())
+            for (const k of [0, 5]) {
+              if (pair[k] !== null || pair[k + 1] !== null) total++;
+              if (pair[k] > 0 && pair[k + 1] >= pair[k]) valid++;
+            }
+        if (!valid) throw Error();
+        const stale = Date.now() - time > 86400000;
+        caption = `${label} · ${new Date(time).toISOString().slice(0, 19).replace('T', ' ')} UTC · ${groups.size} 組到期系列 · 有效雙向報價 ${fmt(valid, 0)} / ${fmt(total, 0)}${stale ? ' · 超過一天，僅供歷史檢視' : ''}`;
+        status.textContent = caption;
+        if (time !== lastTime) renderChain(zone, groups);
+        lastTime = time;
+      } catch {
+        if (current === version)
+          status.textContent = caption
+            ? '更新失敗，保留前次 · ' + caption
+            : '無法讀取有效 SPX 雙向報價。請核對格式、時間與權限。';
+      } finally {
+        if (current === version) reading = false;
+      }
+    }
+    if (delay) timer = setInterval(update, delay);
+    update();
+  }
+  clear.onclick = () => {
+    reset();
+    input.value = '';
+  };
+  input.onchange = () => {
+    const file = input.files[0];
+    if (file) connect('單次快照', () => file, 0);
+  };
+  watch.hidden = !window.showOpenFilePicker;
+  watch.onclick = async () => {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        multiple: false,
+        types: [{ description: 'SPX', accept: { 'text/csv': ['.csv'], 'application/json': ['.json'] } }],
+      });
+      if (!zone.isConnected) return;
+      input.value = '';
+      connect('本機追蹤 · 每 60 秒檢查', () => handle.getFile(), 60000);
+    } catch (e) {
+      if (e.name !== 'AbortError') status.textContent = '未能開啟檔案。' + caption;
+    }
+  };
+  releaseChain = reset;
+  if (!url) {
+    status.textContent = '尚無授權公開的自動報價鏈。可開啟交易所報價頁，或選取本機檔案。';
+    return;
+  }
+  connect(
+    '授權公開來源 · 每 15 分鐘檢查',
+    async () => {
+      const response = await fetch(url, {
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw Error();
+      return response.blob();
+    },
+    900000,
+  );
 }

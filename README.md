@@ -1,6 +1,6 @@
 # Macro Monitor ｜ 資金與宏觀監控
 
-**如果 SPX 下跌 2%，哪些資金流可能放大賣壓？** 線上版以實際收盤資料重算市場壓力，並列公開期權指標、期貨持倉和美元流動性。本機版另提供槓桿 ETF、動能與資金流模型。
+**如果 SPX 下跌 2%，哪些資金流可能放大賣壓？** 線上版以實際收盤資料重算市場壓力，並列公開期權指標、期貨持倉和美元流動性。總覽及情境分析預設使用公開版七因子，仍可切換至原本的四因子價格模型。
 
 **[查看市場行情 ↗](https://yamamoto789.github.io/monitor/)**　·　[SPX −2% 情境](https://yamamoto789.github.io/monitor/#stress)　·　[SPX 期權結構](https://yamamoto789.github.io/monitor/#options)　·　[本機啟動](#本機啟動)　·　[模型與維護筆記](MAINTENANCE.md)
 
@@ -16,7 +16,7 @@
 | 聯準會 H.4.1 | 每週三的總資產 [WALCL](https://fred.stlouisfed.org/series/WALCL) 減財政部帳戶 [WDTGAL](https://fred.stlouisfed.org/series/WDTGAL) 與其他逆回購 [WLRRAOL](https://fred.stlouisfed.org/series/WLRRAOL)，再換算成十億美元。此淨流動性代理值保留 52 週。原始資料來自 Board of Governors of the Federal Reserve System (US)，經 St. Louis Fed 的 FRED 取得。 |
 | [CFTC TFF](https://www.cftc.gov/dea/newcot/FinFutWk.txt) | 每週期貨持倉，涵蓋 S&P 500、Nasdaq-100、道瓊及 VIX。淨口數為多頭減空頭。 |
 
-[GitHub Actions](https://github.com/Yamamoto789/monitor/actions/workflows/market-pages.yml) 預定每日 UTC 01:23、12:23、18:23、22:23 檢查五組資料（美債、聯準會、純期貨、期貨與選擇權合併報告、股價壓力模型）。排程可能延遲。檢核失敗時優先沿用該組上次通過驗證的資料並標記，沒有可用值時顯示「—」。全部失敗則保留原站。GammaTape 直接在瀏覽器載入，網站不保存其報價。
+[GitHub Actions](https://github.com/Yamamoto789/monitor/actions/workflows/market-pages.yml) 預定每日 UTC 01:23、12:23、18:23、22:23 檢查六組資料（美債、聯準會、純期貨、期貨與選擇權合併報告、四因子價格模型及七因子模型）。排程可能延遲。檢核失敗時優先沿用該組上次通過驗證的資料並標記，沒有可用值時顯示「—」。全部失敗則保留原站。GammaTape 直接在瀏覽器載入，網站不保存其報價。
 
 ## 如何讀五個頁面
 
@@ -24,15 +24,29 @@
 
 ### [資金總覽](https://yamamoto789.github.io/monitor/#overview)
 
-公開版的價格壓力分數由四項指標各占 25%。[CTA 模型](src/mechanical/price.py) 採用 21、63、252 日趨勢，其餘三項為單日跌幅、21 日對數報酬的年化波動率，以及距 63 日高點的回撤。三者分別與該日之前 252 個交易日比較，同值取中間排名。[計算程式](src/mechanical/pages_pressure.py) 不將未來資料放入歷史分位。
+<a id="seven"></a>
 
-這套分數與本機七因子模型口徑不同，不能當成真實基金賣出金額或與舊版分數直接銜接。未取得的 ETF 部位、強制平倉和板塊輪動等輸入不補值。
+**七因子公開版** 保留[本機模型權重](config/mechanical_flow_params.json)，採用可取得的公開資料作為代理指標。兩版資料涵蓋範圍不同，分數不能直接拼接，也不能當成實際機構買賣金額。網站只發送模型輸出，不發布基金或指數歷史原檔。
 
-[![價格壓力走勢、CTA 賣壓和三項歷史分位](assets/overview.png)](https://yamamoto789.github.io/monitor/#overview)
+| 因子 | 權重 | 公開版輸入與算法 |
+|---|---:|---|
+| CTA 賣壓 | 25% | [SPX](https://fred.stlouisfed.org/series/SP500) 21、63、252 日波動調整趨勢。 |
+| 槓桿 ETF 再平衡 | 20% | [ProShares 歷史 NAV](https://www.proshares.com/resources/data-downloads) 的 UPRO、SPXU 前日資產，按 AUM × (L² − L) × SPX 報酬估算，再取賣出額分位。兩檔合計無賣壓時計零，不代表全市場。 |
+| 融資流動性 | 20% | 前一可用日的 [SOFR](https://fred.stlouisfed.org/series/SOFR) 減 [IORB](https://fred.stlouisfed.org/series/IORB) 利差分位。反映融資市場，無法量度 SPY 訂單簿深度。 |
+| 動能平倉 | 10% | Nasdaq 銀行、運輸、保險、工業、電腦、電信與生技指數，套用本機 12−1 動能分組及反轉模型。 |
+| 板塊輪動 | 5% | 以 SPX 為比較基準，計算這七個產業中動能減速、耗盡或平倉的比例。 |
+| ETF 槓桿存量 | 10% | UPRO、SPXU 絕對槓桿曝險合計的分位，不含本機模型的 FINRA 融資或 CFTC 部位。 |
+| 被動賣壓確認 | 10% | [VIX](https://fred.stlouisfed.org/series/VIXCLS) 分位、跌破 50 日均線的產業占比和 ETF 賣壓的平均。與再平衡因子有重疊，無法直接證明強制平倉。 |
+
+[七因子程式](src/mechanical/pages_factors.py) 使用 Nasdaq、Cboe、S&P Dow Jones Indices 經 FRED 提供的日線和發行商資料，對齊最近共同觀測日。分位以先前 252 筆比較，保留 126 個交易日。歷史資料可能修訂，這套代理指標未經完整績效校準。資料不齊時沿用前次通過驗證的整組結果並標記，沒有備援就不評分。
+
+**四因子價格版** 使用 CTA 賣壓、單日跌幅、21 日波動及 63 日回撤，各占 25%。[四因子計算程式](src/mechanical/pages_pressure.py) 獨立更新。
+
+[![七因子走勢、權重和資料來源](assets/overview.png)](https://yamamoto789.github.io/monitor/#overview)
 
 ### [SPX 情境分析](https://yamamoto789.github.io/monitor/#stress)
 
-0% 對應總覽的同一筆分數。選擇 −2% 時，計算器把觀測日收盤價乘以 0.98，保留過去的收盤序列及排名基準，重算四項指標。這是條件試算，無法預測次日漲跌。
+0% 對應總覽的同一筆分數。選擇 −2% 時，計算器把觀測日收盤價乘以 0.98，保留過去的收盤序列及排名基準，七因子版重算 CTA、ETF 再平衡及被動賣壓，固定其他四項。價格版重算全部四項。這是條件試算，無法預測次日漲跌。
 
 [![七種漲跌情境以相同公式重算價格壓力](assets/stress.png)](https://yamamoto789.github.io/monitor/#stress)
 
@@ -40,7 +54,9 @@
 
 - **當日到期**　GammaTape 提供四個標的的延遲行情與 0DTE Gamma 關鍵位。時間以元件顯示為準。
 - **每週部位**　同日的 [CFTC 合併報告](https://www.cftc.gov/dea/newcot/FinComWk.txt) 減去[純期貨報告](https://www.cftc.gov/dea/newcot/FinFutWk.txt)，得到標普 500 期貨選擇權的期貨等值差額。這與 SPX 指數期權逐約未平倉量不同。日期不一致時不計算差額。
-- **逐履約價**　網站提供 [Cboe 報價鏈入口](https://www.cboe.com/delayed_quotes/spx/quote_table)。有權使用的 Cboe CSV 可以在瀏覽器內按到期日和履約價查詢 Bid、Ask、未平倉量、IV 和 Gamma。檔案不會上傳或自動更新，離開期權頁即清除。網站沒有公開轉載完整報價鏈。
+- **逐履約價**　網站提供 [Cboe 報價鏈入口](https://www.cboe.com/delayed_quotes/spx/quote_table)。目前沒有取得允許公開轉載全鏈的授權。可在瀏覽器內讀取有權使用的 Cboe 格式 CSV 或 JSON，按到期日和履約價查詢 Bid、Ask、未平倉量、IV 和 Gamma。支援檔案存取 API 的瀏覽器可選「追蹤報價檔」，前景每 60 秒讀取同一檔案，由授權軟體提供新快照。選檔本身不會下載市場資料。離開期權頁或按「停止並清除」即停用，檔案不會上傳。
+- **報價時效與範圍**　只計算 Bid 大於零且 Ask 不低於 Bid 的有效雙向報價。以檔案時間標示，超過一天會顯示歷史提示。合約數及到期系列數只代表檔案內容，不保證全市場覆蓋。買賣報價的網頁統計與本機模型另行篩選 IV、到期時間及成交量的口徑不同。
+- **公開自動源**　僅限有權向所有訪客公開完整內容的 HTTPS CSV 或 JSON。維護者可設定 GitHub Actions 變數 `SPX_PUBLIC_FEED_URL` 並部署。網址會公開，禁止加入金鑰或簽名。來源須允許跨來源讀取，格式見[維護筆記](MAINTENANCE.md#spx-公開資料與授權報價)。期權頁會每 15 分鐘重新檢查，錯誤或時間倒退時保留前次並提示。未設定時停用，不抓取交易所網頁。
 
 [![CFTC 標普 500 期貨及選擇權每週報告比較](assets/options.png)](https://yamamoto789.github.io/monitor/#options)
 
@@ -93,6 +109,7 @@ python3 -B smoke_standalone.py
 瀏覽器測試需要 Node.js、playwright-core 和 Chrome。前兩項以實際取得的快照檢查本機頁面，另可使用 --online 驗收正式站。--capture 會更新上方四張圖片，期權插圖只截取 CFTC 區塊。
 
 ```sh
+node tests/chain.cjs
 node tests/demo.cjs --capture
 node tests/market_pages.cjs
 node tests/demo.cjs --online

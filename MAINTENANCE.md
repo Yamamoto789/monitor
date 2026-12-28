@@ -2,7 +2,7 @@
 
 [返回專案首頁](README.md) · [操作線上 Demo](https://yamamoto789.github.io/monitor/)
 
-> **版本範圍**　這份文件記錄從 `e020901` 開始的重構、資料源修復與本機驗證結果。完整監控服務、[收集工具](scripts/)與[回歸測試](tests/)隨原始碼提供。線上五頁使用公開資料和模型輸出，公開版四項價格指標與本機七因子模型分開計算，本機快照與授權報價不隨倉庫分發。
+> **版本範圍**　這份文件記錄從 `e020901` 開始的重構、資料源修復與本機驗證結果。完整監控服務、[收集工具](scripts/)與[回歸測試](tests/)隨原始碼提供。線上五頁使用公開資料和模型輸出，公開版七因子代理、四因子價格模型與本機完整模型分開計算，本機快照與授權報價不隨倉庫分發。
 
 這個資料夾是可獨立執行的 Monitor 專案，服務資金流、槓桿、Momentum & Leadership、Market Structure 與宏觀流動性頁面。它使用自己的 `src/`、`config/`、`server.py` 與 `viz/`；這些檔案是從 Option 專案在建立時固定的引擎快照，之後可各自演進。Monitor 執行時不會從 Option 資料夾匯入程式、讀取其快取，或透過 symlink 依賴 Option。
 
@@ -111,6 +111,11 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 - Futu OpenD 需本機已登入的 Futu OpenD；它不會初始化交易 context。
 
 ### SPX 公開資料與授權報價
+
+線上版的 [SPX 讀取器](docs/options.js) 支援 12 MiB 以內的 Cboe 配對 CSV（含 EDT 或 EST 匯出時間）與 JSON（timestamp、data.symbol 為 SPX 或 _SPX、data.options 含 option、bid、ask，選填 open_interest、iv、gamma）。JSON 的 IV 使用小數。沒有時區的 JSON 時間按 UTC 處理。時間戳必須隨新快照遞增。報價檔追蹤僅限使用者選定檔案，不要求目錄權限。
+
+[部署設定](scripts/configure_chain.py) 只允許不含憑證及查詢字串的公開 HTTPS .csv 或 .json URL，加入網站安全政策的連線名單。資料直接由訪客瀏覽器讀取。禁止將本機授權檔、需付費的個人報價或私人連結當作公開來源。[Cboe](https://www.cboe.com/data/quotes/spx/options) 禁止自動擷取報價表，[Market Data](https://www.marketdata.app/docs/account/data-policies/data-redistribution/) 的個人方案也不允許公開轉發。
+
 
 #### 自動更新的 SPX 系列與 GEX 估算
 

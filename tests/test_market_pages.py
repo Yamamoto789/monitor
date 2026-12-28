@@ -12,9 +12,13 @@ NOW = datetime(2026, 12, 24, 21, tzinfo=timezone.utc)
 def series(group, age=0):
     if group in ("positions", "combined"):
         return [["2026-12-21", *([100, 28, -15] * 4)]]
-    if group == "pressure":
+    if group in ("pressure", "seven"):
+        width = 8 if group == "seven" else 5
         return [
-            [(NOW.date() - timedelta(days=i)).isoformat(), *([42] * (5 if i else 40))]
+            [
+                (NOW.date() - timedelta(days=i)).isoformat(),
+                *([42] * (width if i else 8 * width)),
+            ]
             for i in reversed(range(126))
         ]
     weekly = group == "liquidity"
@@ -113,3 +117,71 @@ class TestMarketPages(TestCase):
         ):
             with self.assertRaises(ValueError):
                 market.pressure(text + tail, NOW.date())
+
+    def test_feed_policy(self):
+        from scripts.configure_chain import configure
+
+        html = "<head>connect-src 'self';</head>"
+        self.assertEqual(configure(html, ""), html)
+        expected = "https://vendor.example/quotes/SPX.json"
+        page = configure(html, expected)
+        self.assertIn(expected, page)
+        self.assertIn("connect-src 'self' https://vendor.example;", page)
+        for url in (
+            expected + "?key=bad",
+            "https://user@example.org/feed.csv",
+            "http://vendor.test/a.csv",
+            'https://vendor.test/"><script>.csv',
+        ):
+            with self.assertRaises(ValueError):
+                configure(html, url)
+
+    def test_seven_alignment_and_shocks(self):
+        import math
+        from mechanical import pages_factors as model
+
+        days = [NOW.date() - timedelta(days=i) for i in reversed(range(380))]
+        inputs = {}
+        for label, keys in (
+            ("market", ("SP500", "VIXCLS")),
+            ("sectors", model.SECTORS),
+            ("IORB", ("IORB",)),
+            ("SOFR", ("SOFR",)),
+        ):
+            inputs[label] = (
+                "observation_date,"
+                + ",".join(keys)
+                + "\n"
+                + "".join(
+                    f"{day},"
+                    + ",".join(
+                        str(100 + i / 10 + math.sin(i / (k + 1)))
+                        for k in range(len(keys))
+                    )
+                    + "\n"
+                    for i, day in enumerate(days)
+                )
+            )
+        for t in model.FUNDS:
+            inputs[t] = "Date,Ticker,Assets Under Management\n" + "".join(
+                f"{d:%m/%d/%Y},{t},123456789\n" for d in days
+            )
+        row = model.scores(inputs, NOW.date(), 1)[0]
+        self.assertEqual(row[1:9], row[33:41])
+        self.assertGreater(row[11], row[59])
+        self.assertEqual(row[12:16], row[60:64])
+        self.assertAlmostEqual(
+            sum(a * b for a, b in zip(model.WEIGHTS, row[2:9])), row[1], delta=0.011
+        )
+        inputs["SPXU"] = inputs["SPXU"].replace(
+            f"{days[-2]:%m/%d/%Y},SPXU,123456789\n", ""
+        )
+        with self.assertRaises(ValueError):
+            model.scores(inputs, NOW.date(), 1)
+
+    def test_seven_reject_invalid_weights(self):
+        rows = series("seven")
+        market.validate("seven", rows, NOW)
+        rows[0][2] += 1
+        with self.assertRaises(ValueError):
+            market.validate("seven", rows, NOW)

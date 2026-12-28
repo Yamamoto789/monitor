@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
 import json
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from data_sources import cftc_tff
 from market_calendar import last_completed_us_session
+from mechanical import pages_factors
 from mechanical.pages_pressure import DAYS, SHOCKS, pressure
 
 PREVIOUS = "https://yamamoto789.github.io/monitor/market.json"
@@ -32,6 +34,7 @@ LENGTHS = {
     "positions": 1,
     "combined": 1,
     "pressure": DAYS,
+    "seven": DAYS,
 }
 COMBINED = "https://www.cftc.gov/dea/newcot/FinComWk.txt"
 CLOSES = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500"
@@ -95,6 +98,11 @@ def collect(group: str, now: datetime) -> list[list]:
         return parse_series(download(FED), group)
     if group == "pressure":
         return pressure(download(CLOSES), now.date())
+    if group == "seven":
+        sources = pages_factors.SOURCES
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            files = dict(zip(sources, pool.map(download, sources.values())))
+        return pages_factors.scores(files, last_completed_us_session(now))
     if group in ("positions", "combined"):
         return positions(
             download(COMBINED if group == "combined" else cftc_tff.TFF_URL)
@@ -117,17 +125,27 @@ def validate(group: str, rows: list[list], now: datetime) -> list[list]:
         previous = day
         values = row[1:]
         width = 12 if group in ("positions", "combined") else 3
-        if group == "pressure":
-            width = 5 * (1 + (len(SHOCKS) if index == DAYS - 1 else 0))
+        stride = 8 if group == "seven" else 5
+        if group in ("pressure", "seven"):
+            width = stride * (1 + (len(SHOCKS) if index == DAYS - 1 else 0))
         if len(values) != width or not all(
             type(v) in (int, float) and math.isfinite(v) for v in values
         ):
             raise ValueError("Incomplete numeric fields")
-        if group == "pressure":
+        if group in ("pressure", "seven"):
             if any(not 0 <= v <= 100 for v in values):
                 raise ValueError("Bad factor")
-            if index == DAYS - 1 and values[:5] != values[20:25]:
+            start = (SHOCKS.index(0) + 1) * stride
+            if index == DAYS - 1 and values[:stride] != values[start : start + stride]:
                 raise ValueError("Zero shock mismatch")
+        if group == "seven":
+            for i in range(0, len(values), stride):
+                total = sum(
+                    w * v
+                    for w, v in zip(pages_factors.WEIGHTS, values[i + 1 : i + stride])
+                )
+                if abs(total - values[i]) > 0.011:
+                    raise ValueError("Inconsistent seven factor score")
         if group in ("positions", "combined"):
             for i in range(0, len(values), 3):
                 oi, asset, fund = values[i : i + 3]

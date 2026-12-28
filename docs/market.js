@@ -30,9 +30,10 @@ const openMarket = (() => {
     const source = snapshot?.[group];
     if (!source) return loading ? '讀取中…' : '資料暫缺';
     const date = last(source.rows)[0];
-    if (group === 'pressure' && date < snapshot.completedSession)
+    if (['seven', 'pressure'].includes(group) && date < snapshot.completedSession)
       return date + (source.fallback ? ' · 沿用前次' : '') + ' · 資料尚未跟上最近收盤';
-    const stale = Date.now() - Date.parse(date) > (['pressure', 'rates'].includes(group) ? 6 : 15) * 86400000;
+    const stale =
+      Date.now() - Date.parse(date) > (['seven', 'pressure', 'rates'].includes(group) ? 6 : 15) * 86400000;
     return date + (source.fallback ? ' · 沿用前次' : stale ? ' · 觀測日偏舊' : '');
   }
   function trend() {
@@ -134,16 +135,18 @@ const openMarket = (() => {
         positions: 1,
         combined: 1,
         pressure: 126,
+        seven: 126,
       })) {
         if (next[key] == null) continue;
         const rows = next[key].rows;
+        const stride = key === 'seven' ? 8 : key === 'pressure' ? 5 : 0;
         if (
           rows.length !== count ||
           !rows.every(
             (r, i) =>
-              r.length === (key === 'pressure' ? (i === 125 ? 41 : 6) : count === 1 ? 13 : 4) &&
+              r.length === (stride ? 1 + stride * (i === 125 ? 8 : 1) : count === 1 ? 13 : 4) &&
               /^\d{4}-\d\d-\d\d$/.test(r[0]) &&
-              r.slice(1).every((v) => Number.isFinite(v) && (key !== 'pressure' || (v >= 0 && v <= 100))),
+              r.slice(1).every((v) => Number.isFinite(v) && (!stride || (v >= 0 && v <= 100))),
           )
         )
           throw Error();

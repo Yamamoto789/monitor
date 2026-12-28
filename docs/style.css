@@ -752,3 +752,39 @@ summary:hover {
     font-size: 19px;
   }
 }
+.model-switch {
+  display: flex;
+  margin: 0 0 14px;
+}
+.factors .factor {
+  grid-template-columns: 138px 1fr 42px;
+  gap: 7px;
+  margin-top: 15px;
+  font-size: 13px;
+}
+.method td:last-child {
+  white-space: normal;
+  min-width: 170px;
+  text-align: left;
+}
+.method th:last-child {
+  text-align: left;
+}
+.method td:nth-child(2) {
+  color: var(--mint);
+}
+@media (max-width: 400px) {
+  .factors .factor {
+    grid-template-columns: 123px 1fr 40px;
+    font-size: 12px;
+  }
+}
+#quotes button {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #193933;
+  margin: 4px 0;
+}
+#file-status {
+  color: var(--gold);
+}
