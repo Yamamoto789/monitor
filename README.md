@@ -55,10 +55,34 @@
 - **當日到期**　GammaTape 提供四個標的的延遲行情與 0DTE Gamma 關鍵位。時間以元件顯示為準。
 - **每週部位**　同日的 [CFTC 合併報告](https://www.cftc.gov/dea/newcot/FinComWk.txt) 減去[純期貨報告](https://www.cftc.gov/dea/newcot/FinFutWk.txt)，得到標普 500 期貨選擇權的期貨等值差額。這與 SPX 指數期權逐約未平倉量不同。日期不一致時不計算差額。
 - **逐履約價**　網站提供 [Cboe 報價鏈入口](https://www.cboe.com/delayed_quotes/spx/quote_table)。目前沒有取得允許公開轉載全鏈的授權。可在瀏覽器內讀取有權使用的 Cboe 格式 CSV 或 JSON，按到期日和履約價查詢 Bid、Ask、未平倉量、IV 和 Gamma。支援檔案存取 API 的瀏覽器可選「追蹤報價檔」，前景每 60 秒讀取同一檔案，由授權軟體提供新快照。選檔本身不會下載市場資料。離開期權頁或按「停止並清除」即停用，檔案不會上傳。
-- **報價時效與範圍**　只計算 Bid 大於零且 Ask 不低於 Bid 的有效雙向報價。以檔案時間標示，超過一天會顯示歷史提示。合約數及到期系列數只代表檔案內容，不保證全市場覆蓋。買賣報價的網頁統計與本機模型另行篩選 IV、到期時間及成交量的口徑不同。
+- **報價時效與範圍**　只計算 Bid 大於零且 Ask 不低於 Bid 的有效雙向報價。以檔案時間標示，超過一天會顯示歷史提示。一般檔案的合約數只代表收到的內容。ThetaData 可選擇核對同日曾出現報價的合約清單，與每份合約都有有效雙向報價是兩件事。買賣報價的網頁統計與本機模型另行篩選 IV、到期時間及成交量的口徑不同。
 - **公開自動源**　僅限有權向所有訪客公開完整內容的 HTTPS CSV 或 JSON。維護者可設定 GitHub Actions 變數 `SPX_PUBLIC_FEED_URL` 並部署。網址會公開，禁止加入金鑰或簽名。來源須允許跨來源讀取，格式見[維護筆記](MAINTENANCE.md#spx-公開資料與授權報價)。期權頁會每 15 分鐘重新檢查，錯誤或時間倒退時保留前次並提示。未設定時停用，不抓取交易所網頁。
 
 [![CFTC 標普 500 期貨及選擇權每週報告比較](assets/options.png)](https://yamamoto789.github.io/monitor/#options)
+
+<a id="spx-sync"></a>
+
+#### 在本機同步 SPX 和 SPXW
+
+**[線上期權頁](https://yamamoto789.github.io/monitor/#options)沒有公開轉播完整 Bid／Ask。** 頁面可讀取本機同步檔案。金鑰留在本機，個人資料不會放進 GitHub Pages。請只在你的資料授權允許本機使用和儲存快照時啟用。
+
+| 想查看的資料 | 來源及需求 | 本機指令 |
+| --- | --- | --- |
+| 合約、履約價和未平倉量，無買賣價 | [OCC 批次報表](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing)，免帳號 | `python3 scripts/sync_spx.py inventory` |
+| 日終最後買賣價 | [ThetaData 日報](https://docs.thetadata.us/operations/option_history_eod.html)，[免費方案](https://docs.thetadata.us/Articles/Getting-Started/Subscriptions.html)需帳號，延遲一天 | `runtime/theta/bin/python scripts/sync_spx.py eod --watch` |
+| 當日逐約買賣價和各自的時間 | [ThetaData 盤中快照](https://docs.thetadata.us/operations/option_snapshot_quote.html)，需相應方案 | `runtime/theta/bin/python scripts/sync_spx.py snapshot --watch` |
+
+使用 ThetaData 時，先在專案根目錄建立獨立環境。以下以 Python 3.13 為例，[官方 SDK](https://docs.thetadata.us/Python-Library/Getting-Started.html) 需要 3.12 以上。從帳戶取得的 `THETADATA_API_KEY` 只設在本機環境，請勿貼到網站或提交至 Git。
+
+```sh
+python3.13 -m venv runtime/theta
+runtime/theta/bin/python -m pip install thetadata==1.0.19
+```
+
+啟動後在期權頁按「追蹤報價檔」，選取 `runtime/spx/` 內的 `inventory.json`、`eod.json` 或 `snapshot.json`。瀏覽器不支援追蹤時可單次讀檔。`--watch` 每小時檢查清單或日報，每 15 分鐘檢查盤中快照。移除該參數只執行一次。離開期權頁會停止讀檔，終端機按 Ctrl+C 停止同步。
+
+**如何判斷覆蓋範圍？** 程式分開請求 SPX 和 SPXW 的所有到期日、履約價和兩側合約。可加 `--verify` 比對 [ThetaData 當日曾報價合約清單](https://docs.thetadata.us/operations/option_list_contracts.html)，需要額外權限。只有完全符合才更新 `eod-verified.json` 或 `snapshot-verified.json`。未核對檔案另存，避免蓋掉已核對的結果。當日從未報價的掛牌合約不在這個核對範圍內。詳見[資料與時效規則](MAINTENANCE.md#spx-公開資料與授權報價)。
+
 
 ### [宏觀流動性](https://yamamoto789.github.io/monitor/#macro)
 

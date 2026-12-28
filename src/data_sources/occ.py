@@ -72,7 +72,14 @@ def parse_series(text: str, session: date) -> dict:
         seen.add(key)
         call, put = _count(parts[7]), _count(parts[8])
         rows.append(
-            {"root": root, "expiration": str(expiry), "strike": strike, "call_oi": call, "put_oi": put}
+            {
+                "root": root,
+                "expiration": str(expiry),
+                "strike": strike,
+                "rights": "".join(parts[6].split()),
+                "call_oi": call,
+                "put_oi": put,
+            }
         )
         calls[strike] += call
         puts[strike] += put

@@ -79,6 +79,47 @@ const chain = (time, bid = 12) =>
     await page.evaluate((s) => (window.localText = s), chain('09:57:00'));
     await page.clock.runFor(60001);
     await status('09:57:00');
+    const local = (data) =>
+      page.locator('#contracts').setInputFiles({
+        name: 'quotes.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(data)),
+      });
+    const eod = JSON.parse(chain('09:58:00'));
+    eod.source = 'theta-eod';
+    eod.data.options.push({ option: 'SPX270115C07050000', bid: null, ask: null });
+    await local(eod);
+    await status('ThetaData 日終');
+    await status('3 / 4');
+    await status('未核對全市場清單');
+    assert.doesNotMatch(await page.locator('#chain-view').innerText(), /Gamma/);
+    const live = { ...eod, source: 'theta-snapshot', verified: true };
+    for (const item of live.data.options) item.quoted_at = live.timestamp;
+    await local(live);
+    await status('已核對同日報價清單');
+    assert.match(await page.locator('#quotes-body').innerText(), /09:58:00/);
+    const occ = {
+      source: 'occ-series',
+      timestamp: live.timestamp,
+      data: {
+        symbol: 'SPX',
+        options: live.data.options.map(({ option }) => ({ option, open_interest: 23 })),
+      },
+    };
+    await local(occ);
+    await status('僅未平倉量');
+    assert.doesNotMatch(await page.locator('#chain-view').innerText(), /Bid|Ask/);
+    occ.data.options[0].bid = 1;
+    await local(occ);
+    await status('無法讀取');
+    if (process.argv[3]) {
+      const data = JSON.parse(require('node:fs').readFileSync(process.argv[3], 'utf8'));
+      await page.clock.setSystemTime(new Date(data.timestamp));
+      await page.locator('#contracts').setInputFiles(process.argv[3]);
+      await status('OCC 清單');
+      console.log(await page.locator('#file-status').innerText());
+      assert.ok((await page.locator('#expiry option').count()) > 2);
+    }
     if (process.argv[2]) {
       await page.locator('#contracts').setInputFiles(process.argv[2]);
       await status('歷史檢視');

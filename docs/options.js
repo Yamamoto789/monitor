@@ -14,7 +14,7 @@ function mountOptions() {
     </div>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
-      <p class="note compact">可讀取有權使用的 Cboe 格式 CSV 或 JSON。追蹤模式只讀取你選定的檔案，由報價軟體更新同一檔案後自動重讀。離開此頁即停止，檔案不會上傳。</p>
+      <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · ThetaData 日終或盤中報價、OCC 合約清單（僅 OI），也可選 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
       <input type="file" id="contracts" accept=".csv,.json" aria-label="選擇 SPX 報價檔">
       <button id="watch" class="accent" hidden>追蹤報價檔 ↻</button>
       <button id="clear-chain" class="accent" hidden>停止並清除</button>
@@ -107,13 +107,34 @@ function parseQuotes(text) {
   }
   return groups;
 }
-function renderChain(zone, groups) {
+function renderChain(zone, { groups, inventory, theta, intraday }) {
+  const columns = inventory
+    ? ['OI']
+    : intraday
+      ? ['Bid', 'Ask', '時間 UTC']
+      : theta
+        ? ['Bid', 'Ask']
+        : ['Bid', 'Ask', 'OI', 'IV %', 'Gamma'];
+  const fields = inventory ? [2] : intraday ? [0, 1, 10] : theta ? [0, 1] : [0, 1, 2, 3, 4];
+  function cells(pair, offset) {
+    return fields
+      .map((i) => {
+        const value = pair[i === 10 ? 10 + offset / 5 : offset + i];
+        if (value == null) return '<td>—</td>';
+        return (
+          '<td>' +
+          (i === 10 ? new Date(value).toISOString().slice(11, 19) : fmt(value, [2, 2, 0, 2, 6][i])) +
+          '</td>'
+        );
+      })
+      .join('');
+  }
   const previous = $('#expiry')?.value,
     target = $('#strike-input')?.value;
   const scroll = zone.querySelector('.scroll')?.scrollTop;
   zone.innerHTML = `<div class="row compact"><label>到期日 <select id="expiry"></select></label>
       <label>定位履約價 <input id="strike-input" type="number" min="0" step="any"></label></div>
-      <div class="scroll"><table><thead><tr><th>履約價</th>${['Call', 'Put'].map((side) => ['Bid', 'Ask', 'OI', 'IV %', 'Gamma'].map((k) => `<th>${side} ${k}</th>`).join('')).join('')}</tr></thead>
+      <div class="scroll"><table><thead><tr><th>履約價</th>${['Call', 'Put'].map((side) => columns.map((k) => `<th>${side} ${k}</th>`).join('')).join('')}</tr></thead>
       <tbody id="quotes-body"></tbody></table></div>`;
   const select = $('#expiry'),
     search = $('#strike-input');
@@ -128,13 +149,10 @@ function renderChain(zone, groups) {
       ? strikes.reduce((a, b) => (Math.abs(a - target) <= Math.abs(b - target) ? a : b))
       : null;
     $('#quotes-body').innerHTML = strikes
-      .map(
-        (k) =>
-          `<tr class="${k === selected ? 'chosen' : ''}"><th>${k}</th>${group
-            .get(k)
-            .map((v, i) => `<td>${v === null ? '—' : fmt(v, [2, 2, 0, 2, 6][i % 5])}</td>`)
-            .join('')}</tr>`,
-      )
+      .map((k) => {
+        const pair = group.get(k);
+        return `<tr class="${k === selected ? 'chosen' : ''}"><th>${k}</th>${cells(pair, 0)}${cells(pair, 5)}</tr>`;
+      })
       .join('');
     if (event) $('#quotes-body .chosen')?.scrollIntoView({ block: 'nearest' });
   }
@@ -155,7 +173,14 @@ function jsonChain(snapshot) {
     throw Error();
   const time = Date.parse(timestamp.replace(' ', 'T') + (/(Z|[+-]\d\d:\d\d)$/.test(timestamp) ? '' : 'Z'));
   const groups = new Map();
+  const inventory = snapshot.source === 'occ-series';
+  const intraday = snapshot.source === 'theta-snapshot';
+  const theta = intraday || snapshot.source === 'theta-eod';
+  const seen = new Set();
+  let latest = 0;
   for (const record of data.options) {
+    if (typeof record.option !== 'string' || seen.has(record.option)) throw Error();
+    seen.add(record.option);
     const m = /^(SPXW?)(\d\d)(\d\d)(\d\d)([CP])(\d{8})$/.exec(record.option);
     if (!m) throw Error();
     const expiry = `20${m[2]}-${m[3]}-${m[4]}`,
@@ -169,17 +194,40 @@ function jsonChain(snapshot) {
     if (
       [bid, ask, oi, iv, gamma].some((v) => v != null && (!Number.isFinite(v) || v < 0)) ||
       (oi != null && !Number.isSafeInteger(oi)) ||
-      !Number.isFinite(bid) ||
-      !Number.isFinite(ask) ||
-      bid > ask
+      (inventory
+        ? oi == null || bid != null || ask != null || iv != null || gamma != null
+        : !(theta && bid === null && ask === null) &&
+          (!Number.isFinite(bid) || !Number.isFinite(ask) || bid > ask))
     )
       throw Error();
     const offset = m[5] === 'C' ? 0 : 5;
-    if (pair[offset] !== null) throw Error();
-    pair.splice(offset, 5, bid, ask, oi ?? null, iv == null ? null : iv * 100, gamma ?? null);
+    if (intraday) {
+      const stamp = Date.parse(record.quoted_at);
+      if (!Number.isFinite(stamp) || stamp > time || time - stamp >= 86400000) throw Error();
+      latest = Math.max(latest, stamp);
+      pair[10 + offset / 5] = stamp;
+    }
+    pair.splice(offset, 5, bid ?? null, ask ?? null, oi ?? null, iv == null ? null : iv * 100, gamma ?? null);
     group.set(strike, pair);
   }
-  return { groups, time };
+  if (intraday && latest !== time) throw Error();
+  const origin = inventory
+    ? 'OCC 清單 · 僅未平倉量，無買賣價 · 擷取於'
+    : theta
+      ? intraday
+        ? 'ThetaData 盤中 · 最新一筆'
+        : 'ThetaData 日終 · 報告產生於'
+      : '';
+  return {
+    groups,
+    time,
+    inventory,
+    theta,
+    intraday,
+    origin,
+    count: seen.size,
+    verified: theta && snapshot.verified === true,
+  };
 }
 function readChain(text) {
   if (text.trimStart().startsWith('{')) return jsonChain(JSON.parse(text));
@@ -215,7 +263,7 @@ function connectChain() {
     clear.hidden = true;
     status.textContent = '';
   }
-  function connect(label, source, delay) {
+  function connect(label, source, delay, publicFeed = false) {
     reset();
     const current = version;
     clear.hidden = false;
@@ -224,30 +272,54 @@ function connectChain() {
       reading = true;
       try {
         const file = await source();
-        if (!file.size || file.size > 12 * 1024 * 1024) throw Error();
+        if (!file.size || file.size > 48 * 1024 * 1024) throw Error();
         const text = await file.text();
         if (current !== version || !zone.isConnected) return;
-        const { groups, time } = readChain(text);
+        const chain = readChain(text);
+        const { groups, time, inventory, theta, origin, verified } = chain;
+        if (publicFeed && (inventory || theta)) throw Error();
         if (!Number.isFinite(time) || time < lastTime || time > Date.now() + 300000) throw Error();
         let total = 0,
           valid = 0;
         for (const group of groups.values())
           for (const pair of group.values())
             for (const k of [0, 5]) {
-              if (pair[k] !== null || pair[k + 1] !== null) total++;
+              total++;
               if (pair[k] > 0 && pair[k + 1] >= pair[k]) valid++;
             }
-        if (!valid) throw Error();
-        const stale = Date.now() - time > 86400000;
-        caption = `${label} · ${new Date(time).toISOString().slice(0, 19).replace('T', ' ')} UTC · ${groups.size} 組到期系列 · 有效雙向報價 ${fmt(valid, 0)} / ${fmt(total, 0)}${stale ? ' · 超過一天，僅供歷史檢視' : ''}`;
+        if (!inventory && !valid) throw Error();
+        const age = Date.now() - time;
+        const stale =
+          age > 86400000
+            ? '超過一天，僅供歷史檢視'
+            : chain.intraday && age > 1800000
+              ? '最新報價已超過 30 分鐘'
+              : '';
+        const roots = [...new Set([...groups.keys()].map((key) => key.split(' ')[1]))].sort();
+        const scope = roots.length === 1 ? '僅 ' + roots[0] + '，缺另一系列' : 'SPX + SPXW';
+        if ((theta || inventory) && roots.length !== 2) throw Error();
+        const quality = inventory
+          ? `${fmt(chain.count, 0)} 份合約`
+          : `有效雙向報價 ${fmt(valid, 0)} / ${fmt(chain.count ?? total, 0)} · ${verified ? '檔案標示已核對同日報價清單' : '未核對全市場清單'}`;
+        caption = [
+          label,
+          origin,
+          new Date(time).toISOString().slice(0, 19).replace('T', ' ') + ' UTC',
+          scope,
+          groups.size + ' 組到期系列',
+          quality,
+          stale,
+        ]
+          .filter(Boolean)
+          .join(' · ');
         status.textContent = caption;
-        if (time !== lastTime) renderChain(zone, groups);
+        renderChain(zone, chain);
         lastTime = time;
       } catch {
         if (current === version)
           status.textContent = caption
             ? '更新失敗，保留前次 · ' + caption
-            : '無法讀取有效 SPX 雙向報價。請核對格式、時間與權限。';
+            : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
       } finally {
         if (current === version) reading = false;
       }
@@ -279,7 +351,7 @@ function connectChain() {
   };
   releaseChain = reset;
   if (!url) {
-    status.textContent = '尚無授權公開的自動報價鏈。可開啟交易所報價頁，或選取本機檔案。';
+    status.textContent = '本站未取得全鏈公開轉播授權。可直接查看 Cboe，或選擇本機同步檔。';
     return;
   }
   connect(
@@ -296,5 +368,6 @@ function connectChain() {
       return response.blob();
     },
     900000,
+    true,
   );
 }
