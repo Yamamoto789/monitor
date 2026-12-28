@@ -32,3 +32,8 @@ test-results/
 playwright-report/
 node_modules/
 .DS_Store
+
+# Manually exported SPX quotes are local data, even if dropped at the repo root.
+[Ss][Pp][Xx]*.[Cc][Ss][Vv]
+_[Ss][Pp][Xx]*.[Cc][Ss][Vv]
+/SPX.json

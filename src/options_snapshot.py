@@ -262,6 +262,8 @@ def _canonical_contract(option: dict, symbol: str, market: str) -> tuple[dict | 
         "adjustment_id": adjustment_id,
     })
     identity = [symbol, expiration, strike, option_type, multiplier, adjustment_id]
+    if symbol == "SPX" and contract.get("root") in ("SPX", "SPXW"):
+        identity.append(contract["root"])
     contract["contract_id"] = sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()[:24]
     return contract, None
 

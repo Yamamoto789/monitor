@@ -161,7 +161,7 @@ def compute_delta_fallback(
     pricing_model = market_params["pricing_model"]
     risk_free_rate = option.get("risk_free_rate", market_params["risk_free_rate"])
 
-    time_to_expiry = year_fraction_to_expiry(as_of, option["expiration"], market)
+    time_to_expiry = year_fraction_to_expiry(as_of, option["expiration"], market, root=option.get("root"))
     iv = option["iv"]
     strike = option["strike"]
     option_type = option["type"]

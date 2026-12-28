@@ -6,10 +6,10 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
+from data_sources.cboe_csv import MAX_BYTES, NY, parse_spx_csv
 from data_sources.option_contracts import parse_occ_symbol, valid_chain
-from market_calendar import last_completed_us_session
+from market_calendar import contract_settlement, last_completed_us_session
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent.parent / "config"
 
@@ -36,9 +36,8 @@ def _convert_option(raw_opt: dict) -> dict:
     mid = (bid + ask) / 2 if (bid or ask) else 0.0
 
     return {
-        "expiration": parsed["expiration"],
-        "strike": parsed["strike"],
-        "type": parsed["type"],
+        **parsed,
+        "option_symbol": raw_opt["option"],
         "bid": bid,
         "ask": ask,
         "mid": round(mid, 6),
@@ -102,7 +101,8 @@ def convert_to_standard_schema(
     timestamp_str = raw["timestamp"]
     timestamp_details = normalize_cboe_timestamp(timestamp_str)
     timestamp = timestamp_details["source_timestamp_utc"]
-    as_of_date = timestamp[:10]
+    observed_at = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    as_of_date = observed_at.astimezone(NY).date().isoformat()
     received_at = raw.get("_received_at_utc")
     latency = None
     if received_at:
@@ -155,6 +155,10 @@ def convert_to_standard_schema(
 
         if opt["expiration"] < as_of_date:
             continue  # 已過期的到期日合約，理論上不該出現在報價快照裡
+
+        if opt["expiration"] == as_of_date and opt["root"] in {"SPX", "SPXW"}:
+            if observed_at >= contract_settlement(as_of_date, market, opt["root"]):
+                continue
 
         if skip_zero_bid and (opt["bid"] <= 0 or opt["ask"] <= 0 or opt["ask"] < opt["bid"]):
             continue
@@ -230,18 +234,36 @@ def convert_to_standard_schema(
     return result
 
 
-def fetch_and_convert(symbol: str, market: str = "US_EQUITY") -> dict:
-    """Use an explicitly configured directory. Never infer a ticker from a filename alone."""
-    directory = os.environ.get("MONITOR_CBOE_DIR")
-    if not directory:
-        raise RuntimeError("尚未設定 MONITOR_CBOE_DIR 授權快照目錄。可先使用 OCC 未平倉量與成交資料。")
-    key = symbol.strip().upper().lstrip("_^")
+def local_path(key: str) -> Path:
     if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,13}", key):
         raise ValueError("Invalid option ticker")
-    path = Path(directory) / f"{key}.json"
+    directory = Path(os.environ.get("MONITOR_CBOE_DIR") or CONFIG_DIR.parent / "runtime" / "cboe")
+    path = directory / f"{key}.json"
+    if key == "SPX" and (directory / "SPX.csv").is_file():
+        if path.is_file():
+            raise ValueError("SPX.csv 和 SPX.json 同時存在，請只保留一份授權報價。")
+        return directory / "SPX.csv"
+    return path
+
+
+def fetch_and_convert(symbol: str, market: str = "US_EQUITY") -> dict:
+    key = symbol.strip().upper().lstrip("_^")
+    path = local_path(key)
     if not path.is_file():
+        if key == "SPX":
+            raise RuntimeError("請選擇「匯入 SPX CSV」，或在本機報價目錄放入 SPX.csv 或 SPX.json。")
         raise RuntimeError(f"No authorized Cboe-format snapshot for {key}")
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    if path.suffix == ".csv":
+        with path.open("rb") as stream:
+            return from_csv(stream.read(MAX_BYTES + 1))
+    return _validated(json.loads(path.read_text(encoding="utf-8")), key, market)
+
+
+def from_csv(body: bytes) -> dict:
+    return _validated(parse_spx_csv(body), "SPX", "US_EQUITY", csv_export=True)
+
+
+def _validated(raw: dict, key: str, market: str, *, csv_export: bool = False) -> dict:
     data = raw["data"]
     if data["symbol"].upper().lstrip("_^") != key:
         raise ValueError("Cboe snapshot underlying mismatch")
@@ -256,12 +278,22 @@ def fetch_and_convert(symbol: str, market: str = "US_EQUITY") -> dict:
     raw["_received_at_utc"] = now.isoformat()
     result = convert_to_standard_schema(raw, market)
     observed = datetime.fromisoformat(result["timestamp"].replace("Z", "+00:00"))
-    if observed > now or observed.astimezone(ZoneInfo("America/New_York")).date() < last_completed_us_session(
-        now
-    ):
+    if observed > now or observed.astimezone(NY).date() < last_completed_us_session(now):
         raise ValueError("Cboe snapshot is stale or future dated")
     if not valid_chain(result):
         raise ValueError("No usable two-sided option chain")
     result["symbol"] = key
-    result["source_metadata"]["transport"] = "local_export"
+    metadata = result["source_metadata"]
+    metadata.update(
+        transport="manual_csv" if csv_export else "local_export",
+        contracts_received=len(ids),
+        contracts_kept=len(result["options"]),
+        roots=sorted({row["root"] for row in result["options"]}),
+        expiration_count=len({row["expiration"] for row in result["options"]}),
+    )
+    if csv_export:
+        metadata["timestamp_kind"] = "export_header"
+        metadata["analysis_price"].update(
+            intraday_eligible=False, source_field="CSV.Last", label="Cboe CSV 延遲快照"
+        )
     return result

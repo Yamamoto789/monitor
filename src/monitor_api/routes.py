@@ -1,9 +1,10 @@
 """HTTP route table. Each entry pairs a handler with its symbol requirement."""
 
 from collections.abc import Callable
-from . import flow, leverage, macro, momentum, option_routes, structure
+from . import flow, leverage, macro, momentum, option_routes, spx, structure
 
 ROUTES = {
+    "/api/options/spx-estimate": (spx.handle_estimate, False),
     "/api/options/occ": (option_routes.handle_occ, False),
     "/api/options/intelligence": (option_routes.handle_intelligence, True),
     "/api/v1/options": (option_routes.handle_options_v1, True),

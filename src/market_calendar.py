@@ -121,12 +121,22 @@ def listed_expiry_date(expiration: str, market: str) -> date:
     return expiration_datetime(str(expiration), market).astimezone(tz).date()
 
 
-def year_fraction_to_expiry(as_of: str | datetime, expiration: str, market: str) -> float:
+def contract_settlement(expiration: str, market: str, root: str | None = None) -> datetime:
+    """Date-only SPX is AM-settled. SPXW follows the exchange close, including short days."""
+    instant = expiration_datetime(expiration, market)
+    if root == "SPX" and market == "US_EQUITY" and len(expiration) == 10:
+        return instant.replace(hour=9, minute=30)
+    return instant
+
+
+def year_fraction_to_expiry(
+    as_of: str | datetime, expiration: str, market: str, *, root: str | None = None
+) -> float:
     # Convert both instants to UTC before subtraction.  Python's aware
     # datetime subtraction preserves wall-clock arithmetic when both values
     # share a ZoneInfo object, which is wrong across a DST boundary (one hour
     # is then silently gained/lost from the option's actual remaining life).
-    expiry = expiration_datetime(expiration, market).astimezone(timezone.utc)
+    expiry = contract_settlement(expiration, market, root).astimezone(timezone.utc)
     current = parse_timestamp(as_of).astimezone(timezone.utc)
     seconds = (expiry - current).total_seconds()
     return max(seconds, 0.0) / SECONDS_PER_YEAR

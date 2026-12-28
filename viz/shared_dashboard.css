@@ -821,6 +821,26 @@ section[hidden] {
 .leverage-source-note strong {
   color: var(--ink);
 }
+.spx-chain label {
+  display: inline-block;
+  margin: 8px 12px 8px 0;
+}
+.spx-chain input {
+  width: 110px;
+}
+.spx-scroll {
+  max-height: 300px;
+  overflow: auto;
+}
+.spx-scroll th {
+  position: sticky;
+  top: 0;
+  background: var(--card-soft);
+}
+.spx-scroll tr[aria-current] {
+  background: var(--line);
+  color: var(--ink);
+}
 .leverage-market-bar {
   display: flex;
   align-items: center;

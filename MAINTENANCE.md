@@ -112,15 +112,31 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 
 ### SPX 公開資料與授權報價
 
+#### 自動更新的 SPX 系列與 GEX 估算
+
+本機頁面開啟時會自動讀取[估算摘要](http://127.0.0.1:8788/api/options/spx-estimate?symbol=SPX)，在前景每 15 分鐘及回到分頁時重新查詢。選擇到期日會附加 `&expiration=YYYY-MM-DD` 讀取該日的系列。摘要和明細共用 15 分鐘快取，最近完成的交易日變更時換新。這條路徑不需要帳號，不會動用授權報價額度。
+
+- [OCC Series Search](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing) 提供 SPX、SPXW 的到期日、履約價與兩側未平倉量。畫面分別標示 OCC 擷取時間與曲面時間，兩者未必同步。OCC 請求失敗時，僅可用同一交易日索引的本機備援，並顯示備援標記。
+- [FlashAlpha 公開 IV 曲面](https://flashalpha.com/docs/lab-api-surface) 提供標的價格、年期與對數價內外程度的插值網格。[模型](src/spx_estimate.py) 以年期和 `ln(K/S)` 雙線性插值，同一系列的 Call 和 Put 共用估算 IV。SPX 上午結算以美東 09:30 近似，SPXW 依正常或提早收盤時間計算。利率與乘數取自設定，股息率假設為零。
+- 在做市商多頭 Call、空頭 Put 的假設下，每系列每 1% 變動的估算 GEX 為 `BSM Gamma × 乘數 × S² × 0.01 × (Call OI − Put OI)`。覆蓋率是可估算系列的未平倉口數占 OCC 篩選後總口數的比例。曲面外不外推，極短期合約可能整批缺少估算，覆蓋率不能代表 Gamma 風險覆蓋率。
+- 曲面早於最近完成交易日、時間在未來、格式錯誤或請求失敗時，若 OCC 可用，回傳 `OI_ONLY`。估算模式為 `MODEL_ESTIMATE`。兩種結果都標記 `quote_chain=false`，不生成買賣價，不計入 `coverage.options`、機械壓力分數或授權報價分析。
+- 2026-12-28 本機連線驗證，曲面時間為 2026-12-24 18:15 UTC，OCC 共 55 個到期日、14,907 個系列。11,127 個系列有正未平倉量且落在曲面內，涵蓋 16,499,990 / 21,614,682 口（76.34%）。此為單次驗證，未平倉量結算日未知。
+
+#### OCC 摘要與成交量
+
 按「查看 SPX 未平倉量與成交量」會呼叫 [OCC 摘要 API](http://127.0.0.1:8788/api/options/occ?symbol=SPX)。OCC 介面（`src/data_sources/occ.py`） 只納入 SPX 和 SPXW，兩份報表各自更新。若其中一份失敗，頁面會顯示錯誤。有同一交易日的本機快照時，會標示備援與原始擷取時間。
 
 - [Series Search](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing) 提供到期日、履約價及 Call／Put 未平倉量。介面排除到期日在最近已收盤交易日或之前的序列，按履約價跨到期日合計。[OCC 說明](https://www.theocc.com/market-data/market-data-reports/series-and-trading-data/series-search) 指出未平倉量來自前一次結算。下載檔未標明結算日，程式保留空值。存檔日期僅用來索引收集時最近完成的交易日。
 - [Volume Query](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/volume-query-batch-processing) 提供指定交易日按客戶、自營、做市商分類的 Call／Put 口數。各類數字分開列示，不加總為單邊成交量，也無法從中判斷買賣方向。
-- 兩份報表都沒有完整的逐合約買賣報價與隱含波動率。它們不進入 Dealer Gamma、GEX 或機械評分，也不會計入 `coverage.options`。
+- 兩份報表都沒有完整的逐合約買賣報價與隱含波動率。未平倉量可供上述獨立模型使用。兩份報表均不進入授權期權鏈或機械評分，也不會計入 `coverage.options`。
+
+#### 逐合約報價與匯入
+
+在本機選「匯入 SPX CSV」可一次分析 12 MiB 以內的 Cboe 雙欄匯出檔。只接受同源本機請求，CSV 在記憶體中處理，不寫入快取或驗證庫。程式核對 SPX／SPXW 代碼、到期日、履約價及買賣權方向，排除過期、無有效雙向報價、IV 或數量不合格的合約。畫面列出可用及原始合約數，無法據此保證全市場覆蓋。CSV 表頭時間只代表匯出時間，不能證明逐合約報價時點，因此停用盤中機率和收盤驗證入庫。使用[公開歷史樣本](https://github.com/phammings/SPX500-Gamma-Exposure-Calculator)做離線回放，19,670 筆合約中 17,684 筆通過篩選。此檔未加入倉庫，當前監控拒絕其過期時間。
 
 原本的 Cboe 延遲報價請求曾回傳 HTTP 403。[Cboe 報價頁](https://www.cboe.com/data/quotes/detailed_quotes/dashboard/) 明確禁止自動下載該報價表，Monitor 已停用此請求。以下三種途徑可另行取得期權報價。
 
-1. [Cboe 格式本機匯出](src/data_sources/cboe.py) 為美股預設模式。設定 `MONITOR_CBOE_DIR` 指向授權資料的目錄，檔名如 `SPX.json`。沿用原始 JSON 的 `timestamp`、`data.symbol`、`data.current_price` 及 `data.options`。每個合約需有 OCC 代碼 `option`、`bid`、`ask`、`iv`、`volume` 和 `open_interest`。既有標示 `source=cboe` 的排程和動能批次也只讀本機授權檔。請把資料放在 Git 之外或已排除的 `runtime/` 內。
+1. [Cboe 格式本機匯出](src/data_sources/cboe.py) 為美股預設模式。預設讀取 `runtime/cboe/`，可設定 `MONITOR_CBOE_DIR` 指向其他目錄。`SPX.csv` 和 `SPX.json` 同時存在時拒絕載入。更換檔案後重新載入會按新檔案版本計算。JSON 格式沿用原始 JSON 的 `timestamp`、`data.symbol`、`data.current_price` 及 `data.options`。每個合約需有 OCC 代碼 `option`、`bid`、`ask`、`iv`、`volume` 和 `open_interest`。既有標示 `source=cboe` 的排程和動能批次也只讀本機授權檔。請把資料放在 Git 之外或已排除的 `runtime/` 內。
 2. Market Data（`src/data_sources/marketdata.py`） 需透過環境變數 `MONITOR_MARKETDATA_TOKEN` 提供有權限的憑證。選擇 [Market Data 頁面模式](http://127.0.0.1:8788/monitor?source=marketdata)，再按「載入 SPX 授權期權鏈」。只請求 [Option Chain](https://www.marketdata.app/docs/api/options/chain/) 的 [cached 模式](https://www.marketdata.app/docs/api/universal-parameters/mode/)，可能消耗帳戶額度。快取未命中或方案不支援時不升級為逐合約收費查詢。已用公開 AAPL 範例驗證格式，未以付費 SPX 帳戶驗證。授權憑證請勿放進網址或提交至 Git。
 3. 已配置 IB_BAO 的環境可明確選擇 `source=ibkr`。它會切換本機訂閱標的，失敗時直接回報錯誤，避免其他來源的報價混入 IBKR 快取。
 

@@ -41,6 +41,7 @@ VIZ_ASSETS = {
         "shared_dashboard.css",
         "single_stock.js",
         "state.js",
+        "spx.js",
         "theme.js",
         "us_leverage.js",
         "yen_carry.js",
@@ -66,6 +67,38 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass  # Browser navigation cancelled an in-flight response.
+
+    def do_POST(self) -> None:  # noqa: N802
+        """Only the local dashboard may submit CSV bytes. No paths or remote URLs."""
+        from data_sources.cboe_csv import MAX_BYTES
+        from monitor_api.spx import analyze_csv
+
+        if self.path != "/api/options/spx-csv":
+            self.send_error(404)
+            return
+        host = self.headers.get("Host")
+        port = self.connection.getsockname()[1]
+        if (
+            self.client_address[0] != "127.0.0.1"
+            or host not in {f"127.0.0.1:{port}", f"localhost:{port}"}
+            or self.headers.get("Origin") != f"http://{host}"
+        ):
+            self.send_error(403)
+            return
+        if self.headers.get_content_type() != "text/csv" or self.headers.get("Transfer-Encoding"):
+            self.send_error(415)
+            return
+        size = self.headers.get("Content-Length", "")
+        if not size.isascii() or not size.isdecimal() or len(size) > 8 or not 0 < int(size) <= MAX_BYTES:
+            self._send_json(413, {"error": "請選擇非空、12 MiB 以內的 CSV。"})
+            return
+        try:
+            body = self.rfile.read(int(size))
+            if len(body) != int(size):
+                raise ValueError("Incomplete file")
+            self._send_json(200, analyze_csv(body, self.headers.get("X-Dealer-Model")))
+        except (ValueError, ArithmeticError) as exc:
+            self._send_json(400, {"error": str(exc)})
 
     def do_GET(self) -> None:  # noqa: N802 (http.server 的介面命名)
         parsed = urllib.parse.urlparse(self.path)

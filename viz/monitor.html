@@ -40,11 +40,14 @@
           ><a href="/monitor" aria-current="page">資金與宏觀監控</a>
         </div>
         <div class="leverage-source-note">
+          <div id="spx-estimate" aria-live="polite"></div>
           <strong>獨立工作區</strong> · 資金與宏觀資料會各自載入；期權鏈只在需要時作為可選 Dealer Gamma／GEX
           脈絡。<button type="button" id="occ-load" class="button">查看 SPX 未平倉量與成交量</button>
           <button type="button" id="monitor-context-load" class="button" style="margin-left: 8px">
             載入 SPX 期權脈絡</button
           ><button type="button" id="momentum-options-load" class="button">載入動能期權</button>
+          <button type="button" id="spx-import" class="button" hidden>匯入 SPX CSV</button>
+          <input id="spx-file" type="file" accept=".csv,text/csv" hidden />
           <div id="occ-context" aria-live="polite"></div>
           <div id="monitor-option-context" aria-live="polite"></div>
         </div>

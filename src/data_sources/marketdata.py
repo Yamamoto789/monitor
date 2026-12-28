@@ -12,8 +12,9 @@ from zoneinfo import ZoneInfo
 
 from data_sources.http_client import urlopen
 from data_sources.option_contracts import finite, parse_occ_symbol, valid_quote
-from market_calendar import last_completed_us_session
+from market_calendar import contract_settlement, last_completed_us_session
 
+NY = ZoneInfo("America/New_York")
 FIELDS = (
     "optionSymbol",
     "underlying",
@@ -25,7 +26,6 @@ FIELDS = (
     "openInterest",
     "iv",
 )
-NY = ZoneInfo("America/New_York")
 
 
 def convert(payload: dict, symbol: str) -> dict:
@@ -50,7 +50,7 @@ def convert(payload: dict, symbol: str) -> dict:
         parsed = parse_occ_symbol(contract)
         if parsed["root"] not in roots or payload["underlying"][i] not in roots:
             raise ValueError("Option chain symbol mismatch")
-        if parsed["expiration"] < observed.astimezone(NY).date().isoformat():
+        if observed >= contract_settlement(parsed["expiration"], "US_EQUITY", parsed["root"]):
             continue
         bid, ask, iv, volume, oi = (payload[k][i] for k in ("bid", "ask", "iv", "volume", "openInterest"))
         if not valid_quote(bid, ask, iv, volume, oi):
@@ -58,6 +58,7 @@ def convert(payload: dict, symbol: str) -> dict:
         rows.append(
             {
                 **parsed,
+                "option_symbol": contract,
                 "bid": bid,
                 "ask": ask,
                 "mid": (bid + ask) / 2,
@@ -80,6 +81,7 @@ def convert(payload: dict, symbol: str) -> dict:
             "quote_timestamp": timestamp,
             "contracts_received": len(ids),
             "contracts_kept": len(rows),
+            "roots": sorted({row["root"] for row in rows}),
             "analysis_price": {
                 "value": spot,
                 "source_field": "underlyingPrice",

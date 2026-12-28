@@ -452,7 +452,7 @@ def compute_exposure(normalized: dict, params: dict | None = None) -> dict:
         "nonstandard_contract_missing_multiplier": 0,
     }
     for opt in normalized["options"]:
-        t = year_fraction_to_expiry(as_of, opt["expiration"], market)
+        t = year_fraction_to_expiry(as_of, opt["expiration"], market, root=opt.get("root"))
         iv = opt.get("iv") or 0.0
         oi = opt.get("open_interest") or 0.0
         if t <= 0 or iv <= 0 or oi <= 0:

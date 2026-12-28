@@ -4,6 +4,51 @@ const assert = require('node:assert/strict');
 const flow = require('./flow_fixture.cjs');
 
 function get(url) {
+  if (url.includes('/options/spx-estimate'))
+    return {
+      symbol: 'SPX',
+      kind: 'MODEL_ESTIMATE',
+      quote_chain: false,
+      estimated_gex_usd_per_pct: 450000000,
+      oi_coverage: 0.81,
+      series_used: 99,
+      series_total: 110,
+      surface_as_of: '2026-12-24T18:15:00+00:00',
+      oi_received_at: '2026-12-24T18:28:00+00:00',
+      nearest_included_expiry: '2026-12-28',
+      expirations: ['2026-12-28'],
+      expiration: '2026-12-28',
+      spot: 7000,
+      series: [
+        {
+          root: 'SPXW',
+          strike: 7000,
+          call_oi: 280,
+          put_oi: 200,
+          estimated_iv: 0.14,
+          estimated_gamma: 0.001,
+          estimated_gex_usd_per_pct: 24000,
+        },
+        {
+          root: 'SPXW',
+          strike: 7100,
+          call_oi: 200,
+          put_oi: 210,
+          estimated_iv: null,
+          estimated_gamma: null,
+          estimated_gex_usd_per_pct: null,
+        },
+      ],
+    };
+  if (url.includes('/options/spx-csv'))
+    return {
+      symbol: 'SPX',
+      timestamp: '2026-12-24T18:15:00Z',
+      exposure: { total_gex_usd_per_pct: 240000 },
+      provenance: {
+        source_metadata: { transport: 'manual_csv', contracts_kept: 500, contracts_received: 700 },
+      },
+    };
   if (url.includes('/options/occ'))
     return {
       symbol: 'SPX',
@@ -17,7 +62,11 @@ function get(url) {
       },
       volume: {
         session: '2026-12-24',
-        account_quantities: { C: { call: 45, put: 57 }, F: { call: 34, put: 45 }, M: { call: 80, put: 102 } },
+        account_quantities: {
+          C: { call: 45, put: 57 },
+          F: { call: 34, put: 45 },
+          M: { call: 80, put: 102 },
+        },
       },
     };
   if (url.includes('mechanical-flow')) return flow;
@@ -36,7 +85,12 @@ function get(url) {
   const browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
-    args: ['--disable-background-networking', '--disable-sync', '--disable-default-apps', '--no-first-run'],
+    args: [
+      '--disable-background-networking',
+      '--disable-sync',
+      '--disable-default-apps',
+      '--no-first-run',
+    ],
     chromiumSandbox: true,
   });
   try {
@@ -61,6 +115,19 @@ function get(url) {
       });
       await page.goto('http://127.0.0.1:8788/monitor?lang=' + lang);
       await page.locator('.flow-score').first().waitFor();
+      await page.locator('#spx-estimate summary').click();
+      assert.match(await page.locator('#spx-estimate').innerText(), /81%/);
+      await page.locator('#spx-estimate tr[aria-current][data-strike="7000"]').waitFor();
+      await page.locator('#spx-estimate input').fill('7100');
+      assert.match(await page.locator('#spx-estimate tr[aria-current]').innerText(), /—/);
+      await page
+        .locator('#spx-file')
+        .setInputFiles({ name: 'SPX.csv', mimeType: 'text/csv', buffer: Buffer.from('fixture') });
+      await page
+        .locator('#monitor-option-context')
+        .getByText(/500 \/ 700/)
+        .waitFor();
+      assert.match(await page.locator('#monitor-option-context').innerText(), /2026-12-24T18:15:00Z/);
       await page.locator('#occ-load').click();
       await page.locator('#occ-context').getByText('OCC · SPX + SPXW').waitFor();
       assert.match(await page.locator('#occ-context').innerText(), /Call 123/);

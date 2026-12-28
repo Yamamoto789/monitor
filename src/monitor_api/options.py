@@ -48,8 +48,16 @@ def get_intelligence(
 
         resolve_dte_scope(dte_scope, as_of=datetime.now(timezone.utc), market="US_EQUITY")
     symbol, source = validate_source_symbol(symbol, source)
+    local_version = None
+    if source == "cboe":
+        from data_sources.cboe import local_path
+
+        path = local_path(symbol.lstrip("_^"))
+        if path.is_file():
+            stat = path.stat()
+            local_version = (path, stat.st_ino, stat.st_size, stat.st_mtime_ns)
     key = (
-        "options-latest",
+        "options-latest", local_version,
         symbol.upper(),
         source,
         "options-analytics-snapshot/1.0",
@@ -75,7 +83,7 @@ def _load_intelligence(
 ) -> dict:
     disk_hit = (
         None
-        if source == "demo"
+        if source in {"demo", "cboe"}
         else load_disk_cache(symbol, source, dealer_model, trade_provider, ttl, dte_scope=dte_scope)
     )
     if disk_hit is not None:
@@ -122,6 +130,6 @@ def _load_intelligence(
         if not save_latest_intraday_model(result, source, dealer_model):
             result = attach_latest_intraday_model(result, source, dealer_model)
 
-    if source != "demo":
+    if source not in {"demo", "cboe"}:
         save_disk_cache(result, symbol, source, dealer_model, trade_provider, dte_scope=dte_scope)
     return result

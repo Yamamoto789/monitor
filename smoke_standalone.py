@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parent
@@ -87,6 +87,16 @@ def main() -> int:
         assert json.loads(macro)["score"] is None
         get(base, "/api/options/macro-liquidity?fetch=false&mechanical_score=nan", 400)
         get(base, "/options", 404)
+        get(base, "/api/options/spx-estimate?symbol=NDX", 400)
+        for origin, mime, status in (("https://example.org", "text/csv", 403),
+                                     (base, "text/plain", 415), (base, "text/csv", 400)):
+            request = Request(base + "/api/options/spx-csv", data=b"invalid",
+                              headers={"Origin": origin, "Content-Type": mime})
+            try:
+                with urlopen(request, timeout=5):
+                    raise AssertionError("Invalid CSV request unexpectedly succeeded")
+            except HTTPError as exc:
+                assert exc.code == status, (exc.code, status)
 
         positioning, content_type = get(
             base,

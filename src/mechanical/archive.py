@@ -114,6 +114,7 @@ def capture(kind: str, payload: dict, received: datetime, root: Path = ROOT) -> 
             payload.get("symbol") != "SPX"
             or observed.astimezone(NY).date() != day
             or not valid_chain(payload)
+            or (payload.get("source_metadata") or {}).get("timestamp_kind") == "export_header"
             or (payload.get("source_metadata") or {}).get("provider")
             not in {"Cboe delayed quotes", "Market Data"}
         ):
