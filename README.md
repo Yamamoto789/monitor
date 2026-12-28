@@ -1,38 +1,91 @@
-# 資金與宏觀監控 Monitor
+# Macro Monitor ｜ 資金與宏觀監控
 
-這個資料夾是可獨立執行的 Monitor 專案，服務資金流、槓桿、Momentum & Leadership、Market Structure 與宏觀流動性頁面。它使用自己的 `src/`、`config/`、`server.py` 與 `viz/`；這些檔案是從 Option 專案在建立時固定的引擎快照，之後可各自演進。Monitor 執行時不會從 Option 資料夾匯入程式、讀取其快取，或透過 symlink 依賴 Option。
+**如果 SPX 下跌 2%，哪些資金流可能放大賣壓？** Macro Monitor 把趨勢交易、槓桿 ETF 再平衡、動能輪動和美元流動性放在一起，讓你從總分追到每項假設。
 
-## 啟動
+**[開啟互動 Demo ↗](https://yamamoto789.github.io/monitor/)**　·　[直接試試 SPX −2%](https://yamamoto789.github.io/monitor/#stress)　·　[本機啟動](#本機啟動)　·　[模型與維護筆記](MAINTENANCE.md)
 
-在本資料夾執行：
+[![Macro Monitor 資金總覽，基準壓力為 39.4 分。折線顯示近 63 個觀測日，右側列出七項壓力來源。](assets/overview.png)](https://yamamoto789.github.io/monitor/#overview)
+
+> **線上版使用固定的合成樣本。** 可以直接用手機或電腦操作，不需登入、API 金鑰或本機服務。圖中的指數、未平倉量及宏觀數據都是模擬值。需要查詢實際資料時，請使用本機版並核對來源與時間。
+
+## 跟著一個案例看懂分數
+
+### 1. 比較市場下跌時的壓力
+
+在 [情境分析](https://yamamoto789.github.io/monitor/#stress) 保留「基準」，先選 **0%**，再選 **−2%**。本例的壓力分數從 **39.4** 上升到 **51.6**，跨過 50 分的高壓門檻。比較下表的變化，就能看到這個假設裡 ETF 賣壓分位升得最多。
+
+| 模擬輸入與結果 | SPX 持平 | SPX 下跌 2% |
+|---|---:|---:|
+| CTA 賣壓 | 21.7 | 29.0 |
+| 槓桿 ETF 賣壓分位 | 48.9 | 80.9 |
+| 綜合壓力 | 39.4 | 51.6 |
+
+[![SPX 情境分析，從下跌 3% 到上漲 3% 的七種情境，可點選長條或百分比按鈕。](assets/stress.png)](https://yamamoto789.github.io/monitor/#stress)
+
+0% 沿用總覽的七因子分數。其他六列重新計算 CTA，套用各情境的 ETF 賣壓假設，並固定流動性、動能和槓桿存量。兩種評分使用不同權重，分數差也會反映權重變化。**51.6 分不代表有 51.6% 的下跌機率。**
+
+再把右上角的市場情境切到「去槓桿」，觀察同樣的 −2% 衝擊如何改變結果。切換頁籤會保留選定的市場情境。
+
+### 2. 看清期權部位集中在哪裡
+
+在 [期權結構](https://yamamoto789.github.io/monitor/#options) 切換 **7 天、30 天、90 天**，比較不同到期日的 Call 和 Put。把游標移到長條上、輕觸圖表，或聚焦圖表後按左右鍵，即可查看各履約價的口數。
+
+[![期權結構示意圖，綠色及紅色長條分別代表不同履約價的 Call 與 Put 未平倉量。](assets/options.png)](https://yamamoto789.github.io/monitor/#options)
+
+未平倉量能顯示部位分布。要判斷交易方向或估算 Dealer Gamma，還需要其他報價和部位假設。Demo 不把這張圖加入機械壓力分數。
+
+### 3. 拆開美元流動性的變化
+
+在 [宏觀流動性](https://yamamoto789.github.io/monitor/#macro) 選擇「資產」「TGA」或「RRP」，再切換 1、3、6 個月的觀察窗。基準案例用下列簡化公式計算，單位為十億美元。
+
+**聯準會總資產 6,730 − 財政部一般帳戶 720 − 隔夜逆回購 100 ＝ 淨流動性代理 5,910**
+
+[![宏觀流動性，左側為六個月模擬走勢，右側拆解聯準會總資產、TGA 與逆回購。](assets/macro.png)](https://yamamoto789.github.io/monitor/#macro)
+
+這個代理指標描述美元資金環境。總覽中的「流動性壓力」則描述交易流動性，兩者衡量的對象不同。
+
+## 本機啟動
+
+使用 Python 3.10 以上版本。基本服務使用 Python 標準庫與瀏覽器原生 JavaScript。已下載專案時，直接在倉庫根目錄執行最後一行。
 
 ```sh
+git clone https://github.com/Yamamoto789/monitor.git
+cd monitor
 python3 server.py
 ```
 
-預設網址是 <http://127.0.0.1:8788/monitor>。macOS 可雙擊 [`啟動資金與宏觀監控.command`](啟動資金與宏觀監控.command)，或從專案外雙擊根目錄的同名相容啟動器。命令列可用 `python3 server.py --port 8788` 覆寫連接埠。
+開啟 [http://127.0.0.1:8788/monitor](http://127.0.0.1:8788/monitor)。macOS 也可雙擊 [啟動資金與宏觀監控.command](啟動資金與宏觀監控.command)。可用 `python3 server.py --port 8790` 更換連接埠，按 Ctrl+C 停止。
 
-可用標準庫 smoke 驗證這個 checkout 自己啟動子程序、頁面/資產路徑、跨 port 連結、獨立資金流 API 與本地期權 fixture：
+| | 線上 Demo | 本機 Monitor |
+|---|---|---|
+| 資料 | 固定模擬樣本，可重現 | 依網路、來源可用性、授權和本機設定而定 |
+| 使用方式 | 直接開啟網頁，切換四個互動頁面 | Python 提供 HTTP API 與完整監控介面 |
+| 適合用途 | 學習讀圖、比較情境與假設 | 研究美韓市場、槓桿、動能、資金結構與宏觀指標 |
+| 儲存 | 在瀏覽器內切換情境 | 快照和快取留在本機，不隨 Demo 發布 |
+
+Monitor 可獨立運行。頁面中的 Option 連結指向另一個本機服務，預設使用 8787 埠。
+
+### 讀取真實資料前
+
+- 查看每個區塊的來源、觀測日、發布時間與覆蓋率。`PARTIAL` 表示資料不完整，`UNAVAILABLE` 表示無可用結果。缺值不能當作零。
+- [市場結構 CSV](examples/market_structure_inputs_template.csv) 和 [槓桿 ETF CSV](examples/leveraged_etf_inputs_template.csv) 提供匯入格式範例。授權檔與憑證請留在本機。
+- 公開資料可能延遲或修訂。CTA 和 ETF 賣壓含模型假設，無法直接觀察機構的實際交易。分數未經完整歷史績效校準。
+
+## 重現 Demo 與插圖
+
+[靜態網站](docs/) 可直接開啟 `docs/index.html`。圖中的價格序列和因子輸入由[樣本產生器](scripts/build_demo.py) 以固定亂數種子建立，再交給專案的 Python 引擎計算 CTA 和壓力分數。期權與宏觀圖表使用獨立合成資料。產生器不連線，也不匯入本機快照。
 
 ```sh
-python3 smoke_standalone.py
+python3 -B scripts/build_demo.py
+python3 -B smoke_standalone.py
 ```
 
-Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需要 Option 專案另外啟動。Monitor 本身仍可在 Option 不存在時啟動與閱讀資金、槓桿和宏觀區塊。
+[畫面測試](tests/demo.cjs) 需要 Node.js、可載入的 `playwright-core` 及 Chrome。測試會檢查四種螢幕寬度、三個市場情境、切頁、圖表鍵盤操作及網路請求範圍。
 
-## 資料源與設定
+```sh
+node tests/demo.cjs
+node tests/demo.cjs --capture
+node tests/demo.cjs --online
+```
 
-公開資料源由 `src/data_sources/` 的 adapter 各自處理。首次使用不需要 API key；部分資料源會因市場休市、上游限制、網路或授權狀態而顯示 `UNAVAILABLE`、`PARTIAL` 或延遲資料。這些狀態會原樣呈現在頁面，不能解讀為已完成的即時驗證。
-
-需要授權或使用者資料的功能，請透過環境變數或本地檔案設定：
-
-- `MARKET_STRUCTURE_CSV`：長格式 market-structure CSV；預設 `config/market_structure_inputs.json` 關閉。
-- `LEVERAGED_ETF_CSV`：使用者或授權的槓桿 ETF CSV。
-- FRED、FINRA、CFTC、NY Fed、KimPremium 與公開行情 adapter 依其檔案中的端點與欄位契約取資料。
-- Futu OpenD 需本機已登入的 Futu OpenD；它不會初始化交易 context。
-
-「載入 SPX 期權脈絡」是可選操作：按下後才呼叫 Monitor 自己的 `/api/options/intelligence`，把 Cboe/SPX Dealer Gamma、GEX 作為背景接入。資金與宏觀主流程不依賴這個請求；失敗時會保留獨立資料並顯示原因。Gamma/GEX 是 OI 與模型假設推導的條件式結構，不是 Dealer 真實庫存或方向預測。
-
-## 專案邊界
-
-初始專案只包含必要的 Python 引擎、設定、資料源 adapter、Monitor 靜態檔與啟動檔。`runtime/`、`snapshots/`、`calibration/`、虛擬環境、快取、日誌、測試輸出與秘密檔案均由 `.gitignore` 排除；本倉庫不包含 Option 的 `.git`、本機研究快照或使用者報告。
+`--capture` 會更新本文件的四張 PNG 插圖。`--online` 會檢查已發布的 GitHub Pages 版本。更多關於模型權重、資料來源限制、重構經過與驗證範圍，請參閱[維護筆記](MAINTENANCE.md)。

@@ -1,0 +1,176 @@
+# Macro Monitor 維護筆記
+
+[返回專案首頁](README.md) · [操作線上 Demo](https://yamamoto789.github.io/monitor/)
+
+> **版本範圍**　這份文件保留從 `e020901` 開始的重構紀錄、開發版操作說明與本機驗證結果。Demo 和 README 可獨立更新。部分開發版模組、收集工具與測試可能尚未併入你下載的版本，請以所在分支的檔案為準。線上 Demo 僅提供合成資料。
+
+這個資料夾是可獨立執行的 Monitor 專案，服務資金流、槓桿、Momentum & Leadership、Market Structure 與宏觀流動性頁面。它使用自己的 `src/`、`config/`、`server.py` 與 `viz/`；這些檔案是從 Option 專案在建立時固定的引擎快照，之後可各自演進。Monitor 執行時不會從 Option 資料夾匯入程式、讀取其快取，或透過 symlink 依賴 Option。
+
+## 為什麼需要重構
+
+Monitor 是本機單體應用。Python 提供 HTTP API 與金融模型，瀏覽器用原生 JavaScript、HTML 和 CSS 顯示結果，歷史資料保存在本機檔案。最初從 Option 拆出時，部分期權邏輯、資料取得、評分和畫面更新交織在一起。新增功能時若只在其中一條路徑修補，同一份資料就可能產生互相矛盾的結果。
+
+在基準版本 `e020901`，`server.py` 有 1,340 行，同時管理路由、來源選擇、快取與快照。`viz/shared_dashboard.js` 的 1,313 行裡，有 81 行各自超過 1,000 個字元。畫面、公式和事件處理寫在同一行，修改一個欄位也很難從差異中看出哪些行為受到影響。維護時應優先拆開這些職責，讓每個分數有一個明確的計算位置。
+
+下表記錄 2026-12-28 在基準版本 `e020901` 重現的問題。數字來自隔離測例，不能當成市場觀測。後續變更應保留這些回歸案例。
+
+| 問題 | 原版可觀察到的後果 | 修復與重構的驗收條件 |
+|---|---|---|
+| 前後端各自計算機械風險 | 相同輸入在兩頁得到 49.1 和 51.8，跨過 50 分的風險門檻 | 兩頁共用後端分數，任何載入順序下都顯示相同狀態 |
+| 資料取得與畫面耦合 | 首頁等待整批期權鏈，切換槓桿範圍會清空動能表格 | 各區獨立更新，期權按需取得，重繪保留動能 |
+| 共用快取鎖涵蓋網路操作 | 一個慢來源可拖住其他 API，背景更新失敗仍顯示舊快照為新鮮 | 同一份工作只執行一次，舊資料明示時效與錯誤 |
+| 來源、覆蓋率及有效性各自判斷 | 本地 CSV 被標成發行商即時資料，缺失或過期資料仍能影響警報 | 保留實際來源，缺值不當成中性，過期資料不進當前評分 |
+| 日曆與歷史資料分散 | CFTC 新制觀測日引發 HTTP 400，H.8 可能提前七天進入回測，修訂污染過去數值 | 依發布時間、交易日及當時已知版本查詢，單一來源失敗不拖累其他來源 |
+| 槓桿 ETF 多條計算路徑 | 短歷史淨贖回引發 HTTP 502，當日再平衡的 20% 權重缺少分位輸入 | 共用觀測歷史，樣本不足時保留金額並揭露分位缺失 |
+| 市場結構混用指標 | ETF 資產規模旁的歷史排名取自跌幅情境賣壓，匯入 CSV 也會漏掉發布時間 | AUM 與再平衡壓力各自排名，依發布時刻篩選資料，樣本不可比時停用變化值 |
+| 排程重疊與快照寫入 | 兩個程序可能同時抓取同一標的，中途寫入失敗可能留下不完整檔案 | 同標的互斥，成功後才替換檔案，失敗可重試 |
+| 缺少自動回歸驗證 | 服務能啟動，錯誤的分數和資料標籤仍可通過 smoke | 分開測試 API、計算、日期邊界、失敗降級和前端互動 |
+
+**使用限制**　目前的歷史驗證只涵蓋部分元件。CTA、流動性與 Dealer Gamma 都含有模型假設。請先檢查來源、觀測日、發布日、缺失項及覆蓋率，勿將綜合分數視為已校準的交易訊號。
+
+### 現在如何維護
+
+Monitor 使用 Python 3.10 以上的標準庫與瀏覽器原生 ES 模組。啟動時不需要編譯、安裝 npm 套件或 Rust 工具鏈。要追查一個數字，從對應 API 找到計算函式，再核對畫面讀取的欄位。
+
+| 要修改的行為 | 程式入口 | 應保留的行為 |
+|---|---|---|
+| HTTP 與路由 | [伺服器](server.py)、路由表（`src/monitor_api/routes.py`）、各領域的處理函式（`src/monitor_api/`） | 伺服器只處理 HTTP、靜態檔及輸入檢查。新增前端模組時，也要在 `VIZ_ASSETS` 登記 |
+| 當前評分與情境 | [快照組裝](src/mechanical_flow_monitor.py)、評分（`src/mechanical/scoring.py`）、[權重](config/mechanical_flow_params.json) | 兩頁和 0% 當日列都讀 `current_mechanical_state.score`。其他跌幅或漲幅讀各自的 `conditional_pre_dealer_risk`。Gamma 和 GEX 另列，載入期權不會改寫機械分數 |
+| 歷史計算 | 流動性（`src/mechanical/liquidity.py`）、[動能](src/momentum_rotation.py)、歷史驗證（`src/mechanical/validation.py`） | 同一交易日的價格和流動性序列可重用。SPX 與 SPY 交易日不同時重新對齊，當日缺成交量不沿用前一日分數 |
+| 槓桿 ETF | [資料集](src/leverage_api.py)、修訂選擇（`src/letf/point_in_time.py`）、申贖（`src/letf/flows.py`）、再平衡（`src/letf/rebalance.py`） | 歷史查詢只用當時可見的觀測與修訂。申贖和每日槓桿再平衡各自計算 |
+| 市場結構 | [組裝](src/market_structure_service.py)、共用欄位（`src/structure/contracts.py`）、美國（`src/structure/us.py`）、韓國（`src/structure/korea.py`）、匯入資料（`src/structure/configured.py`） | 各渠道保留來源、日期、單位與限制。避免重複計入合計與明細，成分改變時不直接推論資金流 |
+| 畫面與請求 | [啟動](viz/app_boot.js)、載入控制器（`viz/monitor_controller.js`）、機械資金流（`viz/mechanical.js`）、情境表格（`viz/mechanical_tables.js`）、動能（`viz/momentum.js`）、宏觀（`viz/macro.js`） | 各來源獨立更新，同時完成的回應合併重繪。「載入動能期權」才啟動整批期權請求 |
+
+### 資料可用性與限制
+
+- **評分**　缺值會移除對應權重，其他有效權重按比例換算。若某個跌幅缺少 ETF 分位，該列保留缺值，不套用其他跌幅的分位。每日價格過期時停用當前與情境總分。
+- **公開日線**　[價格來源](src/data_sources/mechanical_flow_prices.py) 統一輸出 DailyBar（`src/market_types.py`），只保留已完成的交易日。SPX 與 VIX 優先讀取 FRED。若缺少最近收盤或請求失敗，再查 Yahoo 的 `^GSPC` 或 `^VIX`，選用最新的一整段序列，避免拼接不同來源。快照的 `daily_price_sources` 記錄實際來源。
+- **分位與方向**　共用分位計算（`src/market_stats.py`） 排除無效樣本，再檢查最少觀測數，同值各計半權。機械資金流的 CTA 賣壓分數隨趨勢訊號上升而下降。市場結構頁顯示趨勢訊號本身的分位，原始賣壓分位另存於 `derived_metrics.sell_pressure_percentile_ratio`。兩者以 0 到 1 表示，加總為 1。
+- **市場結構**　ETF 的資產規模分位只比較 AUM。舊快照缺少這個欄位時顯示缺值。標的下跌 1% 的再平衡壓力分位單獨保留在 `derived_metrics.minus_1pct_rebalance_pressure_percentile`。資產規模變化還受價格影響，不能直接解讀成申贖。
+- **服務與失敗處理**　快取（`src/monitor_cache.py`） 限制保留筆數，同一資料的並行請求只抓取一次。模型更新失敗時，上次成功的快照（`src/mechanical/snapshots.py`） 標示日期與原因，並停用當前總分、情境表和跨策略警報。若本次計算成功但寫檔失敗，保留本次分數並附儲存警告。宏觀資料取得（`src/macro/providers.py`） 與 [評分](src/macro/composite.py) 分開，部分 FRED 序列失敗時可單獨沿用先前資料並標記時效。
+- **宏觀資料**　有效覆蓋率低於 [設定值](config/macro_liquidity_params.json) 50% 時，頁面保留可用元件並隱藏總分。這是保守的顯示門檻，尚未經實盤校準。信心度採覆蓋率、時效和來源品質的乘積。五個交易日變化需要該日期的真實快照。資料不足時不拿最近五筆代替。準備金變化的 API 單位為十億美元。
+- **日期與版本**　[CFTC 新制](https://www.cftc.gov/PressRoom/PressReleases/9336-26) 從 2026-12-14 起適用，週一與週三觀測通常於週三與週五美東時間 15:30 發布。[例外日](config/cftc_release_calendar.json) 需跟隨[官方日程](https://www.cftc.gov/MarketReports/CommitmentsofTraders/ReleaseSchedule/index.htm?page=1)維護。五年視窗按日期計算。H.8 週三數字通常到次週五才發布，可對照 [Fed 歷史發布表](https://www.federalreserve.gov/releases/h8/20240614/)。匯率依 [H.10](https://www.federalreserve.gov/releases/h10/) 的次週發布規則處理。例外日仍需維護，FRED 最新修訂資料無法還原所有歷史版本。
+- **槓桿 ETF**　[共用資料集](src/leverage_api.py) 依查詢截止時間挑選當時可見的修訂，歷史查詢不抓取今日行情。總曝險與資本存量分開排名。當日再平衡至少需要 20 個有報酬與流動性資料的觀測日才提供分位，買入與持平不增加賣壓。五日流量與歷史五日合計比較。若兩次份額觀測之間漏了交易日，估算差額列為 `gap_flow_usd`，不算作單日申贖。
+
+### 已驗證範圍與剩餘問題
+
+模型測試（`tests/test_mechanical.py`） 比對標準差、歷史視窗、缺失交易日及各情境分數。API 測試（`tests/test_monitor_api.py`） 涵蓋市場分組、快取共用與儲存失敗。前端測試（`tests/monitor_ui.js`） 以兩種順序回傳機械與宏觀資料，檢查兩頁對同一個 51.8 分測例顯示相同交叉狀態，並驗證加入 Gamma 不會改寫情境分數。
+
+- 排程測試（`tests/test_scheduler.py`） 用模擬報價及暫存目錄執行 30 天、每小時一次的 720 次檢查，得到 30 份快照。另驗證重疊執行、無效設定、寫入失敗與重試。正式環境尚未連續運行 30 天。
+- 瀏覽器測試（`tests/monitor_layout.cjs`） 使用獨立的無頭 Chrome，攔截網路請求並回傳合成資料。在 390 與 1440 像素寬度、繁中與英文下，檢查美股、韓股及宏觀頁面、橫向溢出和手機目錄鍵盤操作。
+- 2026-12-28 以公開日線實測，SPX、SPY、VIX 均取得截至 2026-12-24 的日線。SPX 與 VIX 使用 Yahoo 備援。只用 SPX 推估 CTA 趨勢、以 SPY 推估流動性，取得 481 筆可評估樣本。只有後續滿 20 個交易日的分數才納入統計。這項檢查無法驗證正式授權行情、逐日的期權鏈、動能成分或槓桿 ETF 完整快照。各分組結果只供描述，未驗證策略績效。
+- 整合測試（`tests/test_integration.py`） 離線跑完四份內建期權範例，檢查風險分類與 JSON 數值，並驗證 SPX 事件不會出現在其他標的。範例只用來驗證程式行為。
+- 歷史版本測試（`tests/test_archive.py`） 使用暫存資料檢查提早收盤、跨時區發布、並行寫入、修訂還原、來源中斷和缺少交易日。
+- 資料源測試（`tests/test_public_sources.py`） 檢查 OCC 報表、標的與日期、授權報價、快取、半導體股票池及 FINRA 可見時間。2026-12-28 本機實測取得 OCC 兩份報表與 2026-12-24 的機械快照。大盤組納入 25/25 檔，半導體組納入 19/20 檔，QRVO 缺少足夠日線。驗證庫狀態為 `PARTIAL`，沒有完整 SPX 報價鏈。這些本機觀測不隨 Git 分發。
+- Yahoo 使用 `BRK-B`、`BRK-A`，程式內維持 `BRK.B`、`BRK.A`。動能成分必須涵蓋 SPY 最近 254 個觀測日，缺少日期時會列出被排除的標的。市場廣度另用最近 50 個觀測日對齊。這些股票池以現有研究名單計算，無法重建歷史指數成分。
+- FINRA 月報缺少精確發布時間時，歷史估計為月末後 30 天的美東日終。若程式更早讀到已結束月份的官方工作簿，會以此次實際取得的時間作為可見上限，標示 `OBSERVED_AT_FETCH`，不推定更早的發布時間。
+
+## 啟動
+
+使用 Python 3.10 或以上版本，在本資料夾執行
+
+```sh
+python3 server.py
+```
+
+預設網址是 <http://127.0.0.1:8788/monitor>。macOS 可雙擊 [`啟動資金與宏觀監控.command`](啟動資金與宏觀監控.command) 啟動本機服務。命令列可用 `python3 server.py --port 8788` 覆寫連接埠。
+
+### 本機驗證
+
+在倉庫根目錄執行。前端測試用 Node.js 的獨立程序載入實際 ES 模組，搭配簡化的 DOM，不需要 npm 套件。最後一項測試會短暫綁定本機隨機連接埠，完成後自動關閉服務。
+
+```sh
+python3 -B -m unittest discover -s tests
+node tests/monitor_ui.js
+python3 -B smoke_standalone.py
+```
+
+以下為選用檢查。mypy（`mypy.ini`） 要求根目錄、`src/` 與 `scripts/` 內的 Python 函式提供型別註記。第三方 SDK 和測試檔不在這次型別驗證內。TypeScript（`viz/jsconfig.json`） 直接檢查 JavaScript，包括空值、未使用變數與不可達程式碼。Python 仍有動態字典與 `Any`，JavaScript 仍允許隱含的 `any`。Ruff 檢查 Python 語法及常見名稱錯誤。
+
+版面測試需要本機 Chrome 及 Node.js 可載入的 `playwright-core`，無須啟動伺服器。最後一項會連線到公開行情來源，只在記憶體中計算，不寫入快照。資料過期、不可用或無有效歷史樣本時會以非零狀態結束。
+
+```sh
+python3 -m mypy --no-site-packages --python-version 3.10
+tsc -p viz/jsconfig.json
+ruff check --select F,E9 src tests scripts *.py
+node tests/monitor_layout.cjs
+python3 -B scripts/check_market_data.py
+```
+
+Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需要 Option 專案另外啟動。Monitor 本身仍可在 Option 不存在時啟動與閱讀資金、槓桿和宏觀區塊。
+
+## 資料源與設定
+
+公開資料源由 `src/data_sources/` 的 adapter 各自處理。首次使用不需要 API key；部分資料源會因市場休市、上游限制、網路或授權狀態而顯示 `UNAVAILABLE`、`PARTIAL` 或延遲資料。這些狀態會原樣呈現在頁面，不能解讀為已完成的即時驗證。
+
+需要授權或使用者資料的功能，請透過環境變數或本地檔案設定：
+
+- `MARKET_STRUCTURE_CSV` 指向[長格式 CSV](src/data_sources/market_structure_csv.py)，預設在 [設定檔](config/market_structure_inputs.json) 關閉。必填欄位為 `market,channel_id,metric,as_of,value`。可加 `published_at`，建議使用含時區的 ISO 8601 時間。只有日期時按 UTC 當日結束處理。未填時僅依觀測日 `as_of` 篩選，無法排除延遲發布造成的前視偏誤。
+- `LEVERAGED_ETF_CSV`：使用者或授權的槓桿 ETF CSV。
+- FRED、FINRA、CFTC、NY Fed、KimPremium 與公開行情 adapter 依其檔案中的端點與欄位契約取資料。
+- Futu OpenD 需本機已登入的 Futu OpenD；它不會初始化交易 context。
+
+### SPX 公開資料與授權報價
+
+按「查看 SPX 未平倉量與成交量」會呼叫 [OCC 摘要 API](http://127.0.0.1:8788/api/options/occ?symbol=SPX)。OCC 介面（`src/data_sources/occ.py`） 只納入 SPX 和 SPXW，兩份報表各自更新。若其中一份失敗，頁面會顯示錯誤。有同一交易日的本機快照時，會標示備援與原始擷取時間。
+
+- [Series Search](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing) 提供到期日、履約價及 Call／Put 未平倉量。介面排除到期日在最近已收盤交易日或之前的序列，按履約價跨到期日合計。[OCC 說明](https://www.theocc.com/market-data/market-data-reports/series-and-trading-data/series-search) 指出未平倉量來自前一次結算。下載檔未標明結算日，程式保留空值。存檔日期僅用來索引收集時最近完成的交易日。
+- [Volume Query](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/volume-query-batch-processing) 提供指定交易日按客戶、自營、做市商分類的 Call／Put 口數。各類數字分開列示，不加總為單邊成交量，也無法從中判斷買賣方向。
+- 兩份報表都沒有完整的逐合約買賣報價與隱含波動率。它們不進入 Dealer Gamma、GEX 或機械評分，也不會計入 `coverage.options`。
+
+原本的 Cboe 延遲報價請求曾回傳 HTTP 403。[Cboe 報價頁](https://www.cboe.com/data/quotes/detailed_quotes/dashboard/) 明確禁止自動下載該報價表，Monitor 已停用此請求。以下三種途徑可另行取得期權報價。
+
+1. [Cboe 格式本機匯出](src/data_sources/cboe.py) 為美股預設模式。設定 `MONITOR_CBOE_DIR` 指向授權資料的目錄，檔名如 `SPX.json`。沿用原始 JSON 的 `timestamp`、`data.symbol`、`data.current_price` 及 `data.options`。每個合約需有 OCC 代碼 `option`、`bid`、`ask`、`iv`、`volume` 和 `open_interest`。既有標示 `source=cboe` 的排程和動能批次也只讀本機授權檔。請把資料放在 Git 之外或已排除的 `runtime/` 內。
+2. Market Data（`src/data_sources/marketdata.py`） 需透過環境變數 `MONITOR_MARKETDATA_TOKEN` 提供有權限的憑證。選擇 [Market Data 頁面模式](http://127.0.0.1:8788/monitor?source=marketdata)，再按「載入 SPX 授權期權鏈」。只請求 [Option Chain](https://www.marketdata.app/docs/api/options/chain/) 的 [cached 模式](https://www.marketdata.app/docs/api/universal-parameters/mode/)，可能消耗帳戶額度。快取未命中或方案不支援時不升級為逐合約收費查詢。已用公開 AAPL 範例驗證格式，未以付費 SPX 帳戶驗證。授權憑證請勿放進網址或提交至 Git。
+3. 已配置 IB_BAO 的環境可明確選擇 `source=ibkr`。它會切換本機訂閱標的，失敗時直接回報錯誤，避免其他來源的報價混入 IBKR 快取。
+
+授權期權鏈僅為選用背景，載入失敗不會清除資金與宏觀數據。Gamma／GEX 使用模型假設，無法直接觀察 Dealer 實際庫存。
+
+### 逐日保存當時可見的資料
+
+驗證工具（`scripts/validation_archive.py`） 將收集、檢查覆蓋率與評估分開。先用下列指令離線檢查本機資料。指定截止時間時須包含時區，且不能晚於現在。
+
+```sh
+python3 -B scripts/validation_archive.py inspect
+python3 -B scripts/validation_archive.py inspect --as-of 2026-12-24T20:00:00Z
+```
+
+要開始累積資料，可在美股收盤且延遲報價更新後執行一次收集。此命令會連網並更新一般快取與本機驗證庫。專案沒有自動安裝收集排程。
+
+```sh
+python3 -B scripts/validation_archive.py collect
+```
+
+預設分別取得 `occ_oi`、`occ_volume`、`mechanical`。期權鏈 `options` 需額外選擇授權來源。要重試缺少的資料，可依需求選用以下其中一條指令。
+
+```sh
+python3 -B scripts/validation_archive.py collect --missing-only
+python3 -B scripts/validation_archive.py collect --missing-only --chain cboe
+python3 -B scripts/validation_archive.py collect --missing-only --chain marketdata
+```
+
+- 收集器（`src/mechanical/archive.py`） 會繼續處理其他來源，任何已要求的來源失敗時最後回傳非零結束碼。`--missing-only` 會略過當日已有的資料集，包含已入庫的降級快照。要更新修訂，請移除此參數。
+- [版本庫](src/pit_store.py) 在 `runtime/validation/<資料集>/YYYY-MM-DD.json` 存檔。同一份內容不增加版本，修訂按實際取得時間保存。交易日與提早收盤依[日曆](config/market_holidays.json)判斷，目前涵蓋 2026、2027 年。
+- `coverage.complete` 需要機械分數、可用雙側期權報價、當日動能成分，以及當日有效的 ETF 淨值與流通份額。沿用舊值或已過期的 ETF 不合格。此計數只檢查已收錄成分，不保證市場覆蓋率或所有到期日均完整。
+
+累積足夠資料後，可執行下列命令。它會連網讀取 SPY 日線，不改寫驗證庫。
+
+```sh
+python3 -B scripts/validation_archive.py evaluate
+```
+
+評估以次一交易日收盤前已取得的機械分數為準，從該次收盤開始計算報酬。基準日與後續 20 個交易日均須有 SPY 價格。有效分數即使只有部分來源也會納入，計算不含 Dealer Gamma。沒有成熟樣本時回傳非零結束碼。SPY 使用查詢時可取得的歷史價格，仍可能包含事後修訂。結果只供描述，應搭配覆蓋率解讀。
+
+### 槓桿 ETF 歷史收集
+
+`LEVERAGED_ETF_CSV` 有設定時只使用指定檔案。否則會合併本機觀測庫與舊版紀錄，當前查詢缺少最近交易日資料時才嘗試抓取。要累積可回查的紀錄，可執行下列命令。它會依 [供應商設定](config/leveraged_etf_inputs.json) 連網，並將新觀測、修訂與來源健康狀態寫入本機 `runtime/`。
+
+```sh
+python3 scripts/collect_single_stock_letf.py --if-stale
+```
+
+收集器（`scripts/collect_single_stock_letf.py`） 可以交給本機排程定時執行。本次沒有安裝常駐服務或自動排程。[scheduler.py](scheduler.py) 是既有的期權快照排程，與 ETF 收集分開運作。它以 UTC 判斷到期時間及新快照的檔名日期，既有快照不會重新命名。可用 `python3 scheduler.py --list` 只看狀態。執行收集時以 POSIX 檔案鎖防止同一標的重複啟動，適用於 macOS 和 Linux。快照寫入（`src/snapshot_io.py`） 先在同一目錄完成 JSON 序列化，再原子替換目標檔案。
+
+## 專案邊界
+
+初始專案只包含必要的 Python 引擎、設定、資料源 adapter、Monitor 靜態檔與啟動檔。`runtime/`、`snapshots/`、`calibration/`、虛擬環境、快取、日誌、測試輸出與秘密檔案均由 `.gitignore` 排除；本倉庫不包含 Option 的 `.git`、本機研究快照或使用者報告。

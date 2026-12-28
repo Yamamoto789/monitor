@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0a1019" />
+    <meta
+      name="description"
+      content="用模擬市場資料探索 SPX 資金壓力、漲跌情境、期權未平倉量與美元流動性。"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Macro Monitor · 資金與宏觀監控</title>
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./samples.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <a href="#overview" class="brand"
+          ><img src="./mark.svg" width="31" height="31" alt="" />Macro Monitor</a
+        >
+        <nav aria-label="監控頁面">
+          <a href="#overview">資金總覽</a><a href="#stress">情境分析</a><a href="#options">期權結構</a
+          ><a href="#macro">宏觀流動性</a>
+        </nav>
+        <div class="tools">
+          <span class="badge">模擬資料</span
+          ><a class="repo" href="https://github.com/Yamamoto789/monitor">GitHub ↗</a>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="title">
+        <div>
+          <div id="eyebrow" class="mono"></div>
+          <h1></h1>
+        </div>
+        <div class="modes">
+          <span>市場情境</span>
+          <div class="switch" role="group" aria-label="市場情境">
+            <button data-mode="0">基準</button><button data-mode="1">風險偏好</button
+            ><button data-mode="2">去槓桿</button>
+          </div>
+        </div>
+      </div>
+      <div id="panel"></div>
+      <noscript>請開啟 JavaScript 以載入互動圖表。</noscript>
+      <footer>
+        <span>Macro Monitor / 互動示範 · 全部數值均為合成樣本，無即時行情或交易功能。</span
+        ><a href="https://github.com/Yamamoto789/monitor#readme">方法與本機版 ↗</a>
+      </footer>
+    </main>
+  </body>
+</html>
