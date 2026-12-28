@@ -93,6 +93,11 @@ function mountOptions() {
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
       <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · 支援 dxFeed 延遲測試檔、ThetaData 報價、OCC 清單（僅 OI）及 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
       <p class="note compact">載入 dxFeed 測試檔即可反推 IV、Gamma、GEX，並在七因子與情境分析中對照。離頁僅保留本分頁的彙總結果。<a class="accent" href="http://127.0.0.1:8788/spx-test" target="_blank" rel="noopener noreferrer">已啟動本機監控台？開啟自動試算 ↗</a></p>
+      <div id="occ-extension" class="personal" hidden>
+        <button class="accent" id="occ-auto">自動同步 OCC 與延遲報價</button>
+        <p class="note compact">擴充功能直接向 OCC 取得清單與 OI，再向 dxFeed 查詢代碼。啟用後在本分頁回到期權頁即自動開始，每 15 分鐘更新。停止並清除可取消。</p>
+      </div>
+      <p class="note compact" id="occ-install">不想每天選檔？<a class="accent" href="./occ-monitor.zip" download>下載 Chrome 選用擴充套件</a> · <a href="https://github.com/Yamamoto789/monitor#occ-auto">安裝方式與權限</a></p>
       <details class="personal"><summary>免安裝 · 在瀏覽器測試延遲報價</summary>
         <p class="note compact">先<a class="accent" target="_blank" rel="noreferrer" href="https://marketdata.theocc.com/series-search?symbolType=U&amp;symbol=SPX">下載今天的 OCC SPX 清單 ↗</a>，再選取原始文字檔。只將合約代碼送至 <a href="https://kb.dxfeed.com/en/getting-started.html">dxFeed 測試服務</a>，不傳送檔案或持倉量。測試期間每 15 分鐘更新延遲買賣價，清單及 OI 沿用選檔內容，紐約換日後請重新下載。覆蓋率僅相對該檔。</p>
         <label>選取 OCC 清單並開始測試 <input id="occ-test" type="file"></label>
@@ -502,13 +507,15 @@ function connectChain(localSource) {
       } catch (error) {
         if (current === version)
           status.textContent =
-            error.message === 'OCC_DATE'
-              ? '請重新下載並選取紐約當日的 OCC 原始清單。前次報價未更新。'
-              : caption
-                ? '更新失敗，保留前次 · ' + caption
-                : localSource
-                  ? '無法取得完整測試鏈。請檢查網路或稍後重試，未以估算值填補。'
-                  : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
+            error.message === 'OCC_READ'
+              ? 'OCC 自動同步失敗，請核對擴充功能或改用下方選檔。' + caption
+              : error.message === 'OCC_DATE'
+                ? '請重新下載並選取紐約當日的 OCC 原始清單。前次報價未更新。'
+                : caption
+                  ? '更新失敗，保留前次 · ' + caption
+                  : localSource
+                    ? '無法取得完整測試鏈。請檢查網路或稍後重試，未以估算值填補。'
+                    : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
       } finally {
         if (current === version) reading = false;
       }
@@ -542,13 +549,21 @@ function connectChain(localSource) {
     start.click();
     return;
   }
+  const auto = $('#occ-auto');
+  const cancelAuto = () => {
+    try {
+      sessionStorage.removeItem('auto-occ');
+    } catch {}
+  };
   clear.onclick = () => {
+    cancelAuto();
     reset();
     setSummary(null);
     input.value = '';
   };
   input.onchange = () => {
     const file = input.files[0];
+    if (file) cancelAuto();
     if (file) connect('單次快照', () => file, 0);
   };
   watch.hidden = !window.showOpenFilePicker;
@@ -560,29 +575,54 @@ function connectChain(localSource) {
       });
       if (!zone.isConnected) return;
       input.value = '';
+      cancelAuto();
       connect('本機追蹤 · 每 60 秒檢查', () => handle.getFile(), 60000);
     } catch (e) {
       if (e.name !== 'AbortError') status.textContent = '未能開啟檔案。' + caption;
     }
   };
   const occInput = $('#occ-test');
-  occInput.onchange = () => {
-    const file = occInput.files[0];
-    if (!file) return;
-    occInput.value = '';
+  function startTest(file) {
     input.value = '';
-    setSummary(null);
     connect(
-      '個人連線測試 · OI 來自所選檔案',
-      (signal) =>
-        DelayedTest.request(file, signal, (done, total) => {
+      file ? '個人連線測試 · OI 來自所選檔案' : '個人連線測試 · OCC 自動同步',
+      async (signal) => {
+        const batch = file ?? (await DelayedTest.fromExtension(signal));
+        return DelayedTest.request(batch, signal, (done, total) => {
           if (!signal.aborted)
             status.textContent = '逐批測試延遲報價 · ' + fmt(done, 0) + ' / ' + fmt(total, 0);
-        }),
+        });
+      },
       900000,
     );
     status.textContent = '正在檢查 OCC 合約清單…';
+  }
+  occInput.onchange = () => {
+    const file = occInput.files[0];
+    if (!file) return;
+    cancelAuto();
+    occInput.value = '';
+    startTest(file);
   };
+  document.dispatchEvent(new Event('monitor-occ-probe'));
+  if (document.documentElement.dataset.monitorOcc === '1') {
+    $('#occ-extension').hidden = false;
+    $('#occ-install').hidden = true;
+    auto.onclick = () => {
+      try {
+        sessionStorage.setItem('auto-occ', '1');
+      } catch {}
+      startTest(null);
+    };
+    let resumeAuto = false;
+    try {
+      resumeAuto = sessionStorage.getItem('auto-occ') === '1';
+    } catch {}
+    if (resumeAuto) {
+      startTest(null);
+      return;
+    }
+  }
   if (!url) {
     status.textContent = '本站未取得全鏈公開轉播授權。可直接查看 Cboe，或選擇本機同步檔。';
     return;

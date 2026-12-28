@@ -2,9 +2,18 @@
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const online = process.argv.includes('--online');
-const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monitor.test/';
+const extension = process.argv.includes('--extension');
+const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'https://monitor.test/';
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
+  const folder = require('node:path').resolve('extension/occ');
+  const browser = extension
+    ? await chromium.launchPersistentContext('', {
+        channel: 'chromium',
+        headless: true,
+        chromiumSandbox: true,
+        args: ['--disable-extensions-except=' + folder, '--load-extension=' + folder],
+      })
+    : await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 870 } });
     const errors = [];
@@ -30,14 +39,15 @@ const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monito
       }
       if (!r.url().startsWith(base) || r.method() !== 'GET') return route.abort();
       if (online) return route.continue();
-      const file = new URL(r.url()).pathname.slice(1) || 'index.html';
+      const file = new URL(r.url()).pathname.slice(new URL(base).pathname.length) || 'index.html';
       assert.match(file, /^[a-z]+\.(html|js|css|json|svg)$/);
       return route.fulfill({ path: 'docs/' + file });
     });
     await page.goto(base + '?study=2#options');
     await page.locator('#equivalent table').waitFor();
     assert.equal(count, 0);
-    await page.locator('#occ-test').setInputFiles(process.argv[2]);
+    if (extension) await page.locator('#occ-auto').click({ timeout: 7000 });
+    else await page.locator('#occ-test').setInputFiles(process.argv[2]);
     await page.waitForFunction(
       () => document.querySelector('#file-status').textContent.match(/失敗|無法|重新下載|最新一側/),
       null,
@@ -52,8 +62,11 @@ const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monito
     await page.locator('nav [href="#overview"]').click();
     await page.locator('#forward-study').waitFor();
     console.log((await page.locator('#forward-study').innerText()).slice(0, 320));
-    await page.locator('#forward-study summary').click();
+    await page.locator('#forward-study summary').first().click();
     assert.equal(await page.locator('#forward-study tbody tr').count(), 24);
+    await page.locator('#weight-test summary').click();
+    assert.equal(await page.locator('#weight-test tbody tr').count(), 15);
+    assert.doesNotMatch(await page.locator('#weight-test').innerText(), /NaN|undefined/);
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 870 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));

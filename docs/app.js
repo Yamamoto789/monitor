@@ -72,6 +72,37 @@ const plot = (name) =>
   `<div class="plot" tabindex="0" role="group" aria-label="${name}，左右鍵檢視各筆資料"><svg aria-hidden="true"></svg><div class="tip" hidden></div></div>`;
 const legend = (c, label) => `<span><i style="color:${c}"></i>${label}</span>`;
 
+function weightsPanel(dailyData) {
+  const c = dailyData.study?.calibration;
+  const fold = c?.folds?.at(-1);
+  if (
+    !fold ||
+    !Number.isFinite(c.candidate) ||
+    !Array.isArray(fold.weights) ||
+    fold.weights.length !== 7 ||
+    ![fold.start, fold.end, fold.trainedThrough].every((s) => /^\d{4}-\d\d-\d\d$/.test(s)) ||
+    fold.start < '2026-01-01' ||
+    fold.end !== dailyData.rows.at(-1)[0]
+  )
+    return '';
+  const val = (n, d = 3) => (Number.isFinite(n) ? fmt(n, d) : '—');
+  const table = (rows) => `<div class="scroll"><table>
+    <thead><tr><th>未來</th><th>樣本數</th><th>原版 · 波動</th><th>候選 · 波動</th><th>波動相關差值 95% 區間</th><th>原版 · 回撤</th><th>候選 · 回撤</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><th>${val(r.days, 0)} 日</th><td>${val(r.base.n, 0)}</td><td>${val(r.base.volCorr)}</td><td>${val(r.trial.volCorr)}</td><td>${r.volDelta95?.map((n) => val(n)).join(' ～ ') ?? '—'}</td><td>${val(r.base.lossCorr)}</td><td>${val(r.trial.lossCorr)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<article id="weight-test" class="method compact">
+    <div class="row"><h2>七因子權重 · 時間留出檢驗</h2><span class="sub">${fold.start} — ${fold.end}</span></div>
+    <p class="note">用截至 ${fold.trainedThrough} 的 ${val(fold.train, 0)} 組樣本校準五日波動，再固定權重。下表比較分數與後續波動、回撤的相關係數。兩版都用前一交易日因子，與上表同日收盤口徑不同。</p>
+    ${table(c.holdout)}
+    <details><summary>查看候選權重、最新試算與早期滾動驗證</summary>
+      <p class="note">${fold.end} · 正式 ${val(dailyData.rows.at(-1)[1], 2)} 分 · 候選 ${val(c.candidate, 2)} 分。候選不會覆寫正式分數或警報。</p>
+      <div class="scroll"><table><thead><tr><th>因子</th><th>原權重</th><th>候選權重</th></tr></thead><tbody>${sevenNames.map((name, i) => `<tr><th>${name}</th><td>${weights[i]}%</td><td>${val(fold.weights[i], 2)}%</td></tr>`).join('')}</tbody></table></div>
+      <p class="note">留出期前的滾動檢驗 · 首批 504 組訓練樣本，每 63 個交易日重估一次。排除尚未走完的五日訓練標籤。</p>
+      ${table(c.rolling)}
+    </details>
+    <p class="note compact">以最新修訂資料回算。區間用 20 日區塊配對重抽 500 次，僅表示樣本內的不確定性。這段歷史先前已檢視過，仍須用往後實際發布的資料驗證。</p>
+  </article>`;
+}
+
 function studyPanel(report) {
   if (
     !report ||
@@ -206,7 +237,7 @@ function paintAnalysis(snapshot, dateLabel) {
         : '<p class="note risk-block"><a class="accent" href="#options">載入 SPX 報價鏈，對照含 GEX 的七因子試算 →</a></p>'
       : '') +
     (weekly ? macroView() : key === 'overview' ? overview() : stress()) +
-    (key === 'overview' && seven ? studyPanel(snapshot.seven.study) : '') +
+    (key === 'overview' && seven ? studyPanel(snapshot.seven.study) + weightsPanel(snapshot.seven) : '') +
     (weekly || !seven
       ? ''
       : `<article class="method compact"><h2>七因子怎麼算？</h2>

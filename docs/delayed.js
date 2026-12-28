@@ -112,6 +112,28 @@ const DelayedTest = (() => {
       }),
     ]);
   }
-  return { inventory, request };
+  function fromExtension(signal) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(), 25000);
+      const abort = () => finish();
+      function finish(event) {
+        clearTimeout(timer);
+        document.removeEventListener('monitor-occ-report', finish);
+        signal.removeEventListener('abort', abort);
+        const data = event?.detail;
+        if (
+          typeof data?.text !== 'string' ||
+          !Number.isSafeInteger(data.received) ||
+          Math.abs(Date.now() - data.received) > 30000
+        )
+          return reject(Error('OCC_READ'));
+        resolve(new File([data.text], 'OCC.txt', { lastModified: data.received }));
+      }
+      document.addEventListener('monitor-occ-report', finish);
+      signal.addEventListener('abort', abort, { once: true });
+      document.dispatchEvent(new Event('monitor-occ-read'));
+    });
+  }
+  return { inventory, request, fromExtension };
 })();
 if (typeof module !== 'undefined') module.exports = DelayedTest;

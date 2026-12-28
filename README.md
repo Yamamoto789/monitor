@@ -6,9 +6,22 @@
 
 ## 快速使用
 
+- **免每日選檔**　[Chrome 選用擴充功能](#occ-auto)可在期權頁自動同步 OCC 清單及延遲測試報價，免帳號、免 Python。使用手動模式可略過安裝。
+
 - **只用瀏覽器看延遲報價**　到[期權結構](https://yamamoto789.github.io/monitor/#options)展開「免安裝」，用[官方連結下載 OCC 清單](https://marketdata.theocc.com/series-search?symbolType=U&symbol=SPX)，選取原始文字檔。若瀏覽器直接顯示文字，可另存純文字。頁面會直接向 [dxFeed 測試服務](https://kb.dxfeed.com/en/getting-started.html)分批查詢合約代碼。無需本機伺服器、帳號或金鑰。測試開始後前景每 15 分鐘更新買賣價，離開期權頁即停止。OI 和合約範圍沿用所選清單，跨紐約日期須重選。程式只檢查檔案修改日期，無法驗證清單交易日或是否漏列當日新合約。清單和 OI 不會上傳。
 - **自動更新清單和報價**　[本機測試頁](#spx-sync)可一併更新兩者。線上站未取得公開再分發授權，不託管完整報價。個人測試服務的可用性不受保證。
 - **比較七因子與歷史結果**　[資金總覽](https://yamamoto789.github.io/monitor/#overview)下方顯示歷史檢驗。展開本機監控台的「七因子共同基準」可直接讀取同一份公開分數。面板優先匹配同日，無法匹配時列出各自日期並隱藏差額。本機擴充版另用 SPY 成交、更多證券、FINRA 與 CFTC，缺項會重分配權重。
+
+<a id="occ-auto"></a>
+
+### 自動同步 OCC 與延遲報價
+
+1. 下載 [Macro Monitor OCC 擴充套件](https://yamamoto789.github.io/monitor/occ-monitor.zip)並解壓縮。已有專案時可直接使用 [extension/occ](extension/occ)。
+2. 在 Chrome 開啟 `chrome://extensions`，啟用開發人員模式，按「載入未封裝項目」，選取含有 manifest.json 的資料夾。此為自行載入版，沒有發布到 Chrome 線上應用程式商店。
+3. 重新整理[期權頁](https://yamamoto789.github.io/monitor/#options)，按「自動同步 OCC 與延遲報價」。前景每 15 分鐘更新。離開期權頁會暫停，在同分頁返回會繼續。按「停止並清除」或切換檔案可取消自動模式。可在擴充功能頁停用或移除。
+4. 查看逐約報價、定價覆蓋率及 IV 曲面，再開啟總覽或情境分析。
+
+套件的內容指令碼只匹配此專案的正式網站，背景服務只向 [OCC 批次查詢](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing)發送固定 SPX 查詢，不收任意網址，不帶帳號資訊。網頁取得清單後，直接向 [dxFeed](https://kb.dxfeed.com/en/getting-started.html)查詢合約代碼。GitHub Pages 不轉播買賣價，不提供正式行情授權。訪客端測試不會寫入本機 SQLite。
 
 ## 線上行情怎麼更新
 
@@ -55,6 +68,18 @@
 [歷史檢驗](src/mechanical/forward_study.py)從 SOFR 與 IORB 有足夠共同歷史、各因子可計算的日期起逐日重建。以當日收盤為起點，統計未來 1、5、10、20 個交易日報酬、峰谷最大回撤和年化實現波動。分數與回撤、波動的 Pearson 相關係數同時列出重疊樣本和首日起每隔相應天數取一筆的結果。未走完的區間不計，分組少於 20 筆時隱藏均值。較早資料有缺口時退回最近 126 日檢驗，畫面列出實際期間。
 
 資料為最新修訂版本，並未還原每一天實際發布時間，不能據此推論可交易績效。結果僅涵蓋公開七因子，未將今天的 GEX 補入過去。
+
+#### 權重校準與事前驗證
+
+[總覽](https://yamamoto789.github.io/monitor/#overview)另列時間留出檢驗和候選分數。因子延後一個交易日，目標為其後五日實現波動。先用 504 筆已走完區間的樣本訓練，每 63 個交易日重估一次。2026 年起的留出段固定使用 2025 年底以前的資料擬合。這是回顧性時間切分，研究時已檢視過整段行情。主分數及警報繼續用原權重。
+
+本機收集器保存兩版實際產生的分數與時間。執行 `python3 scripts/evaluate_models.py`，從 SQLite 重算並輸出 `runtime/model-study.json`。事前檢驗只取每個觀測日第一次記錄的版本，從寫入 UTC 日期之後的第一個交易日開始。未滿 20 組完整區間時只顯示筆數。
+
+#### 獨立 GEX 歷史檢驗
+
+- 自算資料採每個交易日收盤前一小時內最後一份合格的完整鏈，需在紐約同日入庫。分開計算原版與加入 Put 絕對曝險占比的結果。請在允許儲存資料的前提下運行下方本機收集器。
+- 個人持有的雙邊資料可用 `python3 scripts/evaluate_models.py --split-csv runtime/split.csv`。欄位為 `date,available_at,call_gex,put_gex`，同一天兩側必須採相同單位、覆蓋與時點。available_at 為含時區的 ISO 時間。結果保存於 `runtime/split-study.json`。
+- 只有淨 GEX 時可用 `python3 scripts/evaluate_models.py --net-csv runtime/net.csv`。需 `date,price,gex`，日期遞增，price 為 SPX 收盤。僅以先前 252 筆為基準測試淨值的反向分位，另外產生 `runtime/net-study.json`。淨額無法還原雙邊比重。三組結果均不回寫正式模型。工具不會向外下載或公開第三方 GEX 歷史。
 
 #### 加入報價鏈的七因子試算
 

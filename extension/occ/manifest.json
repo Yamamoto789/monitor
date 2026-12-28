@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Macro Monitor · OCC SPX",
+  "description": "Read the OCC public SPX batch report for the Macro Monitor options page.",
+  "version": "1.0.0",
+  "host_permissions": ["https://marketdata.theocc.com/*"],
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [{
+    "matches": ["https://yamamoto789.github.io/monitor/*"],
+    "js": ["bridge.js"],
+    "run_at": "document_start"
+  }]
+}

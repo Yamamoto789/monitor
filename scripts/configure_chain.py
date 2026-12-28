@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
+from zipfile import ZipFile, ZIP_DEFLATED
 
 
 def configure(html: str, url: str) -> str:
@@ -27,6 +28,13 @@ def configure(html: str, url: str) -> str:
     )
 
 
+def package(root: Path) -> None:
+    with ZipFile(root / "docs/occ-monitor.zip", "w", compression=ZIP_DEFLATED) as bundle:
+        for name in ("manifest.json", "worker.js", "bridge.js"):
+            bundle.write(root / "extension/occ" / name, arcname=name)
+
+
 if __name__ == "__main__":
+    package(Path(__file__).resolve().parents[1])
     page = Path(__file__).resolve().parents[1] / "docs/index.html"
     page.write_text(configure(page.read_text(), os.getenv("SPX_PUBLIC_FEED_URL", "")))

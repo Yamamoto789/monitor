@@ -119,3 +119,17 @@ def replay(stamp: str, path: Path = DB) -> dict:
         coverage=result["coverage"],
         rateDate=result["rateDate"],
     )
+
+
+def forecast(day: str, base: float, model: dict, path: Path = DB) -> None:
+    fold = model["folds"][-1]
+    if fold["start"] < model["freeze"] or fold["end"] != day:
+        return
+    metrics = dict(
+        base=base,
+        candidate=model["candidate"],
+        weights=fold["weights"],
+        trainedThrough=fold["trainedThrough"],
+        target=model["target"],
+    )
+    append([("forecast", day, metrics, None)], path)

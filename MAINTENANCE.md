@@ -134,6 +134,18 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 
 若已有明確公開再分發權，可設定 `SPX_PUBLIC_FEED_URL`。一般 CSV／JSON 沿用展示模式。若需完整試算，JSON 的 `source` 須為 `licensed-spx-v1`，`timestamp` 是全鏈最新一側 UTC ISO 時間，`data.symbol` 為 SPX，`data.options` 含兩個根代碼的逐約記錄。每筆包括 OCC 格式的 `option`、`open_interest`、`bid`、`ask`、Unix 毫秒的 `bid_time` 和 `ask_time`。另附 `coverage`，其 `requested`、`received`、`priced` 必須等於唯一合約數，`valid` 等於正買價的有效雙向筆數。來源需自行驗證清單，格式標記無法證明授權或全市場覆蓋。公開更新通道拒收個人 dxFeed 測試檔。
 
+#### 自動連線測試
+
+[選用擴充功能](extension/occ)由 `scripts/configure_chain.py` 僅打包 manifest、bridge 和 worker 到 Pages。解壓安裝方式見 [README](README.md#occ-auto)。內容指令碼只匹配正式站的 /monitor/，只在前景期權頁接收固定事件。服務工作者固定請求 OCC 的 SPX Series Search，不加入 Cookie、金鑰或使用者自訂 URL。可在獨立的 Playwright Chromium 以 `node tests/personal.cjs --extension --online` 進行實際訪客連線測試。
+
+#### 歷史校準及限制
+
+[權重檢驗](src/mechanical/weight_study.py)由前一日七項因子預測未來五個交易日的年化波動。每一批訓練截至測試起點前一日，剔除尚未完整結算的標籤。把因子與目標除以 100 並在訓練段內去均值，最小化均方誤差加 0.02 倍權重與原權重的平方距離。投影限制權重非負、總和為一。留出期內不重新估計。每次重建仍可能因上游歷史修訂而改變，屬回顧性檢驗。
+
+相關性差值採配對的 20 日連續區塊重抽 500 次，期間樣本不足 100 時不報區間。此區間未校正多次檢定，亦不含重新估計參數的不確定性。近 126 日的公開走勢維持原始權重。SQLite 的 forecast 紀錄保存執行當下的初版和修訂，事前檢驗只使用最初版本，相同起算日僅留一筆。
+
+[Gamma 檢驗](src/mechanical/gamma_study.py)分開自算雙邊占比、匯入雙邊占比和外部淨額反向分位。分數變動為 0.025 乘上新訊號與原第七因子的差，源自第七因子權重 10% 與新增成分 25%。比較只使用相同日期、區間已走完的配對。外部淨值 CSV 的收盤與本機重疊日相差超過 0.1% 時拒收。外部資料無法證明當時的發布時點，僅作歷史研究。
+
 #### 研究資料與重現
 
 SQLite 的 observations 表按 series、observed 和 id 記錄版本，archived 為寫入時間。seven 記錄 SPX 收盤、分數、七項因子、兩檔 ETF 資產和再平衡估算，extended 保留本機分數及來源，study 保留未來區間統計，spx 保存壓縮報價和同版網頁定價器的結果及利率。歷史重建與實際觀測分開，原有 validation 時點檔不變。收集器用法見 [README](README.md)。重播選用指定時間的最新修訂。

@@ -19,6 +19,8 @@ def collect_daily() -> None:
     now = datetime.now(timezone.utc)
     rows, history, report = research.baseline(download, last_completed_us_session(now))
     validate("seven", rows, now)
+    if report.get("calibration"):
+        archive.forecast(report["end"], rows[-1][1], report["calibration"])
     delta = archive.append(
         [("seven", r["day"], r, None) for r in history] + [("study", report["end"], report, None)]
     )

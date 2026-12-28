@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from mechanical import pages_factors as model
 from mechanical.forward_study import study
+from mechanical.weight_study import calibration
 
 TENORS = ("1 Mo", "3 Mo", "6 Mo", "1 Yr", "2 Yr", "3 Yr", "5 Yr", "7 Yr", "10 Yr", "20 Yr", "30 Yr")
 
@@ -35,4 +36,6 @@ def baseline(download: Callable[[str], str], cutoff: date) -> tuple[list[list], 
         # An older data gap must not stop the daily calculation.
         history.clear()
         rows = model.scores(inputs, cutoff, history=history)
-    return rows[-model.DAYS :], history, study(history)
+    report = study(history)
+    report["calibration"] = calibration(history)
+    return rows[-model.DAYS :], history, report

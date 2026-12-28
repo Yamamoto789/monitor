@@ -40,3 +40,6 @@ _[Ss][Pp][Xx]*.[Cc][Ss][Vv]
 
 # Market snapshots are generated only for the Pages artifact.
 /docs/market.json
+
+/docs/occ-monitor.zip
+/DIX.csv
