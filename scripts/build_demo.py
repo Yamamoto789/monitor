@@ -6,12 +6,14 @@ import json
 import math
 import random
 import sys
-from inspect import signature
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from data_sources.spx_surface import Surface
+from spx_estimate import estimate
 from mechanical_flow_monitor import build_current_mechanical_state, build_scenarios, calculate_cta
 
 PARAMS = json.loads((ROOT / "config/mechanical_flow_params.json").read_text())["cta"]
@@ -83,13 +85,7 @@ def simulate(regime: int) -> dict:
     etf["scenarios"] = [
         {"scenario_pct": i, "historical_percentile": bounded(rebalance - 16 * i)} for i in range(-3, 4)
     ]
-    # Support the original standalone release as well as the split scoring module.
-    context: dict = {"leverage_layers": layers}
-    if "current_state" in signature(build_scenarios).parameters:
-        context["current_state"] = state
-    else:
-        context.update(liquidity=cash, momentum=momentum)
-    rows = build_scenarios(prices, PARAMS, etf, **context)
+    rows = build_scenarios(prices, PARAMS, etf, leverage_layers=layers, current_state=state)
     shocks = []
     for row in rows:
         pct = row["scenario_pct"]
@@ -106,18 +102,53 @@ def simulate(regime: int) -> dict:
 
 
 def oi_samples(spot: float, regime: int) -> list:
+    """Generate paired calls/puts and a narrow surface, including uncovered strikes."""
+    now = datetime(2026, 2, 18, 21, 15, tzinfo=timezone.utc)
     rng = random.Random(52)
     center = round(spot / 50) * 50
-    rows = []
+    series = []
     for i in range(-12, 13):
-        row = [center + i * 50]
-        for j in range(3):
-            for side in (1, -1):
+        for j, days in enumerate((7, 30, 90)):
+            row = {
+                "root": "SPX" if days == 30 else "SPXW",
+                "expiration": (now.date() + timedelta(days=days)).isoformat(),
+                "strike": center + i * 50,
+            }
+            for side, field in ((1, "call_oi"), (-1, "put_oi")):
                 peak = side * (2 + j)
                 size = math.exp(-(((i - peak) / (4 + j)) ** 2)) * rng.uniform(0.55, 1.35)
-                row.append(round(1000 * (size + 0.06) * (32 + 7 * j) * (1 - 0.24 * side * regime)))
-        rows.append(row)
-    return rows
+                row[field] = round(1000 * (size + 0.06) * (32 + 7 * j) * (1 - 0.24 * side * regime))
+            series.append(row)
+    axis = [-0.04, -0.02, 0, 0.02, 0.04]
+    tenors = [0.01, 0.03, 0.08, 0.15, 0.30]
+    grid = {
+        "symbol": "SPX",
+        "spot": spot,
+        "as_of": now.isoformat(),
+        "grid_size": len(axis),
+        "tenors": tenors,
+        "moneyness": axis,
+        "iv": [[0.17 + regime * 0.045 + t * 0.12 - k * 0.7 + 9 * k * k for k in axis] for t in tenors],
+    }
+    # The validator requires the OCC schema. Only synthetic series enter this adapter.
+    oi = {
+        "symbol": "SPX",
+        "source": "OCC Series Search",
+        "excluded_expirations_through": now.date().isoformat(),
+        "series": series,
+    }
+    report = estimate(Surface(grid, now), oi, now)
+    if not 0 < report["oi_coverage"] < 1:
+        raise ValueError("Demo must include covered and uncovered strikes")
+    return [
+        {
+            "days": (datetime.fromisoformat(expiry).date() - now.date()).days,
+            "expiry": expiry,
+            "root": rows[0]["root"],
+            "rows": rows,
+        }
+        for expiry, rows in sorted(report["by_expiry"].items())
+    ]
 
 
 if __name__ == "__main__":

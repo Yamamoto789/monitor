@@ -3,7 +3,7 @@ const $ = (selector) => document.querySelector(selector);
 const pages = {
   overview: ['MARKET OVERVIEW', '市場壓力總覽'],
   stress: ['SPX STRESS TEST', 'SPX 情境分析'],
-  options: ['OPEN INTEREST', '期權未平倉量'],
+  options: ['SPX OPTIONS', 'SPX 期權結構'],
   macro: ['MACRO LIQUIDITY', '美元流動性'],
 };
 const palette = ['#5de1be', '#76adff', '#f7c27a', '#b8a0ff'];
@@ -28,6 +28,8 @@ let mode = 0,
   period = 63,
   shock = -2,
   expiry = 0,
+  strikeIndex = 12,
+  hasSurface = 1,
   metric = 0;
 const switches = (name, labels, values, value) =>
   `<div class="switch small" role="group" aria-label="${name}">${labels.map((l, i) => `<button data-control="${name}" data-value="${values[i]}" aria-pressed="${values[i] === value}">${l}</button>`).join('')}</div>`;
@@ -111,30 +113,84 @@ function stress({ shocks }) {
    .join('')}
  </tbody></table></div></article>`;
 }
-const oiValues = (oi) =>
-  oi.map(([strike, ...data]) => [
-    strike,
-    ...[0, 1].map((i) => (expiry ? data[2 * (expiry - 1) + i] : data[i] + data[i + 2] + data[i + 4])),
-  ]);
+const selectedExpiries = (oi) => oi.filter((group) => !expiry || group.days === expiry);
+function oiValues(oi) {
+  const groups = selectedExpiries(oi);
+  return groups[0].rows.map(({ strike }, i) => {
+    const series = groups.map((g) => g.rows[i]);
+    const total = (field) => series.reduce((sum, row) => sum + row[field], 0);
+    return [strike, total('call_oi'), total('put_oi')];
+  });
+}
+
+function strikeDetails() {
+  const { oi, history } = historyCase();
+  const [strike, calls, puts] = oiValues(oi)[strikeIndex];
+  const rows = selectedExpiries(oi).map(({ root, days, expiry: date, rows }) => {
+    const { estimated_iv: iv, estimated_gamma: gamma, estimated_gex_usd_per_pct: gex } = rows[strikeIndex];
+    const available = hasSurface && iv !== null;
+    return `<tr>
+      <td>${days} 天 <small>${root} · ${date.slice(5)}</small></td>
+      <td>${available ? fmt(iv * 100, 2) + '%' : '—'}</td>
+      <td>${available ? fmt(gamma, 6) : '—'}</td>
+      <td style="color:${!available ? 'var(--dim)' : gex < 0 ? 'var(--rose)' : 'var(--mint)'}">${available ? signed(gex / 1e8, 2) : '—'}</td>
+    </tr>`;
+  });
+  const available = hasSurface && oi[0].rows[strikeIndex].estimated_iv !== null;
+  return `<div class="row"><strong class="strike">${fmt(strike, 0)}</strong><span class="sub">距指數 ${signed(100 * (strike / last(history)[0] - 1), 2)}%</span></div>
+    <div class="row contracts"><span>Call　${fmt(calls, 0)}</span><span>Put　${fmt(puts, 0)}</span></div>
+    <div class="ratio"><i style="width:${(100 * calls) / (calls + puts)}%"></i></div>
+    <div class="scroll"><table aria-label="選定履約價的估算明細"><thead><tr><th>到期</th><th>IV</th><th>Gamma</th><th>GEX</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    <p class="note compact">${!hasSurface ? '曲面已關閉，僅保留未平倉量。' : !available ? '此履約價超出模擬曲面範圍，估算留空。' : 'IV、Gamma 和 GEX 為模型估算。GEX 單位為指數變動 1% 時的億美元。'}</p>`;
+}
+function selectStrike(index) {
+  strikeIndex = index;
+  $('#strike-details').innerHTML = strikeDetails();
+  $('#strike-input').value = historyCase().oi[0].rows[index].strike;
+  document.querySelectorAll('.plot [data-strike]').forEach((r) => {
+    r.setAttribute('opacity', +r.dataset.strike === index ? 1 : 0);
+  });
+}
 function options({ oi, history }) {
-  const selected = oiValues(oi);
-  const total = (k) => selected.reduce((sum, r) => sum + r[k], 0);
-  const peak = (k) => selected.reduce((a, b) => (a[k] >= b[k] ? a : b))[0];
+  const groups = selectedExpiries(oi);
+  const rows = groups.flatMap((group) => group.rows);
+  const covered = rows.filter((row) => row.estimated_iv !== null);
+  const total = (items, field) => items.reduce((sum, r) => sum + r[field], 0);
+  const calls = total(rows, 'call_oi'),
+    puts = total(rows, 'put_oi');
+  const coverage = (total(covered, 'call_oi') + total(covered, 'put_oi')) / (calls + puts);
+  const gex = total(covered, 'estimated_gex_usd_per_pct') / 1e8;
+  const selected = oi[0].rows[strikeIndex].strike;
   return (
     cards([
-      stat('Call 未平倉量', fmt(total(1), 0), '口 · 選定到期範圍'),
-      stat('Put 未平倉量', fmt(total(2), 0), '口 · 選定到期範圍', '#ff909c'),
-      stat('Put / Call', fmt(total(2) / total(1), 2), '未平倉量比率', palette[2]),
-      stat('SPX 模擬指數', fmt(last(history)[0], 2), '情境基準點位', palette[1]),
+      stat('Call 未平倉量', fmt(calls, 0), '口 · 選定到期範圍'),
+      stat('Put 未平倉量', fmt(puts, 0), 'Put / Call　' + fmt(puts / calls, 2), '#ff909c'),
+      stat(
+        '估算淨 GEX',
+        hasSurface ? signed(gex, 2) : '—',
+        hasSurface ? '億美元 / 指數變動 1%' : '缺少 IV 曲面',
+        palette[2],
+      ),
+      stat(
+        '未平倉量覆蓋率',
+        hasSurface ? fmt(coverage * 100, 1) + '%' : '—',
+        hasSurface ? `納入 ${covered.length} / ${rows.length} 個系列` : '僅顯示未平倉量',
+        palette[1],
+      ),
     ]) +
-    `<article class="detail"><div class="row"><h2>履約價分布</h2>${switches('到期日', ['全部', '7 天', '30 天', '90 天'], [0, 1, 2, 3], expiry)}</div>
- <div class="legend">${legend(palette[0], 'Call')}${legend('#ff909c', 'Put')}<span>單位 · 千口</span></div>${plot('各履約價的 Call 及 Put 未平倉量')}</article>` +
-    explain(
-      '持倉集中位置',
-      `Call 最集中在 ${fmt(peak(1), 0)}，Put 最集中在 ${fmt(peak(2), 0)}。未平倉量無法單獨判斷買賣方向或做市商部位。`,
-      'macro',
-      '查看美元流動性',
-    )
+    `<div class="grid split chain">
+    <article><div class="row"><h2>履約價分布</h2>${switches('到期日', ['全部', ...oi.map((g) => g.days + ' 天')], [0, ...oi.map((g) => g.days)], expiry)}</div>
+    <div class="legend compact">${legend(palette[0], 'Call')}${legend('#ff909c', 'Put')}<span>單位 · 千口</span><span class="spot">SPX　${fmt(last(history)[0], 2)}</span></div>
+    ${plot('各履約價的 Call 及 Put 未平倉量')}
+    <p class="note">點選長條或用左右鍵定位履約價，查看各到期日的估算。</p></article>
+    <article class="inspector"><div class="row"><h2>履約價明細</h2>
+    <label class="search"><span aria-hidden="true">⌕</span><input id="strike-input" type="number" inputmode="numeric" aria-label="定位履約價" step="50" value="${selected}" /></label></div>
+    <div id="strike-details" aria-live="polite">${strikeDetails()}</div></article>
+    </div>
+    <article class="desc model"><strong>模擬資料來源</strong>
+    ${switches('波動率曲面', ['含 IV 曲面', '僅未平倉量'], [1, 0], hasSurface)}
+    <p>${hasSurface ? '假設做市商持有多頭 Call、空頭 Put。曲面外的合約不估算 GEX。' : '模擬波動率來源中斷。未平倉量仍可查詢，缺失的估算以「—」顯示。'}</p></article>
+    <details><summary>如何解讀這些數字？</summary><p class="note compact">以 2026-02-18 為模擬基準日，使用三個到期日的合成持倉與波動率曲面。覆蓋率按口數計算，無法代表已涵蓋的 Gamma 風險比例。此頁不提供買賣報價，估算不納入機械壓力分數。 <a class="accent" href="#macro">查看美元流動性 →</a></p></details>`
   );
 }
 function macro({ macro }) {
@@ -171,6 +227,19 @@ function render() {
   $('#eyebrow').textContent = pages[key][0];
   $('h1').textContent = pages[key][1];
   $('#panel').innerHTML = renderers[key](historyCase());
+  if (key === 'options') {
+    const input = $('#strike-input');
+    input.onfocus = () => input.select();
+    input.onchange = () => {
+      const target = input.valueAsNumber,
+        rows = historyCase().oi[0].rows;
+      const distance = (i) => Math.abs(rows[i].strike - target);
+      selectStrike(rows.reduce((best, _, i) => (distance(i) < distance(best) ? i : best), strikeIndex));
+    };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') input.blur();
+    };
+  }
   draw();
 }
 function draw() {
@@ -228,6 +297,8 @@ function draw() {
     html += `<defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="${accent}" stop-opacity=".35"/><stop offset="1" stop-color="${accent}" stop-opacity=".015"/></linearGradient></defs><polygon points="${x0},${y1} ${line} ${x1},${y1}" fill="url(#fade)"/><polyline points="${line}" fill="none" stroke="${accent}" stroke-width="2.6" stroke-linejoin="round"/><circle cx="${x1}" cy="${y(last(values))}" r="9" fill="${accent}" opacity=".18"/><circle cx="${x1}" cy="${y(last(values))}" r="4" fill="${accent}"/>`;
   } else {
     values.forEach((v, i) => {
+      if (isOI)
+        html += `<rect data-strike="${i}" x="${x(i) - gap / 2}" y="${y0}" width="${gap}" height="${y1 - y0}" fill="#76adff" fill-opacity=".18" stroke="#76adff" stroke-opacity=".68" rx="4" opacity="${i === strikeIndex ? 1 : 0}"/>`;
       const selected = !isOI && data[i][0] === shock;
       const width = gap * (isOI ? 0.36 : 0.62);
       (isOI ? [data[i][1] / 1000, data[i][2] / 1000] : [v]).forEach((num, j) => {
@@ -239,7 +310,7 @@ function draw() {
   }
   svg.innerHTML = html + `<line stroke="#adbaca" stroke-dasharray="3 4" y1="${y0}" y2="${y1}" opacity="0"/>`;
   const rule = svg.querySelector('line');
-  let idx = data.length - 1;
+  let idx = isOI ? strikeIndex : data.length - 1;
   function show(i) {
     idx = Math.max(0, Math.min(i, data.length - 1));
     rule.setAttribute('x1', x(idx));
@@ -258,6 +329,7 @@ function draw() {
   svg.onpointermove = (e) => show(nearest(e));
   svg.onclick = (e) => {
     show(nearest(e));
+    if (isOI) selectStrike(idx);
     if (key === 'stress') {
       shock = data[idx][0];
       render();
@@ -266,7 +338,8 @@ function draw() {
   host.onkeydown = (e) => {
     if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
       e.preventDefault();
-      show(idx + (e.key === 'ArrowLeft' ? -1 : 1));
+      show((isOI ? strikeIndex : idx) + (e.key === 'ArrowLeft' ? -1 : 1));
+      if (isOI) selectStrike(idx);
     }
   };
   host.onblur = svg.onpointerleave = () => {
@@ -287,6 +360,7 @@ document.addEventListener('click', (e) => {
   if (control === '觀察期') period = v;
   if (control === '漲跌') shock = v;
   if (control === '到期日') expiry = v;
+  if (control === '波動率曲面') hasSurface = v;
   if (control === '指標') metric = v;
   render();
   $(`[data-control="${control}"][data-value="${v}"]`).focus({ preventScroll: true });

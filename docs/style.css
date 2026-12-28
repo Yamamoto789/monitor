@@ -278,6 +278,9 @@ th {
   overflow: visible;
   touch-action: pan-y;
 }
+.plot line {
+  pointer-events: none;
+}
 .plot text {
   font: 11px var(--mono);
   fill: var(--dim);
@@ -608,5 +611,101 @@ summary:hover {
   }
   .factor {
     grid-template-columns: 100px 1fr 48px;
+  }
+}
+
+.chain {
+  grid-template-columns: minmax(0, 1.6fr) minmax(386px, 1fr);
+}
+.chain .plot svg {
+  cursor: crosshair;
+}
+.spot {
+  margin-left: auto;
+  color: var(--sky);
+  font-family: var(--mono);
+}
+.search {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  background: #0b131e;
+  color: var(--sky);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 21px;
+}
+.search input {
+  font: 14px var(--mono);
+  color: var(--text);
+  border: none;
+  background: transparent;
+  margin-left: 6px;
+  width: 80px;
+}
+.strike {
+  font-size: 29px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+#strike-details {
+  margin-top: 14px;
+}
+.contracts {
+  margin: 12px 0 7px;
+  font: 13px var(--mono);
+  color: var(--mint);
+}
+.contracts span + span {
+  color: #ff909c;
+}
+.ratio {
+  height: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ff909c;
+}
+.ratio i {
+  display: block;
+  height: 100%;
+  background: var(--mint);
+  border-right: 2px solid var(--surface);
+}
+.inspector :is(td, th) {
+  padding: 7px 5px;
+  font-size: 12px;
+}
+.inspector td small {
+  display: block;
+  font-size: 10px;
+  color: var(--dim);
+}
+.inspector .note {
+  font-size: 12px;
+}
+.model p {
+  font-size: 13px;
+}
+
+@media (max-width: 940px) {
+  .chain {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 570px) {
+  .chain .row,
+  .model {
+    gap: 10px;
+  }
+  .model {
+    flex-direction: column;
+  }
+  .inspector :is(td, th) {
+    font-size: 11px;
+    padding: 8px 3px;
+  }
+  .chain .legend {
+    gap: 9px;
+    font-size: 11px;
   }
 }

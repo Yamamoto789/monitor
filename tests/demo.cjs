@@ -8,6 +8,43 @@ const capture = process.argv.includes('--capture');
 const base = online
   ? 'https://yamamoto789.github.io/monitor/'
   : pathToFileURL(resolve('docs/index.html')).href;
+async function checkOptions(page) {
+  const cards = page.locator('.kpi strong');
+  const details = page.locator('#strike-details');
+  const rows = details.locator('tbody tr');
+  const strike = page.getByRole('spinbutton', { name: '定位履約價' });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const snapshot = await cards.allTextContents();
+  assert.deepEqual(snapshot, ['1,118,415', '1,190,425', '-72.42', '86.2%']);
+  assert.equal(await rows.count(), 3);
+  assert.match(await rows.nth(0).innerText(), /17\.11%/);
+  for (const days of [7, 30, 90]) {
+    await button(days + ' 天').click();
+    assert.equal(await rows.count(), 1);
+    assert.match(await rows.innerText(), days === 30 ? /SPX ·/ : /SPXW ·/);
+    assert.notEqual(await cards.nth(2).textContent(), snapshot[2]);
+    assert.equal(await details.locator('.strike').innerText(), '9,750');
+  }
+  await button('全部').click();
+  await button('僅未平倉量').click();
+  assert.deepEqual(await cards.allTextContents(), [...snapshot.slice(0, 2), '—', '—']);
+  assert.equal(await rows.locator('td').getByText('—', { exact: true }).count(), 9);
+  await button('含 IV 曲面').click();
+  assert.deepEqual(await cards.allTextContents(), snapshot);
+  await strike.fill('9160');
+  await strike.press('Enter');
+  assert.equal(await strike.inputValue(), '9150');
+  assert.match(await details.innerText(), /超出/);
+  assert.equal(await rows.first().locator('td').last().textContent(), '—');
+  await page.locator('.plot svg').click({ position: { x: 1, y: 50 } });
+  assert.equal(await strike.inputValue(), '9150');
+  await page.locator('.plot').press('ArrowRight');
+  assert.equal(await strike.inputValue(), '9200');
+  await page.locator('.plot [data-strike="12"]').click();
+  assert.equal(await strike.inputValue(), '9750');
+  assert.match(await details.innerText(), /17\.11%/);
+}
+
 (async () => {
   const browser = await chromium.launch({
     channel: 'chrome',
@@ -28,7 +65,9 @@ const base = online
       page.on('request', (req) => {
         if (!req.url().startsWith(new URL('.', base).href)) errors.push(req.url());
       });
-      await page.goto(base);
+      await page.goto(base + '#options');
+      await page.locator('#strike-details tr').first().waitFor();
+      assert.equal(await page.locator('#strike-input').inputValue(), '9750');
       await page.locator('.plot svg').waitFor();
       await page.evaluate(() => document.fonts.ready);
       for (const tab of ['overview', 'stress', 'options', 'macro']) {
@@ -61,6 +100,7 @@ const base = online
             fullPage: true,
           });
         }
+        if (tab === 'options') await checkOptions(page);
         for (const m of [1, 2, 0]) {
           await page.locator('[data-mode="' + m + '"]').click();
           const dims = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);

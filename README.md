@@ -2,7 +2,7 @@
 
 **如果 SPX 下跌 2%，哪些資金流可能放大賣壓？** Macro Monitor 把趨勢交易、槓桿 ETF 再平衡、動能輪動和美元流動性放在一起，讓你從總分追到每項假設。
 
-**[開啟互動 Demo ↗](https://yamamoto789.github.io/monitor/)**　·　[直接試試 SPX −2%](https://yamamoto789.github.io/monitor/#stress)　·　[本機啟動](#本機啟動)　·　[模型與維護筆記](MAINTENANCE.md)
+**[開啟互動 Demo ↗](https://yamamoto789.github.io/monitor/)**　·　[SPX −2% 情境](https://yamamoto789.github.io/monitor/#stress)　·　[SPX 期權結構](https://yamamoto789.github.io/monitor/#options)　·　[本機啟動](#本機啟動)　·　[模型與維護筆記](MAINTENANCE.md)
 
 [![Macro Monitor 資金總覽，基準壓力為 39.4 分。折線顯示近 63 個觀測日，右側列出七項壓力來源。](assets/overview.png)](https://yamamoto789.github.io/monitor/#overview)
 
@@ -26,13 +26,15 @@
 
 再把右上角的市場情境切到「去槓桿」，觀察同樣的 −2% 衝擊如何改變結果。切換頁籤會保留選定的市場情境。
 
-### 2. 看清期權部位集中在哪裡
+### 2. 用同一個履約價比較不同到期日的 Gamma
 
-在 [期權結構](https://yamamoto789.github.io/monitor/#options) 切換 **7 天、30 天、90 天**，比較不同到期日的 Call 和 Put。把游標移到長條上、輕觸圖表，或聚焦圖表後按左右鍵，即可查看各履約價的口數。
+打開 [SPX 期權結構](https://yamamoto789.github.io/monitor/#options)，保留「基準」和「全部」。預設履約價 **9,750** 的明細會並列 7、30、90 天的模擬系列，方便對照隱含波動率（IV）、Gamma 和 Gamma 曝險（GEX）。點選長條、聚焦圖表後按左右鍵，或輸入履約價再按 Enter，都能切換查看的系列。
 
-[![期權結構示意圖，綠色及紅色長條分別代表不同履約價的 Call 與 Put 未平倉量。](assets/options.png)](https://yamamoto789.github.io/monitor/#options)
+[![SPX 期權結構示範。左側是 Call 與 Put 未平倉量分布，右側比較履約價 9,750 在三個到期日的 IV、Gamma 和 GEX 估算。](assets/options.png)](https://yamamoto789.github.io/monitor/#options)
 
-未平倉量能顯示部位分布。要判斷交易方向或估算 Dealer Gamma，還需要其他報價和部位假設。Demo 不把這張圖加入機械壓力分數。
+基準樣本中，75 個系列有 48 個落在模擬波動率曲面內，涵蓋 **86.2% 的未平倉口數**。這個比例無法衡量已涵蓋多少 Gamma 風險。試著輸入 **9,150**，就能看到曲面外的系列保留口數，估算欄位顯示「—」。選「僅未平倉量」可模擬整個曲面中斷。
+
+GEX 採用做市商多頭 Call、空頭 Put 的情境假設。Demo 無逐合約買賣報價，估算不加入機械壓力分數。連線取得 OCC 與公開 IV 曲面、匯入授權 CSV 等功能只在[本機版](#本機啟動)提供。
 
 ### 3. 拆開美元流動性的變化
 
@@ -76,7 +78,7 @@ Monitor 可獨立運行。頁面中的 Option 連結指向另一個本機服務�
 
 ## 重現 Demo 與插圖
 
-[靜態網站](docs/) 可直接開啟 `docs/index.html`。圖中的價格序列和因子輸入由[樣本產生器](scripts/build_demo.py) 以固定亂數種子建立，再交給專案的 Python 引擎計算 CTA 和壓力分數。期權與宏觀圖表使用獨立合成資料。產生器不連線，也不匯入本機快照。
+[靜態網站](docs/) 可直接開啟 `docs/index.html`。[樣本產生器](scripts/build_demo.py) 使用固定亂數種子建立價格序列與因子輸入，再交給專案的 Python 引擎計算 CTA 和壓力分數。期權頁使用合成未平倉量與波動率曲面，透過本機版的 [SPX 估算模型](src/spx_estimate.py) 產生逐履約價結果。產生器不連線，也不匯入本機快照。
 
 ```sh
 python3 -B scripts/build_demo.py
