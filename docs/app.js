@@ -72,6 +72,29 @@ const plot = (name) =>
   `<div class="plot" tabindex="0" role="group" aria-label="${name}，左右鍵檢視各筆資料"><svg aria-hidden="true"></svg><div class="tip" hidden></div></div>`;
 const legend = (c, label) => `<span><i style="color:${c}"></i>${label}</span>`;
 
+function studyPanel(report) {
+  if (
+    !report ||
+    ![report.start, report.end].every((s) => /^\d{4}-\d\d-\d\d$/.test(s)) ||
+    !Array.isArray(report.horizons) ||
+    report.horizons.length !== 4
+  )
+    return '<article class="method"><h2>七因子歷史檢驗</h2><p class="note">本輪未取得可核對的歷史結果。</p></article>';
+  const val = (v, d = 2) => (Number.isFinite(v) ? fmt(v, d) : '—');
+  const outcomes = (h, r, band = '全部') =>
+    `<tr><th>${h} 日</th><td>${band}</td><td>${val(r.n, 0)}</td>${r.n < 20 ? '<td colspan="3">樣本不足</td>' : `<td>${val(r.ret)}%</td><td>${val(r.drawdown)}%</td><td>${val(r.vol)}%</td>`}</tr>`;
+  const table = (rows) =>
+    `<div class="scroll"><table><thead><tr><th>未來</th><th>分數</th><th>樣本數</th><th>平均報酬</th><th>平均最大回撤</th><th>平均年化波動</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const names = ['0–<25', '25–<50', '50–<75', '75–100'];
+  const H = report.horizons;
+  return `<article class="method compact" id="forward-study"><div class="row"><h2>七因子歷史檢驗</h2><span class="sub">${report.start} — ${report.end} · ${val(report.observations, 0)} 個交易日</span></div>
+  <p class="note">分數愈高，後續回撤或波動是否愈大？正相關代表兩者傾向同時升高，接近零表示線性關係弱。</p>
+  <div class="scroll"><table><thead><tr><th>未來</th><th>樣本數</th><th>回撤相關</th><th>波動相關</th><th>不重疊樣本</th><th>回撤相關</th><th>波動相關</th></tr></thead>
+  <tbody>${H.map(({ days, total: t, nonoverlap: n }) => `<tr><th>${val(days, 0)} 日</th><td>${val(t.n, 0)}</td><td>${val(t.lossCorr, 3)}</td><td>${val(t.volCorr, 3)}</td><td>${val(n.n, 0)}</td><td>${val(n.lossCorr, 3)}</td><td>${val(n.volCorr, 3)}</td></tr>`).join('')}</tbody></table></div>
+  <details><summary>按壓力分數查看報酬、回撤與波動</summary>${table(H.map(({ days, bands, total }) => outcomes(val(days, 0), total) + bands.map((r, i) => outcomes(val(days, 0), r, names[i])).join('')).join(''))}</details>
+  <p class="note compact">最新修訂日線回算，未含 GEX。以當日收盤為起點，僅統計已走完的區間。回撤取峰至谷跌幅的正值，波動採每日對數報酬均方根年化。左側樣本重疊，右側自首日起分段。分組少於 20 筆時隱藏均值。</p></article>`;
+}
+
 function overview() {
   const v = last(priceHistory);
   return (
@@ -183,6 +206,7 @@ function paintAnalysis(snapshot, dateLabel) {
         : '<p class="note risk-block"><a class="accent" href="#options">載入 SPX 報價鏈，對照含 GEX 的七因子試算 →</a></p>'
       : '') +
     (weekly ? macroView() : key === 'overview' ? overview() : stress()) +
+    (key === 'overview' && seven ? studyPanel(snapshot.seven.study) : '') +
     (weekly || !seven
       ? ''
       : `<article class="method compact"><h2>七因子怎麼算？</h2>

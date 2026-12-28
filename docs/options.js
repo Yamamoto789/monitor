@@ -1,6 +1,20 @@
 'use strict';
 
-let riskSummary, riskBaseline, riskTimeout;
+let riskSummary, riskBaseline, riskTimeout, riskRates;
+function surfaceTable(summary) {
+  if (!summary.surface?.length) return '';
+  const when = summary.rateDate ? '美債期限插值 · ' + summary.rateDate : '無合用的歷史曲線 · 暫用 4.5%';
+  const rows = summary.surface
+    .map(
+      ([key, rate, ...ivs]) =>
+        `<tr><th>${key}</th><td>${fmt(rate * 100, 2)}%</td>${ivs.map((iv) => `<td>${iv === null ? '—' : fmt(iv * 100, 2) + '%'}</td>`).join('')}</tr>`,
+    )
+    .join('');
+  return `<details class="note compact"><summary>IV 曲面與利率期限結構 · ${when}</summary>
+  <p>各欄為履約價相對遠期的比例。價外 Put 與 Call 依對數履約價插值，跨度超過 3% 或缺邊留空。美債票面殖利率作折現代理。</p>
+  <div class="scroll"><table><thead><tr><th>到期系列</th><th>年利率</th><th>90%</th><th>95%</th><th>平價</th><th>105%</th><th>110%</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+}
+
 const billions = (n) => fmt(n / 1e9, 3);
 function riskPanel(summary, baseline, selected = 0) {
   if (!summary) return '';
@@ -42,8 +56,9 @@ function riskPanel(summary, baseline, selected = 0) {
     <p class="note compact">${score ? `公開版日線 ${base[0]}${baseline.fallback ? '（沿用前次）' : ''} · Put 絕對曝險占比 ${fmt(score.share, 1)}% · 第七因子 ${fmt(score.old, 2)} → ${fmt(score.forced, 2)}。僅作跨時點試算。` : unavailable + '，不調整七因子。'}</p>
     ${summary.local !== undefined ? `<p class="note compact">${local ? `本機 ${7 - missing.length}/7 項 ${summary.local.date}${missing.length ? '（缺 ' + missing.join('、') + '）' : ''} · 第七項有效權重 ${fmt(summary.local.weight * 100, 1)}% · ${fmt(local.base, 2)} → ${fmt(local.score, 2)}（原第七項 75% ＋ Put 曝險占比 25%）` : '本機基準或第七項缺失、時間不符，暫停本機版試算。'}</p>` : ''}
     ${scores ? `<div class="scroll"><table><thead><tr><th>變動</th><th>淨 GEX（十億美元）</th><th>公開版</th><th>含 GEX</th><th>差額</th></tr></thead><tbody>${scores.map((r) => `<tr class="${r.shock === selected ? 'chosen' : ''}"><th>${r.shock}%</th><td>${billions(r.net)}</td><td>${fmt(r.base, 2)}</td><td>${fmt(r.score, 2)}</td><td>${r.score > r.base ? '+' : ''}${fmt(r.score - r.base, 2)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${surfaceTable(summary)}
     <details class="note compact"><summary>反推方法與限制</summary>
-      逐系列以近價平 Call／Put 中價推算遠期，按 4.5% 固定利率用 Black–76 反推年化 IV 與遠期 Gamma。排除過期、零買價、相對價差超過 50%、落後鏈內最新報價逾 15 分鐘或無解的合約。
+      逐系列以近價平 Call／Put 中價推算遠期，按各到期日的利率用 Black–76 反推年化 IV 與遠期 Gamma。排除過期、零買價、相對價差超過 50%、落後鏈內最新報價逾 15 分鐘或無解的合約。
       GEX 按每份 100 美元、遠期平移 1% 估算。Call 正、Put 負只是假設，OI 無法確認做市商方向。各情境固定 IV 與 OI，按相同比例分別移動遠期與日線基準。
       公開版第七因子用原三項和 Put 絕對曝險占比等權平均，總權重仍為 10%。此試算未回測，不改動原始歷史分數。
     </details></div>`;
@@ -78,6 +93,10 @@ function mountOptions() {
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
       <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · 支援 dxFeed 延遲測試檔、ThetaData 報價、OCC 清單（僅 OI）及 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
       <p class="note compact">載入 dxFeed 測試檔即可反推 IV、Gamma、GEX，並在七因子與情境分析中對照。離頁僅保留本分頁的彙總結果。<a class="accent" href="http://127.0.0.1:8788/spx-test" target="_blank" rel="noopener noreferrer">已啟動本機監控台？開啟自動試算 ↗</a></p>
+      <details class="personal"><summary>免安裝 · 在瀏覽器測試延遲報價</summary>
+        <p class="note compact">先<a class="accent" target="_blank" rel="noreferrer" href="https://marketdata.theocc.com/series-search?symbolType=U&amp;symbol=SPX">下載今天的 OCC SPX 清單 ↗</a>，再選取原始文字檔。只將合約代碼送至 <a href="https://kb.dxfeed.com/en/getting-started.html">dxFeed 測試服務</a>，不傳送檔案或持倉量。測試期間每 15 分鐘更新延遲買賣價，清單及 OI 沿用選檔內容，紐約換日後請重新下載。覆蓋率僅相對該檔。</p>
+        <label>選取 OCC 清單並開始測試 <input id="occ-test" type="file"></label>
+      </details>
       <input type="file" id="contracts" accept=".csv,.json" aria-label="選擇 SPX 報價檔">
       <button id="watch" class="accent" hidden>追蹤報價檔 ↻</button>
       <button id="clear-chain" class="accent" hidden>停止並清除</button>
@@ -87,6 +106,7 @@ function mountOptions() {
 }
 function paintOptions(snapshot, dateLabel) {
   riskBaseline = snapshot?.seven;
+  riskRates = snapshot?.rates?.curves;
   paintRisk();
   const futures = snapshot?.positions?.rows[0],
     combined = snapshot?.combined?.rows[0];
@@ -235,7 +255,7 @@ function renderChain(zone, { groups, inventory, theta, intraday, dx }, series) {
     const detail = series?.get(select.value);
     $('#expiry-risk').textContent = dx
       ? detail
-        ? `本系列隱含遠期 ${fmt(detail.f, 2)} · 淨 GEX ${fmt(detail.net / 1e6, 2)} 百萬美元 / 1% · ${detail.used} 份可解`
+        ? `本系列隱含遠期 ${fmt(detail.f, 2)} · 利率 ${fmt(detail.rate * 100, 2)}% · 淨 GEX ${fmt(detail.net / 1e6, 2)} 百萬美元 / 1% · ${detail.used} 份可解`
         : '本系列有效報價不足或已結算'
       : '';
     $('#quotes-body').innerHTML = strikes
@@ -271,7 +291,8 @@ function jsonChain(snapshot) {
     throw Error();
   const time = Date.parse(timestamp.replace(' ', 'T') + (/(Z|[+-]\d\d:\d\d)$/.test(timestamp) ? '' : 'Z'));
   const groups = new Map();
-  const dx = snapshot.source === 'dxfeed-demo';
+  const licensed = snapshot.source === 'licensed-spx-v1';
+  const dx = snapshot.source === 'dxfeed-demo' || licensed;
   let priced = 0,
     zeroBid = 0,
     old = 0;
@@ -344,7 +365,9 @@ function jsonChain(snapshot) {
   )
     throw Error();
   const origin = dx
-    ? 'dxFeed 延遲測試 · 最新一側'
+    ? licensed
+      ? '授權鏈 · 最新一側'
+      : 'dxFeed 延遲測試 · 最新一側'
     : inventory
       ? 'OCC 清單 · 僅未平倉量，無買賣價 · 擷取於'
       : theta
@@ -360,6 +383,7 @@ function jsonChain(snapshot) {
     intraday,
     origin,
     dx,
+    licensed,
     local: snapshot.local_baseline,
     priced,
     zeroBid,
@@ -387,13 +411,15 @@ function connectChain(localSource) {
   const zone = $('#chain-view'),
     status = $('#file-status');
   const url = $('meta[name="spx-public-feed"]')?.content;
-  let timer,
+  let controller,
+    timer,
     resume,
     version = 0,
     lastTime = 0,
     caption = '',
     reading = false;
   function reset() {
+    controller?.abort();
     version++;
     clearInterval(timer);
     if (resume) document.removeEventListener('visibilitychange', resume);
@@ -407,6 +433,7 @@ function connectChain(localSource) {
   function connect(label, source, delay, publicFeed = false) {
     reset();
     setSummary(null);
+    controller = new AbortController();
     const current = version;
     let nextCheck = 0;
     clear.hidden = false;
@@ -415,14 +442,21 @@ function connectChain(localSource) {
       reading = true;
       nextCheck = Date.now() + delay;
       try {
-        const file = await source();
+        const file = await source(controller.signal);
         if (!file.size || file.size > 48 * 1024 * 1024) throw Error();
         const text = await file.text();
         if (current !== version || !zone.isConnected) return;
         const chain = readChain(text);
         const { groups, time, inventory, theta, origin, verified } = chain;
-        if (localSource && (!chain.dx || chain.priced !== chain.count)) throw Error();
-        if (publicFeed && (inventory || theta || chain.dx)) throw Error();
+        if (localSource && (!chain.dx || chain.licensed || chain.priced !== chain.count)) throw Error();
+        if (
+          publicFeed &&
+          (inventory ||
+            theta ||
+            (chain.dx && !chain.licensed) ||
+            (chain.licensed && chain.priced !== chain.count))
+        )
+          throw Error();
         if (!Number.isFinite(time) || time < lastTime || time > Date.now() + 300000) throw Error();
         let total = 0,
           valid = 0;
@@ -444,7 +478,7 @@ function connectChain(localSource) {
         const scope = roots.length === 1 ? '僅 ' + roots[0] + '，缺另一系列' : 'SPX + SPXW';
         if ((theta || inventory || chain.dx) && roots.length !== 2) throw Error();
         const quality = chain.dx
-          ? `OCC 清單中有買賣價 ${fmt(chain.priced, 0)} / ${fmt(chain.count, 0)} · 有效雙向報價 ${fmt(valid, 0)} · 零買價 ${fmt(chain.zeroBid, 0)} · 至少一側超過 30 分鐘 ${fmt(chain.old, 0)}（*）`
+          ? `${chain.licensed ? '來源清單' : 'OCC 清單'}中有買賣價 ${fmt(chain.priced, 0)} / ${fmt(chain.count, 0)} · 有效雙向報價 ${fmt(valid, 0)} · 零買價 ${fmt(chain.zeroBid, 0)} · 至少一側超過 30 分鐘 ${fmt(chain.old, 0)}（*）`
           : inventory
             ? `${fmt(chain.count, 0)} 份合約`
             : `有效雙向報價 ${fmt(valid, 0)} / ${fmt(chain.count ?? total, 0)} · ${verified ? '檔案標示已核對同日報價清單' : '未核對全市場清單'}`;
@@ -460,18 +494,21 @@ function connectChain(localSource) {
           .filter(Boolean)
           .join(' · ');
         status.textContent = caption;
-        const result = chain.dx ? SpxRisk.analyze(chain) : null;
+        const result = chain.dx ? SpxRisk.analyze(chain, riskRates) : null;
         if (result && localSource) result.summary.local = chain.local ?? null;
         renderChain(zone, chain, result?.series);
         setSummary(result?.summary);
         lastTime = time;
-      } catch {
+      } catch (error) {
         if (current === version)
-          status.textContent = caption
-            ? '更新失敗，保留前次 · ' + caption
-            : localSource
-              ? '無法取得完整測試鏈。請檢查網路或稍後重試，未以估算值填補。'
-              : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
+          status.textContent =
+            error.message === 'OCC_DATE'
+              ? '請重新下載並選取紐約當日的 OCC 原始清單。前次報價未更新。'
+              : caption
+                ? '更新失敗，保留前次 · ' + caption
+                : localSource
+                  ? '無法取得完整測試鏈。請檢查網路或稍後重試，未以估算值填補。'
+                  : '無法讀取 SPX 報價或清單。請核對格式、時間與權限。';
       } finally {
         if (current === version) reading = false;
       }
@@ -528,6 +565,24 @@ function connectChain(localSource) {
       if (e.name !== 'AbortError') status.textContent = '未能開啟檔案。' + caption;
     }
   };
+  const occInput = $('#occ-test');
+  occInput.onchange = () => {
+    const file = occInput.files[0];
+    if (!file) return;
+    occInput.value = '';
+    input.value = '';
+    setSummary(null);
+    connect(
+      '個人連線測試 · OI 來自所選檔案',
+      (signal) =>
+        DelayedTest.request(file, signal, (done, total) => {
+          if (!signal.aborted)
+            status.textContent = '逐批測試延遲報價 · ' + fmt(done, 0) + ' / ' + fmt(total, 0);
+        }),
+      900000,
+    );
+    status.textContent = '正在檢查 OCC 合約清單…';
+  };
   if (!url) {
     status.textContent = '本站未取得全鏈公開轉播授權。可直接查看 Cboe，或選擇本機同步檔。';
     return;
@@ -549,3 +604,5 @@ function connectChain(localSource) {
     true,
   );
 }
+
+if (typeof module !== 'undefined') module.exports = { jsonChain };

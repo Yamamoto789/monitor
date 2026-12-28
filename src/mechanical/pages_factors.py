@@ -82,7 +82,7 @@ def fund(text: str, ticker: str) -> dict[str, float]:
         ):
             raise ValueError("Invalid issuer assets")
         amounts[day] = aum
-        if len(amounts) >= 800:
+        if len(amounts) >= 3000:
             break
     return amounts
 
@@ -118,7 +118,7 @@ def sector_scores(
     return momentum["score"], rotation["rotation_summary"]["risk_score"], weak
 
 
-def scores(inputs: dict[str, str], cutoff: date, count: int = DAYS) -> list[list]:
+def scores(inputs: dict[str, str], cutoff: date, count: int = DAYS, *, history: list[dict] | None = None) -> list[list]:
     matrix = series(inputs["market"], ("SP500", "VIXCLS"))
     matrix.update(series(inputs["sectors"], SECTORS))
     for ticker in FUNDS:
@@ -127,6 +127,15 @@ def scores(inputs: dict[str, str], cutoff: date, count: int = DAYS) -> list[list
     end = min(cutoff.isoformat(), *(max(column) for column in matrix.values()))
     if (cutoff - date.fromisoformat(end)).days > 7:
         raise ValueError("Stale common date")
+    sofr = series(inputs["SOFR"], ("SOFR",))["SOFR"]
+    iorb = series(inputs["IORB"], ("IORB",))["IORB"]
+    funding = sorted(sofr.keys() & iorb.keys())
+    if count == 0:
+        if len(funding) <= 252:
+            raise ValueError("Insufficient funding history")
+        count = min(2500, sum(funding[252] < d <= end for d in prices))
+        if count < DAYS:
+            raise ValueError("Insufficient price history")
     days = sorted(d for d in prices if d <= end)[-(WINDOW + count - 1) :]
     if (
         len(days) != WINDOW + count - 1
@@ -137,9 +146,6 @@ def scores(inputs: dict[str, str], cutoff: date, count: int = DAYS) -> list[list
         )
     ):
         raise ValueError("Missing session in market or issuer history")
-    sofr = series(inputs["SOFR"], ("SOFR",))["SOFR"]
-    iorb = series(inputs["IORB"], ("IORB",))["IORB"]
-    funding = sorted(sofr.keys() & iorb.keys())
     spreads = [round((sofr[d] - iorb[d]) * 100, 4) for d in funding]
     gross = [sum(abs(k) * matrix[t][d] for t, k in FUNDS.items()) for d in days]
 
@@ -185,6 +191,10 @@ def scores(inputs: dict[str, str], cutoff: date, count: int = DAYS) -> list[list
             ]
 
         row = [d, *scenario(0)]
+        if history is not None:
+            history.append(dict(day=d, close=prices[d], score=row[1], factors=dict(zip(KEYS, row[2:])),
+                                assets={k: matrix[k][d] for k in FUNDS}, funding_day=funding[j],
+                                rebalance=reset(i, base[-1] / base[-2] - 1)))
         if i == len(days) - 1:
             for pct in SHOCKS:
                 row.extend(scenario(pct))

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
 import json
@@ -18,7 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from data_sources import cftc_tff
 from market_calendar import last_completed_us_session
-from mechanical import pages_factors
+from mechanical import pages_factors, research
 from mechanical.pages_pressure import DAYS, SHOCKS, pressure
 
 PREVIOUS = "https://yamamoto789.github.io/monitor/market.json"
@@ -93,23 +92,32 @@ def positions(text: str) -> list[list]:
     return [data]
 
 
-def collect(group: str, now: datetime) -> list[list]:
+def collect(group: str, now: datetime, extra: dict | None = None) -> list[list]:
     if group == "liquidity":
         return parse_series(download(FED), group)
     if group == "pressure":
         return pressure(download(CLOSES), now.date())
     if group == "seven":
-        sources = pages_factors.SOURCES
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            files = dict(zip(sources, pool.map(download, sources.values())))
-        return pages_factors.scores(files, last_completed_us_session(now))
+        rows, _, report = research.baseline(download, last_completed_us_session(now))
+        if extra is not None:
+            extra["study"] = report
+        return rows
     if group in ("positions", "combined"):
         return positions(
             download(COMBINED if group == "combined" else cftc_tff.TFF_URL)
         )
-    rows = parse_series(download(TREASURY.format(year=now.year)), group)
+    text = download(TREASURY.format(year=now.year))
+    rows = parse_series(text, group)
+    texts = [text]
     if len(rows) < LENGTHS[group]:
-        rows = parse_series(download(TREASURY.format(year=now.year - 1)), group) + rows
+        previous = download(TREASURY.format(year=now.year - 1))
+        rows = parse_series(previous, group) + rows
+        texts.insert(0,previous)
+    if extra is not None:
+        try:
+            extra["curves"] = [r for source in texts for r in research.curves(source, now.date())][-30:]
+        except (KeyError, ValueError, csv.Error):
+            print("::warning::Treasury curve unavailable")
     return rows
 
 
@@ -160,7 +168,7 @@ def validate(group: str, rows: list[list], now: datetime) -> list[list]:
     return rows
 
 
-def build(now: datetime, previous: dict) -> dict:
+def build(now: datetime, previous: dict, *, include_research: bool = False) -> dict:
     result: dict = {"checked": now.isoformat(timespec="seconds"), "version": 1}
     result["completedSession"] = last_completed_us_session(now).isoformat()
     for group in LENGTHS:
@@ -178,13 +186,16 @@ def build(now: datetime, previous: dict) -> dict:
             pass
         for attempt in range(2):
             try:
-                rows = validate(group, collect(group, now), now)
+                extra: dict = {}
+                raw = collect(group, now, extra) if include_research else collect(group, now)
+                rows = validate(group, raw, now)
                 if backup and rows[-1][0] < backup["rows"][-1][0]:
                     raise ValueError("Source date regressed")
                 result[group] = {
                     "rows": rows,
                     "fetched": result["checked"],
                     "fallback": False,
+                    **extra,
                 }
                 print(group, rows[-1][0], len(rows))
                 break
@@ -215,7 +226,7 @@ if __name__ == "__main__":
         old = json.loads(download(PREVIOUS))
     except (OSError, subprocess.CalledProcessError, ValueError):
         old = {}
-    payload = build(datetime.now(timezone.utc), old)
+    payload = build(datetime.now(timezone.utc), old, include_research=True)
     (ROOT / "docs/market.json").write_text(
         json.dumps(payload, allow_nan=False, separators=(",", ":")) + "\n"
     )

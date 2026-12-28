@@ -1,6 +1,8 @@
 """Market positioning and mechanical flow refresh policy."""
 
-from mechanical import snapshots
+import sqlite3
+
+from mechanical import research_store, snapshots
 
 from .leverage import handle_leverage_series, leverage_dataset
 from .runtime import monitor_cache
@@ -63,5 +65,9 @@ def _load_mechanical(params: dict, refresh: bool) -> dict:
                 # A disk error must not replace a valid live score with yesterday's state.
                 result["status"] = result["data_quality"]["status"] = "DEGRADED"
                 result["warnings"].append(f"Snapshot not saved: {exc}")
+            try:
+                research_store.local(result)
+            except (sqlite3.Error, ValueError, OSError, TypeError) as exc:
+                result["warnings"].append(f"Local archive unavailable: {type(exc).__name__}")
     result["symbol"] = "SPX"
     return result

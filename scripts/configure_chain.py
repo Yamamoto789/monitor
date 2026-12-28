@@ -18,9 +18,11 @@ def configure(html: str, url: str) -> str:
         )
     domain = urlsplit(url).hostname
     policy = "connect-src 'self';"
+    if "connect-src 'self' https://demo.dxfeed.com;" in html:
+        policy = "connect-src 'self' https://demo.dxfeed.com;"
     if html.count(policy) != 1 or html.count("</head>") != 1:
         raise ValueError("Unexpected template")
-    return html.replace(policy, f"connect-src 'self' https://{domain};").replace(
+    return html.replace(policy, f"{policy[:-1]} https://{domain};").replace(
         "</head>", f'<meta name="spx-public-feed" content="{url}">\n  </head>'
     )
 

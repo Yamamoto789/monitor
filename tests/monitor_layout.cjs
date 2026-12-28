@@ -69,7 +69,7 @@ function get(url) {
         },
       },
     };
-  if (url.includes('mechanical-flow')) return flow;
+  if (url.includes('mechanical-flow')) return { ...flow, as_of: '2026-12-24' };
   if (url.includes('macro-liquidity')) return { score: 60, status: 'PARTIAL' };
   if (url.includes('market-structure')) {
     const participant = url.includes('KR_EQUITY') ? 'KR fixture' : 'US fixture';
@@ -85,12 +85,7 @@ function get(url) {
   const browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
-    args: [
-      '--disable-background-networking',
-      '--disable-sync',
-      '--disable-default-apps',
-      '--no-first-run',
-    ],
+    args: ['--disable-background-networking', '--disable-sync', '--disable-default-apps', '--no-first-run'],
     chromiumSandbox: true,
   });
   try {
@@ -107,6 +102,13 @@ function get(url) {
       await page.route('**/*', (route) => {
         const url = new URL(route.request().url()),
           name = url.pathname;
+        if (url.href === 'https://yamamoto789.github.io/monitor/market.json') {
+          assert.equal(route.request().method(), 'GET');
+          return route.fulfill({
+            headers: { 'Access-Control-Allow-Origin': '*' },
+            json: { seven: { rows: [['2026-12-23', 40.78, 48.44, 0, 81.15, 34.03, 57.14, 45.24, 16.53]] } },
+          });
+        }
         if (url.origin !== 'http://127.0.0.1:8788') return route.abort();
         if (name.startsWith('/api/')) return route.fulfill({ json: get(name + url.search) });
         if (name === '/monitor') return route.fulfill({ path: 'viz/monitor.html' });
@@ -115,6 +117,10 @@ function get(url) {
       });
       await page.goto('http://127.0.0.1:8788/monitor?lang=' + lang);
       await page.locator('.flow-score').first().waitFor();
+      await page.locator('#shared-baseline summary').first().click();
+      await page.locator('#shared-baseline tbody').first().waitFor();
+      assert.match(await page.locator('#shared-baseline').first().innerText(), /40.78/);
+      assert.equal(await page.locator('#shared-baseline tbody tr').count(), 8);
       await page.locator('#spx-estimate summary').click();
       assert.match(await page.locator('#spx-estimate').innerText(), /81%/);
       await page.locator('#spx-estimate tr[aria-current][data-strike="7000"]').waitFor();

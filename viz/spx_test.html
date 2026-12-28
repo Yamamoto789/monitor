@@ -35,7 +35,7 @@
         });
       connectChain(async () => {
         // Only download the public model. No quotes or derived results leave the browser.
-        fetch('https://yamamoto789.github.io/monitor/market.json', {
+        const base = fetch('https://yamamoto789.github.io/monitor/market.json', {
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
           cache: 'no-store',
@@ -44,6 +44,7 @@
           .then((r) => r.json())
           .then((snapshot) => {
             riskBaseline = snapshot.seven;
+            riskRates = snapshot.rates?.curves;
             paintRisk();
           })
           .catch(() => {
@@ -58,6 +59,7 @@
           signal: AbortSignal.timeout(180000),
         });
         if (!response.ok) throw Error();
+        await base;
         return response.blob();
       });
     </script>

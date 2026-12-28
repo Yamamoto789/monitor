@@ -70,3 +70,49 @@ assert.equal(risk.analyze({ ...input, time: Date.parse('2028-01-01') }).summary.
 console.log(
   'Independent IV and finite-difference Gamma, GEX sign/scale, clocks, coverage and seven-factor scenarios OK',
 );
+const rates = [
+  ['2026-12-24', 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+  ['2026-12-28', ...Array(11).fill(9)],
+];
+const curve = risk.rateCurve(rates, time);
+assert.equal(curve.date, '2026-12-24');
+assert.equal(curve.at(0.001), 0.03);
+assert.equal(curve.at(1.5), 0.065);
+assert.equal(curve.at(35), 0.13);
+assert.equal(risk.rateCurve(rates, time + 86400000 * 10).date, null);
+const smile = risk.smile(
+  new Map([
+    [99, [null, { iv: 0.3 }]],
+    [101, [{ iv: 0.2 }, null]],
+    [110, [{ iv: 0.18 }, null]],
+  ]),
+  100,
+);
+assert.equal(smile[1], null);
+assert.ok(smile[2] > 0.24 && smile[2] < 0.26);
+assert.equal(smile[3], null);
+assert.equal(smile[4], 0.18);
+const { jsonChain } = require('../docs/options.js');
+const fixture = {
+  source: 'licensed-spx-v1',
+  timestamp: new Date(time).toISOString(),
+  data: {
+    symbol: 'SPX',
+    options: [
+      { option: 'SPX270115C07000000', bid: 2, ask: 3, open_interest: 5, bid_time: time, ask_time: time },
+    ],
+  },
+  coverage: { requested: 1, received: 1, priced: 1, valid: 1 },
+};
+assert.equal(jsonChain(fixture).licensed, true);
+fixture.coverage.requested = 2;
+assert.throws(() => jsonChain(fixture));
+global.SpxRisk = risk;
+const { inventory } = require('../docs/delayed.js');
+const lines =
+  'Series Search Results for SPX\nProductSymbol year Month Day Integer Dec C/P Call Put Position Limit\n' +
+  ['SPX', 'SPXW'].map((root) => root + '\t2027\t1\t15\t7100\t125\tC P\t2\t3\t0').join('\n');
+assert.equal(inventory(lines, time).get('.SPXW270115P7100.125').open_interest, 3);
+assert.throws(() => inventory(lines.replace('SPXW', 'XSP'), time));
+assert.throws(() => inventory(lines.replace('7100', '-100'), time));
+console.log('Curve, OTM smile, licensed schema and OCC direct test parser OK');

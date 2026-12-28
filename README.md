@@ -4,6 +4,12 @@
 
 **[查看市場行情 ↗](https://yamamoto789.github.io/monitor/)**　·　[SPX −2% 情境](https://yamamoto789.github.io/monitor/#stress)　·　[SPX 期權結構](https://yamamoto789.github.io/monitor/#options)　·　[本機啟動](#本機啟動)　·　[模型與維護筆記](MAINTENANCE.md)
 
+## 快速使用
+
+- **只用瀏覽器看延遲報價**　到[期權結構](https://yamamoto789.github.io/monitor/#options)展開「免安裝」，用[官方連結下載 OCC 清單](https://marketdata.theocc.com/series-search?symbolType=U&symbol=SPX)，選取原始文字檔。若瀏覽器直接顯示文字，可另存純文字。頁面會直接向 [dxFeed 測試服務](https://kb.dxfeed.com/en/getting-started.html)分批查詢合約代碼。無需本機伺服器、帳號或金鑰。測試開始後前景每 15 分鐘更新買賣價，離開期權頁即停止。OI 和合約範圍沿用所選清單，跨紐約日期須重選。程式只檢查檔案修改日期，無法驗證清單交易日或是否漏列當日新合約。清單和 OI 不會上傳。
+- **自動更新清單和報價**　[本機測試頁](#spx-sync)可一併更新兩者。線上站未取得公開再分發授權，不託管完整報價。個人測試服務的可用性不受保證。
+- **比較七因子與歷史結果**　[資金總覽](https://yamamoto789.github.io/monitor/#overview)下方顯示歷史檢驗。展開本機監控台的「七因子共同基準」可直接讀取同一份公開分數。面板優先匹配同日，無法匹配時列出各自日期並隱藏差額。本機擴充版另用 SPY 成交、更多證券、FINRA 與 CFTC，缺項會重分配權重。
+
 ## 線上行情怎麼更新
 
 [市場行情](https://yamamoto789.github.io/monitor/#market) 是線上首頁，免登入、免金鑰。頁面開著時每 15 分鐘重新讀取，也可以按「重新整理」。**報價有延遲，各項數據的觀測日請看卡片。** 右上角的 UTC 時間只表示網站何時檢查官方資料。
@@ -11,7 +17,7 @@
 | 資料 | 更新頻率與讀法 |
 |---|---|
 | [GammaTape](https://gammatape.com/gex-widget) | 可切換 SPX、SPY、QQQ、NDX。供應商元件盤中約每 15 分鐘更新，休市顯示最近一次資料。0DTE Gamma 和 GEX 是第三方估算，不提供完整逐筆報價鏈。 |
-| [S&P 500 經 FRED 提供](https://fred.stlouisfed.org/series/SP500) | S&P Dow Jones Indices LLC 的日收盤資料用於計算公開版壓力分數。只發布模型輸出，保留 126 個觀測日。觀測日可能落後最近收盤。 |
+| [S&P 500 經 FRED 提供](https://fred.stlouisfed.org/series/SP500) | S&P Dow Jones Indices LLC 的日收盤資料用於計算公開版壓力分數。走勢圖保留 126 個觀測日，另發布期間較長的回測統計。觀測日可能落後最近收盤。 |
 | [美國財政部](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve) | 每日 2、10、30 年期美債殖利率，保留 126 個觀測日。10 年減 2 年的利差以基點顯示。 |
 | 聯準會 H.4.1 | 每週三的總資產 [WALCL](https://fred.stlouisfed.org/series/WALCL) 減財政部帳戶 [WDTGAL](https://fred.stlouisfed.org/series/WDTGAL) 與其他逆回購 [WLRRAOL](https://fred.stlouisfed.org/series/WLRRAOL)，再換算成十億美元。此淨流動性代理值保留 52 週。原始資料來自 Board of Governors of the Federal Reserve System (US)，經 St. Louis Fed 的 FRED 取得。 |
 | [CFTC TFF](https://www.cftc.gov/dea/newcot/FinFutWk.txt) | 每週期貨持倉，涵蓋 S&P 500、Nasdaq-100、道瓊及 VIX。淨口數為多頭減空頭。 |
@@ -44,14 +50,22 @@
 
 [![七因子走勢、權重和資料來源](assets/overview.png)](https://yamamoto789.github.io/monitor/#overview)
 
+#### 七因子歷史檢驗
+
+[歷史檢驗](src/mechanical/forward_study.py)從 SOFR 與 IORB 有足夠共同歷史、各因子可計算的日期起逐日重建。以當日收盤為起點，統計未來 1、5、10、20 個交易日報酬、峰谷最大回撤和年化實現波動。分數與回撤、波動的 Pearson 相關係數同時列出重疊樣本和首日起每隔相應天數取一筆的結果。未走完的區間不計，分組少於 20 筆時隱藏均值。較早資料有缺口時退回最近 126 日檢驗，畫面列出實際期間。
+
+資料為最新修訂版本，並未還原每一天實際發布時間，不能據此推論可交易績效。結果僅涵蓋公開七因子，未將今天的 GEX 補入過去。
+
 #### 加入報價鏈的七因子試算
 
 在[期權結構](https://yamamoto789.github.io/monitor/#options)選取[本機同步](#spx-sync)產生的 `dx-demo-verified.json`，即可逐約查看年化 IV、遠期 Gamma、每 1% 變動的 GEX 及各側報價時間。切到[總覽](https://yamamoto789.github.io/monitor/#overview)或[情境分析](https://yamamoto789.github.io/monitor/#stress)可對照原分數與含 GEX 的結果。離開期權頁即停止讀檔，彙總結果只存在當前分頁記憶體內，可隨時清除。公開網站沒有託管或轉播個人報價。
 
 - **七因子**　試算時第七項改用原被動賣壓確認分數的 75%，加上 Put 占全部絕對 GEX 的百分比乘以 25%。公開版第七項總權重仍為 10%，其餘六項維持原值。這是未經回測的額外情境，不會替換歷史曲線。
-- **報價範圍**　只對 dxFeed 測試檔和本機延遲測試頁反推。買價為零、價差過寬、過期或無解的合約保留原報價，估算欄顯示「—」。報價完整度、可解合約數和 OI 覆蓋率分開顯示。
+- **報價範圍**　使用個人延遲測試、dxFeed 測試檔或具備逐側時間與 OI 的授權鏈反推。買價為零、價差過寬、過期或無解的合約保留原報價，估算欄顯示「—」。報價完整度、可解合約數和 OI 覆蓋率分開顯示。
 - **時間與品質**　若最新報價超過一小時、日線和報價的時間不符、報價缺漏、只有一個根代碼可解，或可解合約涵蓋不到 50% 的 OI，保留可用的估算但不調整七因子。日線與期權資料可能來自不同交易日，請核對兩個時間。
 - **符號假設**　以 Call 為正、Put 為負估算 GEX。OI 沒有揭露做市商淨持倉，無法由此確認實際避險買賣。詳見[定價與限制](MAINTENANCE.md#spx-greeks)。
+
+- **定價與 IV 曲面**　逐到期日用美國財政部 1 個月至 30 年期的 11 點票面殖利率線性插值，作為折現利率近似。僅取早於報價 UTC 日期且相隔不超過七個日曆日的資料。缺資料時標示使用 4.5%。曲面顯示遠期的 90%、95%、100%、105%、110% 五點，缺少兩側有效期權或間距過寬時留白。情境仍固定各合約 IV 和 OI。
 
 ### [SPX 情境分析](https://yamamoto789.github.io/monitor/#stress)
 
@@ -103,6 +117,18 @@ runtime/theta/bin/python -m pip install thetadata==1.0.19
 
 **如何判斷 ThetaData 覆蓋範圍？** 程式分開請求 SPX 和 SPXW 的所有到期日、履約價和兩側合約。可加 `--verify` 比對 [ThetaData 當日曾報價合約清單](https://docs.thetadata.us/operations/option_list_contracts.html)，需要額外權限。只有完全符合才更新 `eod-verified.json` 或 `snapshot-verified.json`。未核對檔案另存，避免蓋掉已核對的結果。當日從未報價的掛牌合約不在這個核對範圍內。詳見[資料與時效規則](MAINTENANCE.md#spx-公開資料與授權報價)。
 
+
+### 在本機保留與重播研究資料
+
+[收集器](scripts/collect_research.py)將歷史日線和模型輸入存入 Git 忽略的 `runtime/research.sqlite3`。本機監控台成功更新擴充版時也會保存分數及來源。以下指令在專案根目錄執行。若需定價或重播期權，須有 Node.js 18 以上，無需安裝 npm 套件。僅在資料使用條件允許本機儲存時收集。
+
+```sh
+python3 scripts/collect_research.py --status
+python3 scripts/collect_research.py --live
+python3 scripts/collect_research.py --watch
+```
+
+`--live` 執行一輪，`--watch` 在前景持續執行，約每 15 分鐘查詢 OCC 和延遲報價，每 6 小時重建日線，Ctrl+C 停止。無參數會回填歷史並處理既有核對檔。把 `--status` 所列的 SPX 完整時間戳傳給 `--replay` 即可離線重算並與存檔比對。資料庫保留修訂版本，重複快照不另存，不會自動清除。GitHub Pages 只會帶出公開分數、利率及彙總統計。
 
 ### [宏觀流動性](https://yamamoto789.github.io/monitor/#macro)
 

@@ -29,7 +29,7 @@ const file = 'runtime/spx/dx-demo-verified.json';
     await page.locator('#contracts').setInputFiles(file);
     const status = page.locator('#file-status');
     await status.filter({ hasText: 'dxFeed' }).waitFor();
-    const rows = page.locator('#chain-risk tbody tr');
+    const rows = page.locator('#chain-risk .risk > .scroll tbody tr');
     await rows.first().waitFor();
     assert.equal(await rows.count(), 7);
     assert.match(

@@ -847,3 +847,16 @@ summary:hover {
     padding: 10px;
   }
 }
+
+.personal, #forward-study details {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid #304052;
+  border-radius: 10px;
+}
+.personal summary, #forward-study summary, .risk summary {
+  color: #5de1be;
+  cursor: pointer;
+}
+.personal input {max-width: 100%;}
+#forward-study .scroll {margin: 14px 0;}

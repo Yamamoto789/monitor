@@ -3,7 +3,7 @@
 // European options on the expiry-specific implied forward. All clocks are UTC milliseconds.
 const SpxRisk = (() => {
   const year = 365 * 86400000,
-    rate = 0.045,
+    tenors = [1 / 12, 0.25, 0.5, 1, 2, 3, 5, 7, 10, 20, 30],
     multiplier = 100;
   const ny = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
@@ -59,7 +59,62 @@ const SpxRisk = (() => {
     return (bid + ask) / 2;
   }
 
-  function analyze({ groups, time, count, priced }) {
+  function interpolate(x, a, b, v, w) {
+    return v + ((x - a) / (b - a)) * (w - v);
+  }
+  function rateCurve(rows, time) {
+    // Only earlier observation dates, even for a quote after today's close.
+    const date = new Date(time).toISOString().slice(0, 10);
+    const row = (Array.isArray(rows) ? rows : [])
+      .filter(
+        (r) =>
+          Array.isArray(r) &&
+          r.length === tenors.length + 1 &&
+          /^\d{4}-\d\d-\d\d$/.test(r[0]) &&
+          r[0] < date &&
+          time - Date.parse(r[0]) < 8 * 86400000 &&
+          r.slice(1).every((y) => Number.isFinite(y) && y > -10 && y < 50),
+      )
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .at(-1);
+    return {
+      date: row?.[0] ?? null,
+      at(t) {
+        if (!row) return 0.045;
+        const i = tenors.findIndex((n) => n >= t);
+        const y =
+          i < 0
+            ? row.at(-1)
+            : i === 0
+              ? row[1]
+              : interpolate(t, tenors[i - 1], tenors[i], row[i], row[i + 1]);
+        return y / 100;
+      },
+    };
+  }
+  // OTM smile, without extrapolating through large holes or past the last quote.
+  function smile(strikes, f) {
+    const points = [];
+    for (const [k, legs] of strikes) {
+      const iv = legs[k < f ? 1 : 0]?.iv;
+      if (iv) points.push([k / f, iv]);
+    }
+    points.sort((a, b) => a[0] - b[0]);
+    return [0.9, 0.95, 1, 1.05, 1.1].map((x) => {
+      const i = points.findIndex((p) => p[0] >= x);
+      if (i < 0) return null;
+      const [b, w] = points[i];
+      if (x === b) return w;
+      if (!i) return null;
+      const [a, v] = points[i - 1];
+      if (b - a > 0.03) return null;
+      return interpolate(Math.log(x), Math.log(a), Math.log(b), v, w);
+    });
+  }
+
+  function analyze({ groups, time, count, priced }, rates) {
+    const curve = rateCurve(rates, time);
+
     const curves = Array.from({ length: 7 }, (_, i) => ({ shock: i - 3, call: 0, put: 0 }));
     const series = new Map();
     let totalOI = 0,
@@ -67,6 +122,7 @@ const SpxRisk = (() => {
       used = 0;
     for (const [key, group] of groups) {
       const t = (settlement(key) - time) / year;
+      const rate = curve.at(t);
       const discount = Math.exp(-rate * t);
       const candidates = [];
       for (const [k, pair] of group) {
@@ -112,7 +168,7 @@ const SpxRisk = (() => {
         }
         data.strikes.set(k, legs);
       }
-      if (data.used) series.set(key, data);
+      if (data.used) series.set(key, { ...data, rate, smile: smile(data.strikes, f) });
     }
     const coverage = totalOI ? usedOI / totalOI : 0;
     const roots = new Set([...series.keys()].map((k) => k.split(' ')[1]));
@@ -123,7 +179,20 @@ const SpxRisk = (() => {
       curves.every((r) => [r.call, r.put].every((v) => Number.isFinite(v) && v > 0));
     return {
       series,
-      summary: { time, curves, used, count, coverage, eligible, groups: groups.size, solved: series.size },
+      summary: {
+        time,
+        rateDate: curve.date,
+        surface: [...series]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([key, v]) => [key, v.rate, ...v.smile]),
+        curves,
+        used,
+        count,
+        coverage,
+        eligible,
+        groups: groups.size,
+        solved: series.size,
+      },
     };
   }
 
@@ -166,6 +235,6 @@ const SpxRisk = (() => {
       return adjust(curve, row[start], row[start + 7], 0.1);
     });
   }
-  return { settlement, invert, analyze, overlay, local };
+  return { settlement, invert, analyze, overlay, local, rateCurve, smile };
 })();
 if (typeof module !== 'undefined') module.exports = SpxRisk;

@@ -22,6 +22,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tests -p 'test_market_pages.py'
+      - run: python3 -B -m unittest discover -s tests -p 'test_research.py'
+      - run: node tests/greeks.cjs
       - run: python3 -B scripts/build_market.py
       - run: python3 -B scripts/configure_chain.py
         env:

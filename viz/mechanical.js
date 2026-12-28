@@ -58,6 +58,58 @@ function mechanicalMethodologyDrawer(id, method = {}, meta = {}) {
   </details>`;
 }
 
+// This panel reads the exact published score vector. Private observations stay local.
+const commonFactors = [
+  ['cta', 'CTA', 'CTA'],
+  ['leveraged_etf_current_day', 'ETF 再平衡', 'ETF rebalance'],
+  ['liquidity', '流動性', 'Liquidity'],
+  ['momentum_unwind', '動能平倉', 'Momentum unwind'],
+  ['leadership_rotation', '板塊輪動', 'Rotation'],
+  ['leverage_stock', '槓桿存量', 'Leverage'],
+  ['forced_flow_confirmation', '被動賣壓', 'Forced flow'],
+];
+document.addEventListener(
+  'toggle',
+  async (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLDetailsElement) || !target.open || target.id !== 'shared-baseline') return;
+    const output = target.querySelector('div');
+    const flow = dashboard.mechanicalFlow;
+    if (!output || !flow) return;
+    output.textContent = flowCopy('讀取共同基準…', 'Loading baseline…');
+    try {
+      const response = await fetch('https://yamamoto789.github.io/monitor/market.json', {
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) throw Error();
+      const { seven } = await response.json();
+      const row = seven.rows.find((r) => r[0] === flow.as_of) ?? seven.rows.at(-1);
+      if (!row || row.length < 9 || !row.slice(1, 9).every((x) => Number.isFinite(x) && x >= 0 && x <= 100))
+        throw Error();
+      const same = row[0] === flow.as_of;
+      const state = flow.current_mechanical_state;
+      const labels = [
+        flowCopy('因子', 'Factor'),
+        flowCopy('共同基準', 'Public baseline') + ' · ' + row[0],
+        flowCopy('本機擴充', 'Local extended') + ' · ' + flow.as_of,
+        flowCopy('同日差額', 'Same-day delta'),
+      ];
+      const rows = [
+        [flowCopy('綜合分數', 'Score'), state.score],
+        ...commonFactors.map(([k, c, e]) => [flowCopy(c, e), state.components?.[k]]),
+      ];
+      output.innerHTML = `<p class="sub">${seven.fallback ? flowCopy('沿用前次基準。', 'Previous baseline. ') : ''}${esc(flowCopy('兩端共用公開七因子。擴充版另採 SPY 成交、較廣 ETF 和個股、FINRA 與 CFTC。缺項重分配權重，異日不相減。', 'Both clients share the public model. The extended version uses SPY turnover, broader ETFs and stocks, FINRA and CFTC. Missing weights are rescaled. Differences require matching dates.'))}</p>
+    <div style="overflow:auto"><table><thead><tr>${labels.map((l) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map(([name, v], i) => `<tr><th>${esc(name)}</th><td>${num(row[i + 1], 2)}</td><td>${Number.isFinite(v) ? num(v, 2) : '—'}</td><td>${same && Number.isFinite(v) ? num(v - row[i + 1], 2) : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+    } catch {
+      output.textContent = flowCopy('公開基準暫時無法取得。', 'Public baseline unavailable.');
+    }
+  },
+  true,
+);
+
 function renderMechanicalFlow(flow, leverage, data) {
   if (flow?.stale_fallback)
     return `<article class="card full"><div class="errorbox">更新失敗，已停用當前評分。上次成功資料日期 ${esc(flow.as_of || '—')} · ${esc(flow.live_refresh_error || '')}</div></article>`;
@@ -128,6 +180,12 @@ function renderMechanicalFlow(flow, leverage, data) {
           >
         </div>
       </div>
+      <details id="shared-baseline" class="leverage-method">
+        <summary>
+          ${esc(flowCopy('七因子共同基準 · 逐項對照本機擴充版', 'Shared baseline · Compare local factors'))}
+        </summary>
+        <div></div>
+      </details>
       <div class="flow-module-grid">
         ${riskTile(flowCopy('槓桿存量', 'Leverage Stock'), stock.level, stock.direction, stock.score, stock.historical_percentile)}
         ${riskTile(flowCopy('槓桿流向', 'Leverage Flow'), leverageFlow.direction, leverageFlow.direction, null, null, flowUsd(leverageFlow.estimated_letf_net_capital_flow_usd))}
