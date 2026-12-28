@@ -34,6 +34,10 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       }
       if (r.url() === 'https://demo.dxfeed.com/webservice/rest/events.json') {
         const args = new URLSearchParams(r.postData());
+        if (direct && args.get('events') === 'Trade,Summary') {
+          assert.equal(args.get('symbols'), 'SPX,VIX');
+          return route.continue();
+        }
         if (direct && args.get('events') === 'Quote') compact++;
         else assert.equal(args.get('events'), direct ? 'Quote,Summary' : 'Quote');
         assert.deepEqual([...args.keys()], ['events', 'symbols', 'timeout']);
@@ -51,6 +55,8 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       if (online) return route.continue();
       const file = new URL(r.url()).pathname.slice(new URL(base).pathname.length) || 'index.html';
       assert.match(file, /^[a-z]+\.(html|js|css|json|svg)$/);
+      if (file === 'market.json' && process.env.MONITOR_TEST_MARKET)
+        return route.fulfill({ path: process.env.MONITOR_TEST_MARKET });
       return route.fulfill({ path: 'docs/' + file });
     });
     const start = Date.now();
@@ -75,6 +81,19 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       assert.match(text, /C1 目錄 .*中有買賣價 ([0-9,]+) \/ \1 ·/);
     }
     await page.locator('#expiry-risk').waitFor({ timeout: 3000 });
+    async function checkAlignment() {
+      if (!process.argv.includes('--aligned')) return;
+      console.log(
+        'aligned',
+        await page
+          .locator('#chain-risk')
+          .innerText()
+          .then((t) => t.slice(0, 440)),
+      );
+      assert.match(await page.locator('#alignment').innerText({ timeout: 3000 }), /盤中同步/);
+      assert.equal(await page.locator('#chain-risk .risk > .scroll tbody tr').count(), 7);
+    }
+    await checkAlignment();
     if (direct && process.argv.includes('--follow')) {
       const initial = await page.locator('#file-status').innerText();
       await page.locator('#focus span').first().filter({ hasText: 'UTC' }).waitFor({ timeout: 15000 });
@@ -90,12 +109,20 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       );
       console.log('next', new Date().toISOString(), compact, await page.locator('#file-status').innerText());
       assert.ok(compact > 0);
+      await checkAlignment();
       console.log('pair', await page.locator('#focus').innerText());
     }
     console.log((await page.locator('#chain-risk').innerText()).slice(0, 300));
     assert.match(await page.locator('#chain-risk').innerText(), /美債期限插值/);
     await page.locator('#chain-risk details summary').first().click();
     assert.ok((await page.locator('#chain-risk details tbody tr').count()) > 1);
+    if (process.argv.includes('--aligned')) {
+      const scenario = page.locator('#chain-risk .risk > .scroll tbody tr');
+      const down = await scenario.nth(1).locator('td').nth(2).innerText();
+      await page.locator('nav [href="#stress"]').click();
+      await page.locator('#chain-risk[data-shock="-2"]').waitFor({ timeout: 3500 });
+      assert.equal(await page.locator('.risk-stats b').last().innerText(), down);
+    }
     await page.locator('nav [href="#overview"]').click();
     await page.locator('#forward-study').waitFor();
     console.log((await page.locator('#forward-study').innerText()).slice(0, 320));

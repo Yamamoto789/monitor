@@ -52,17 +52,78 @@ assert.equal(series.get('2027-01-15 SPX').f, 100);
 const legs = series.get('2027-01-15 SPX').strikes.get(100);
 assert.equal(legs[0].gex, -2 * legs[1].gex);
 assert.equal(legs[0].gex, legs[0].gamma * 100 ** 2 * 100 * 0.01 * 2);
-const base = ['2026-12-24', ...Array(64).fill(40)];
-const scores = risk.overlay(summary, base, time);
+// Recalculate all seven shocks independently using Python daily math and the same partial session.
+const [intraday, reference] = JSON.parse(
+  execFileSync('python3', [
+    '-B',
+    '-c',
+    `
+import sys,json,math
+from datetime import date,timedelta
+sys.path.insert(0,'src')
+from mechanical.pages_factors import intraday_inputs,CONFIG,calculate_cta,WEIGHTS,midrank_ratio
+day=date(2026,12,24)
+prices=[100+math.sin(i/11)+i/25 for i in range(252)]
+vix=[10+i/25 for i in range(252)]
+sales=[max(0,i-80)/1000 for i in range(252)]
+funding=[(day+timedelta(days=i-252)).isoformat() for i in range(254)]
+p=intraday_inputs(day,prices,vix,sales,5,funding,list(range(254)),30)
+out=[]
+for shock in range(-3,4):
+    ratio=.99*(1+shock/100)
+    cta=calculate_cta(prices+[prices[-1]*ratio],CONFIG["cta"])["sell_pressure_score"]
+    sale=5*(1-ratio)
+    etf=100*midrank_ratio(sale,sales) if sale>0 else 0
+    vol=100*midrank_ratio(vix[-1]*.9,vix)
+    forced=(vol+30+etf)/3
+    base=sum(w*v for w,v in zip(WEIGHTS,[cta,etf,100,40,40,40,forced]))
+    out.append([cta,etf,vol,base,base+.025*(100/3-forced)])
+print(json.dumps([p,out]))
+`,
+  ]),
+);
+assert.equal(intraday.session, '2026-12-28');
+const baseline = { rows: [['2026-12-24', ...Array(64).fill(40)]], intraday };
+const dayId = Date.parse(intraday.session) / 86400000,
+  prevDayId = Date.parse(intraday.anchor) / 86400000;
+const indices = { Trade: {}, Summary: {} };
+for (const eventSymbol of ['SPX', 'VIX']) {
+  indices.Trade[eventSymbol] = { eventSymbol, dayId, time, price: eventSymbol === 'SPX' ? 99 : 9 };
+  indices.Summary[eventSymbol] = {
+    eventSymbol,
+    dayId,
+    prevDayId,
+    prevDayClosePrice: eventSymbol === 'SPX' ? 100 : 10,
+  };
+}
+const live = { ...summary, indices };
+const scores = risk.overlay(live, baseline, time);
 assert.equal(scores.length, 7);
-assert.ok(Math.abs(scores[3].score - (40 + (100 / 3 - 40) * 0.025)) < 1e-6);
-assert.equal(
-  scores[3].score,
-  risk.local(summary, { date: base[0], score: 40, forced: 40, weight: 0.1 }, time).score,
+scores.forEach(({ cta, etf, vol, base, score }, i) =>
+  [cta, etf, vol, base, score].forEach((x, j) => assert.ok(Math.abs(x - reference[i][j]) < 1e-8)),
 );
 assert.notEqual(scores[0].net, scores[3].net);
-assert.equal(risk.overlay(summary, base, time + 3600001), null);
-assert.equal(risk.overlay(summary, ['2026-12-29', ...base.slice(1)], time), null);
+assert.equal(risk.overlay(summary, baseline, time), null);
+assert.equal(risk.overlay(live, baseline, time + 1800001), null);
+assert.equal(risk.overlay(live, { ...baseline, fallback: true }, time), null);
+assert.equal(risk.overlay(live, { ...baseline, rows: [['2026-12-23']] }, time), null);
+for (const field of [
+  { dayId: dayId + 1 },
+  { price: 0 },
+  { price: NaN },
+  { time: time - 60001 },
+  { time: time + 1 },
+  { extendedTradingHours: true },
+]) {
+  const trade = { ...indices.Trade, VIX: { ...indices.Trade.VIX, ...field } };
+  assert.equal(risk.overlay({ ...live, indices: { ...indices, Trade: trade } }, baseline, time), null);
+}
+indices.Summary.SPX.prevDayId--;
+assert.equal(risk.overlay(live, baseline, time), null);
+const saved = { date: '2026-12-24', score: 40, forced: 40, weight: 0.1 };
+assert.equal(risk.local(summary, saved, time), null);
+const closing = Date.parse('2026-12-24T18:00Z');
+assert.ok(risk.local({ ...summary, time: closing }, saved, closing));
 assert.equal(risk.analyze({ ...input, priced: 11 }).summary.eligible, false);
 groups.get('2027-01-15 SPX').get(100)[10] -= 900001;
 assert.equal(risk.analyze(input).summary.eligible, false);

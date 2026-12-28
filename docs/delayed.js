@@ -131,11 +131,11 @@ const DelayedTest = (() => {
     return file;
   }
 
-  async function quotes(names, signal, summary) {
+  async function events(names, signal, types, timeout = 30000) {
     const response = await fetch('https://demo.dxfeed.com/webservice/rest/events.json', {
       method: 'POST',
       body: new URLSearchParams({
-        events: summary ? 'Quote,Summary' : 'Quote',
+        events: types,
         symbols: names.join(','),
         timeout: '5',
       }),
@@ -143,12 +143,21 @@ const DelayedTest = (() => {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
     });
     if (!response.ok) throw Error();
     const payload = await response.json();
     if (!['OK', 'TIMED_OUT'].includes(payload.status)) throw Error();
     return payload;
+  }
+
+  function quotes(names, signal, summary) {
+    return events(names, signal, summary ? 'Quote,Summary' : 'Quote');
+  }
+
+  function indices(signal) {
+    // Separate from contract batches and the OI cache. A failed leg must not discard the chain.
+    return events(['SPX', 'VIX'], signal, 'Trade,Summary', 8000).catch(() => null);
   }
 
   async function request(file, signal, progress) {
@@ -258,6 +267,6 @@ const DelayedTest = (() => {
       document.dispatchEvent(new Event('monitor-occ-read'));
     });
   }
-  return { inventory, request, fromExtension, directory, automatic, nyDay, usable };
+  return { inventory, request, fromExtension, directory, automatic, indices, nyDay, usable };
 })();
 if (typeof module !== 'undefined') module.exports = DelayedTest;

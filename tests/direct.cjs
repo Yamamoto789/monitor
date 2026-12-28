@@ -42,8 +42,12 @@ const data = { date: '2026-12-28', count: 10204, series };
         return route.fulfill({ json: round === 3 ? { ...data, date: '2026-12-01' } : data });
       }
       if (r.url() === 'https://demo.dxfeed.com/webservice/rest/events.json') {
-        requests++;
         const body = new URLSearchParams(r.postData());
+        if (body.get('events') === 'Trade,Summary') {
+          assert.equal(body.get('symbols'), 'SPX,VIX');
+          return route.abort();
+        }
+        requests++;
         assert.equal(body.get('events'), [1, 5].includes(round) ? 'Quote,Summary' : 'Quote');
         const names = body.get('symbols').split(',');
         assert.ok(names.length <= 4000 && !names.includes('.SPX261228C7000.125'));

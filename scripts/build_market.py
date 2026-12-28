@@ -98,9 +98,12 @@ def collect(group: str, now: datetime, extra: dict | None = None) -> list[list]:
     if group == "pressure":
         return pressure(download(CLOSES), now.date())
     if group == "seven":
-        rows, _, report = research.baseline(download, last_completed_us_session(now))
+        intraday: dict = {}
+        rows, _, report = research.baseline(download, last_completed_us_session(now), intraday=intraday)
         if extra is not None:
             extra["study"] = report
+            if intraday:
+                extra["intraday"] = intraday
         return rows
     if group in ("positions", "combined"):
         return positions(

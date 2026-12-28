@@ -22,7 +22,7 @@ const file = 'runtime/spx/dx-demo-verified.json';
       assert.match(name, /^[a-z]+\.(js|css|html|json|svg)$/);
       return route.fulfill({ path: 'docs/' + name });
     });
-    // Replay at receipt time, before the one-hour overlay cutoff.
+    // File-only replay must not blend a past chain with a new index tick.
     const data = JSON.parse(fs.readFileSync(file));
     await page.clock.setFixedTime(new Date(data.received_at ?? data.timestamp));
     await page.goto(base + '?v=gex1#options');
@@ -41,7 +41,8 @@ const file = 'runtime/spx/dx-demo-verified.json';
     const zero = await rows.nth(3).locator('td').allTextContents();
     const down = await rows.nth(1).locator('td').allTextContents();
     console.log('baseline, -2%', zero, down);
-    assert.ok(Math.abs(Number(zero[2]) - Number(zero[1])) <= 2.51);
+    assert.equal(zero.length, 1);
+    assert.equal(await page.locator('#alignment').count(), 0);
     await page.locator('#expiry-risk').filter({ hasText: '遠期' }).waitFor();
     const rendered = await page.locator('#quotes-body').innerText();
     assert.match(rendered, /0\.\d{7}/);
@@ -54,11 +55,11 @@ const file = 'runtime/spx/dx-demo-verified.json';
       await page.locator('nav [aria-current][href="#' + key + '"]').waitFor();
     }
     await nav('overview');
-    assert.equal(await page.locator('.risk-stats b').last().innerText(), zero[2]);
+    assert.equal(await page.locator('.risk-stats b').first().innerText(), zero[0]);
     await nav('stress');
-    assert.equal(await page.locator('.risk-stats b').last().innerText(), down[2]);
+    assert.equal(await page.locator('.risk-stats b').first().innerText(), down[0]);
     await page.locator('[data-control="漲跌"][data-value="0"]').click();
-    assert.equal(await page.locator('.risk-stats b').last().innerText(), zero[2]);
+    assert.equal(await page.locator('.risk-stats b').first().innerText(), zero[0]);
     await page.locator('#discard-risk').click();
     assert.equal(await page.locator('#chain-risk').count(), 0);
     assert.deepEqual(errors, []);

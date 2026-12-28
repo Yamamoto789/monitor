@@ -226,7 +226,8 @@ function paintAnalysis(snapshot, dateLabel) {
   const source = weekly
     ? '聯準會 H.4.1 · WALCL / WDTGAL / WLRRAOL'
     : seven
-      ? 'SPX、Nasdaq、VIX、SOFR、IORB 與 ProShares · 共同觀測日'
+      ? 'SPX、Nasdaq、VIX、SOFR、IORB 與 ProShares · 共同觀測日' +
+        (snapshot.seven.study?.cboeCloses?.length ? ' · Cboe 收盤備援' : '')
       : 'S&P Dow Jones Indices LLC · SPX 收盤模型';
   $('#panel').innerHTML =
     chooser +

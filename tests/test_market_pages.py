@@ -190,3 +190,61 @@ class TestMarketPages(TestCase):
         rows[0][2] += 1
         with self.assertRaises(ValueError):
             market.validate("seven", rows, NOW)
+
+
+class TestClosingBackup(TestCase):
+    def test_missing_spx_is_completed_only_for_cutoff_with_checked_overlap(self):
+        original = "observation_date,SP500,VIXCLS\n2026-12-23,100,15\n2026-12-24,,16\n"
+        backup = "DATE,SPX\n12/23/2026,100\n12/24/2026,102\n12/28/2026,110"
+        inputs = {"market": original}
+        self.assertEqual(
+            market.research.complete_closes(inputs, NOW.date(), lambda _: backup),
+            {"2026-12-24": ["SPX"]},
+        )
+        result = market.pages_factors.series(inputs["market"], ("SP500", "VIXCLS"))
+        self.assertEqual(result["SP500"], {"2026-12-23": 100, "2026-12-24": 102})
+        self.assertEqual(result["VIXCLS"]["2026-12-24"], 16)
+        self.assertEqual(
+            market.research.complete_closes(inputs, NOW.date(), lambda _: self.fail()), {}
+        )
+        for bad in (
+            backup.replace("100", "109"),
+            backup.replace("102", "nan"),
+            backup + "\n12/24/2026,101",
+            "",
+        ):
+            data = {"market": original}
+            self.assertEqual(market.research.complete_closes(data, NOW.date(), lambda _: bad), {})
+            self.assertEqual(data["market"], original)
+
+    def test_missing_vix_and_upstream_outage(self):
+        raw = "observation_date,SP500,VIXCLS\n2026-12-23,100,15\n2026-12-24,102,\n"
+        data = {"market": raw}
+
+        def failed(url):
+            raise TimeoutError()
+
+        self.assertEqual(market.research.complete_closes(data, NOW.date(), failed), {})
+        self.assertEqual(data["market"], raw)
+        backup = "DATE,OPEN,HIGH,LOW,CLOSE\n12/23/2026,12,19,10,15\n12/24/2026,15,20,10,16"
+        self.assertEqual(
+            market.research.complete_closes(data, NOW.date(), lambda _: backup),
+            {"2026-12-24": ["VIX"]},
+        )
+        self.assertEqual(
+            market.pages_factors.series(data["market"], ("VIXCLS",))["VIXCLS"]["2026-12-24"], 16
+        )
+
+    def test_late_publisher_cannot_skip_a_session_or_use_future_close(self):
+        original = (
+            "observation_date,SP500,VIXCLS\n2026-12-23,100,15\n2026-12-24,,16\n2026-12-28,,17\n"
+        )
+        cutoff = NOW.date() + timedelta(days=4)
+        inputs = {"market": original}
+        gap = "DATE,SPX\n12/23/2026,100\n12/28/2026,103"
+        self.assertEqual(market.research.complete_closes(inputs, cutoff, lambda _: gap), {})
+        full = gap + "\n12/24/2026,101"
+        self.assertEqual(
+            market.research.complete_closes(inputs, cutoff, lambda _: full),
+            {"2026-12-24": ["SPX"], "2026-12-28": ["SPX"]},
+        )

@@ -20,7 +20,7 @@ function riskPanel(summary, baseline, selected = 0) {
   if (!summary) return '';
   const { time, coverage, used, count, curves, groups, solved } = summary;
   const base = Array.isArray(baseline?.rows) ? baseline.rows.at(-1) : null;
-  const scores = SpxRisk.overlay(summary, base);
+  const scores = SpxRisk.overlay(summary, baseline);
   const local = SpxRisk.local(summary, summary.local);
   const missing = (summary.local?.missing ?? []).map(
     (k) =>
@@ -40,27 +40,35 @@ function riskPanel(summary, baseline, selected = 0) {
     ['淨 GEX', valid ? billions(row.call - row.put) : '—', '十億美元 / 1%'],
     ['Call GEX', valid ? billions(row.call) : '—', '假設多頭'],
     ['Put GEX', valid ? billions(-row.put) : '—', '假設空頭'],
-    ['七因子試算', score ? fmt(score.score, 2) : '—', score ? '公開版 ' + fmt(score.base, 2) : '未併入評分'],
+    ['盤中七因子＋GEX', score ? fmt(score.score, 2) : '—', score ? '未含 GEX ' + fmt(score.base, 2) : '未併入評分'],
   ];
   const unavailable = !summary.eligible
     ? '報價或 OI 覆蓋不足'
-    : Date.now() - time > 3600000
-      ? '報價超過一小時，僅顯示歷史估算'
-      : '七因子日線缺失或日期不符';
+    : Date.now() - time > 1800000
+      ? '報價超過 30 分鐘，僅顯示歷史估算'
+      : !baseline?.intraday || baseline.fallback
+        ? '等待上一交易日的完整七因子資料'
+        : !summary.indices
+          ? '缺少同步的 SPX 與 VIX 指數，請使用盤中自動同步'
+          : '指數與期權時間差超過 60 秒、已過期或交易日不符';
   const when = new Date(time).toISOString().slice(0, 19).replace('T', ' ');
   return `<div class="risk">
     <div class="row"><h2>SPX 報價鏈 · ${selected ? (selected > 0 ? '+' : '') + selected + '% 情境' : '基準'}</h2>
       <span class="note">${when} UTC</span></div>
     <div class="risk-stats">${stats.map(([label, value, unit]) => `<div><span>${label}</span><b>${value}</b><small>${unit}</small></div>`).join('')}</div>
     <p class="note">IV 與 Gamma 可解 ${fmt(used, 0)} / ${fmt(count, 0)} 份 · OI 覆蓋 ${fmt(100 * coverage, 1)}% · ${solved} / ${groups} 組系列</p>
-    <p class="note compact">${score ? `公開版日線 ${base[0]}${baseline.fallback ? '（沿用前次）' : ''} · Put 絕對曝險占比 ${fmt(score.share, 1)}% · 第七因子 ${fmt(score.old, 2)} → ${fmt(score.forced, 2)}。僅作跨時點試算。` : unavailable + '，不調整七因子。'}</p>
+    ${score ? `<p class="note compact" id="alignment">盤中同步 · SPX ${fmt(summary.indices.Trade.SPX.price, 2)} · VIX ${fmt(summary.indices.Trade.VIX.price, 2)} · 兩指數與鏈最新價相差至多 ${Math.ceil(score.skew / 1000)} 秒</p>
+    <p class="note compact">沿用 ${base[0]} 收盤的動能、輪動、板塊廣度與槓桿存量 · 融資利差 ${baseline.intraday.fundingDay}。盤中重算 CTA ${fmt(score.cta,2)}、ETF 再平衡 ${fmt(score.etf,2)}、VIX 分位 ${fmt(score.vol,2)}。Put 曝險占比 ${fmt(score.share, 1)}% · 第七因子 ${fmt(score.old, 2)} → ${fmt(score.forced, 2)}。</p>` : `<p class="note compact">${unavailable}，不調整七因子。</p>`}
     ${summary.local !== undefined ? `<p class="note compact">${local ? `本機 ${7 - missing.length}/7 項 ${summary.local.date}${missing.length ? '（缺 ' + missing.join('、') + '）' : ''} · 第七項有效權重 ${fmt(summary.local.weight * 100, 1)}% · ${fmt(local.base, 2)} → ${fmt(local.score, 2)}（原第七項 75% ＋ Put 曝險占比 25%）` : '本機基準或第七項缺失、時間不符，暫停本機版試算。'}</p>` : ''}
-    ${scores ? `<div class="scroll"><table><thead><tr><th>變動</th><th>淨 GEX（十億美元）</th><th>公開版</th><th>含 GEX</th><th>差額</th></tr></thead><tbody>${scores.map((r) => `<tr class="${r.shock === selected ? 'chosen' : ''}"><th>${r.shock}%</th><td>${billions(r.net)}</td><td>${fmt(r.base, 2)}</td><td>${fmt(r.score, 2)}</td><td>${r.score > r.base ? '+' : ''}${fmt(r.score - r.base, 2)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${valid ? `<div class="scroll"><table><thead><tr><th>變動</th><th>淨 GEX（十億美元）</th>${scores ? '<th>盤中基準</th><th>含 GEX</th><th>差額</th>' : ''}</tr></thead><tbody>${curves.map((c, i) => {
+      const r = scores?.[i];
+      return `<tr class="${c.shock === selected ? 'chosen' : ''}"><th>${c.shock}%</th><td>${billions(c.call - c.put)}</td>${r ? `<td>${fmt(r.base, 2)}</td><td>${fmt(r.score, 2)}</td><td>${r.score > r.base ? '+' : ''}${fmt(r.score - r.base, 2)}</td>` : ''}</tr>`;
+    }).join('')}</tbody></table></div>` : ''}
     ${surfaceTable(summary)}
     <details class="note compact"><summary>反推方法與限制</summary>
       逐系列以近價平 Call／Put 中價推算遠期，按各到期日的利率用 Black–76 反推年化 IV 與遠期 Gamma。排除過期、零買價、相對價差超過 50%、落後鏈內最新報價逾 15 分鐘或無解的合約。
-      GEX 按每份 100 美元、遠期平移 1% 估算。Call 正、Put 負只是假設，OI 無法確認做市商方向。各情境固定 IV 與 OI，按相同比例分別移動遠期與日線基準。
-      公開版第七因子用原三項和 Put 絕對曝險占比等權平均，總權重仍為 10%。此試算未回測，不改動原始歷史分數。
+      GEX 按每份 100 美元、遠期平移 1% 估算。Call 正、Put 負只是假設，OI 無法確認做市商方向。各情境固定 IV 與 OI，按相同比例移動遠期與盤中 SPX，VIX 固定。
+      盤中第七因子用重算後的三項和 Put 絕對曝險占比等權平均，總權重仍為 10%。此試算未回測，不改動原始歷史分數。
     </details></div>`;
 }
 function paintRisk() {
@@ -77,7 +85,8 @@ function setSummary(summary) {
   riskSummary = summary;
   clearTimeout(riskTimeout);
   if (summary) {
-    const remaining = summary.time + 3600001 - Date.now();
+    const oldest = Math.min(summary.time, ...['SPX', 'VIX'].map(k => summary.indices?.Trade?.[k]?.time).filter(Number.isSafeInteger));
+    const remaining = (summary.local ? summary.time + 3600001 : oldest + 1800001) - Date.now();
     if (remaining > 0) riskTimeout = setTimeout(paintRisk, remaining);
   }
   paintRisk();
@@ -105,7 +114,7 @@ function mountOptions() {
       <p id="file-status" class="note" role="status"></p>
       <details class="personal"><summary>其他資料來源與本機檔案</summary>
       <p class="note compact"><a href="https://github.com/Yamamoto789/monitor#spx-sync">本機同步設定 ↗</a> · 支援 dxFeed 延遲測試檔、ThetaData 報價、OCC 清單（僅 OI）及 Cboe 格式 CSV 或 JSON。追蹤模式會重讀指定檔案，離開此頁即停止，檔案不會上傳。</p>
-      <p class="note compact">載入 dxFeed 測試檔即可反推 IV、Gamma、GEX，並在七因子與情境分析中對照。離頁僅保留本分頁的彙總結果。<a class="accent" href="http://127.0.0.1:8788/spx-test" target="_blank" rel="noopener noreferrer">已啟動本機監控台？開啟自動試算 ↗</a></p>
+      <p class="note compact">載入 dxFeed 測試檔即可反推 IV、Gamma、GEX。盤中七因子需使用自動同步取得同時段指數。離頁僅保留本分頁的彙總結果。<a class="accent" href="http://127.0.0.1:8788/spx-test" target="_blank" rel="noopener noreferrer">已啟動本機監控台？開啟自動試算 ↗</a></p>
       <div id="occ-extension" class="personal" hidden>
         <button class="accent" id="occ-auto">自動同步 OCC 與延遲報價</button>
         <p class="note compact">擴充功能直接向 OCC 取得清單與 OI，再向 dxFeed 查詢代碼。啟用後在本分頁回到期權頁即自動開始，每 15 分鐘更新。停止並清除可取消。</p>
@@ -476,7 +485,10 @@ function connectChain(localSource) {
       reading = true;
       nextCheck = Date.now() + delay;
       try {
-        const file = await source(controller.signal);
+        const [file, indices] = await Promise.all([
+          source(controller.signal),
+          direct ? DelayedTest.indices(controller.signal) : null,
+        ]);
         if (current !== version || !zone.isConnected) return;
         if (lastFile && lastFile.lastModified === file.lastModified && lastFile.size === file.size) {
           status.textContent = caption;
@@ -540,6 +552,7 @@ function connectChain(localSource) {
           .join(' · ');
         status.textContent = caption;
         const result = chain.dx ? SpxRisk.analyze(chain, riskRates) : null;
+        if (result && direct) result.summary.indices = indices;
         if (result && localSource) result.summary.local = chain.local ?? null;
         renderChain(zone, chain, result?.series, choose);
         setSummary(result?.summary);

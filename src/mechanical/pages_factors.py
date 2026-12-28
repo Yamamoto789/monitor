@@ -6,10 +6,11 @@ import csv
 import io
 import math
 from bisect import bisect_left
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from statistics import mean
 
 from letf.rebalance import mechanical_rebalance
+from market_calendar import is_us_session, calendar_override
 from market_stats import midrank_ratio
 from mechanical import load_parameters
 from mechanical.pages_pressure import DAYS, SHOCKS
@@ -118,7 +119,56 @@ def sector_scores(
     return momentum["score"], rotation["rotation_summary"]["risk_score"], weak
 
 
-def scores(inputs: dict[str, str], cutoff: date, count: int = DAYS, *, history: list[dict] | None = None) -> list[list]:
+def intraday_inputs(
+    day: date,
+    prices: list[float],
+    vix: list[float],
+    sales: list[float],
+    beta: float,
+    funding: list[str],
+    spreads: list[float],
+    weak: float,
+) -> dict:
+    """Next-session sufficient statistics. No ordered index history or fund assets leave the builder."""
+    session = day + timedelta(days=1)
+    while not is_us_session(session):
+        session += timedelta(days=1)
+    j = bisect_left(funding, session.isoformat()) - 1
+    if (
+        not calendar_override("US_EQUITY", session)["covered"]
+        or j < 252
+        or (session - date.fromisoformat(funding[j])).days > 5
+    ):
+        return {}
+    cta = CONFIG["cta"]
+    windows = []
+    for key, n in cta["horizons"].items():
+        past = prices[-n:]
+        logs = [math.log(b / a) for a, b in zip(past, past[1:])]
+        windows.append([n, sum(logs), sum(x * x for x in logs), cta["weights"][key]])
+    return dict(
+        anchor=day.isoformat(),
+        session=session.isoformat(),
+        windows=windows,
+        k=cta["k"],
+        floor=cta["vol_floor"],
+        weights=WEIGHTS,
+        weak=weak,
+        fundingDay=funding[j],
+        funding=100 * midrank_ratio(spreads[j], spreads[j - 252 : j]),
+        sales=sorted(x / beta for x in sales[-252:]),
+        volatility=sorted(round(x / vix[-1], 8) for x in vix[-252:]),
+    )
+
+
+def scores(
+    inputs: dict[str, str],
+    cutoff: date,
+    count: int = DAYS,
+    *,
+    history: list[dict] | None = None,
+    intraday: dict | None = None,
+) -> list[list]:
     matrix = series(inputs["market"], ("SP500", "VIXCLS"))
     matrix.update(series(inputs["sectors"], SECTORS))
     for ticker in FUNDS:
@@ -196,6 +246,19 @@ def scores(inputs: dict[str, str], cutoff: date, count: int = DAYS, *, history: 
                                 assets={k: matrix[k][d] for k in FUNDS}, funding_day=funding[j],
                                 rebalance=reset(i, base[-1] / base[-2] - 1)))
         if i == len(days) - 1:
+            if intraday is not None and d == cutoff.isoformat():
+                intraday.update(
+                    intraday_inputs(
+                        cutoff,
+                        base,
+                        [matrix["VIXCLS"][x] for x in days[-252:]],
+                        sales,
+                        reset(i + 1, 1.0),
+                        funding,
+                        spreads,
+                        weak,
+                    )
+                )
             for pct in SHOCKS:
                 row.extend(scenario(pct))
         output.append(row)

@@ -196,13 +196,15 @@ const SpxRisk = (() => {
     };
   }
 
-  // Only change the forced-flow component. Never splice this snapshot into daily history.
+  // The optional local, saved model is independent of the browser intraday calculation.
   function aligned(summary, date, now) {
     if (!summary?.eligible || !/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)))
       return false;
     const age = now - summary.time,
       gap = summary.time - settlement(date + ' SPXW');
-    return age >= 0 && age <= 3600000 && gap >= 0 && gap <= 7 * 86400000;
+    return (
+      age >= 0 && age <= 3600000 && gap >= 0 && new Date(summary.time).toISOString().slice(0, 10) === date
+    );
   }
   function adjust({ shock, call, put }, base, old, weight) {
     const share = (100 * put) / (call + put);
@@ -220,20 +222,90 @@ const SpxRisk = (() => {
       return null;
     return adjust(summary.curves[3], base.score, base.forced, base.weight);
   }
-  function overlay(summary, row, now = Date.now()) {
+  function rank(sample, value) {
+    return (sample.reduce((n, x) => n + (x < value ? 1 : x === value ? 0.5 : 0), 0) * 100) / sample.length;
+  }
+
+  // Append one hypothetical close to the n-1 known log returns, as in mechanical.price.
+  function trend(params, ratio) {
+    const r = Math.log(ratio);
+    let signal = 0;
+    for (const [n, sum, squares, weight] of params.windows) {
+      const total = sum + r;
+      const variance = Math.max(0, (squares + r * r) / n - (total / n) ** 2);
+      signal += weight * Math.tanh((params.k * total) / Math.max(params.floor, Math.sqrt(252 * variance)));
+    }
+    return (1 - signal) * 50;
+  }
+
+  function overlay(summary, baseline, now = Date.now()) {
+    const p = baseline?.intraday,
+      row = baseline?.rows?.at(-1);
     if (
       !summary?.eligible ||
-      !Array.isArray(row) ||
-      row.length !== 65 ||
-      !/^\d{4}-\d\d-\d\d$/.test(row[0]) ||
-      !row.slice(1).every((v) => Number.isFinite(v) && v >= 0 && v <= 100)
+      !p ||
+      !row ||
+      baseline.fallback ||
+      p.anchor !== row[0] ||
+      ![p.anchor, p.session, p.fundingDay].every((d) => /^\d{4}-\d\d-\d\d$/.test(d)) ||
+      p.anchor >= p.session ||
+      p.fundingDay >= p.session ||
+      ![p.sales, p.volatility].every(
+        (x) => Array.isArray(x) && x.length === 252 && x.every(Number.isFinite),
+      ) ||
+      !Array.isArray(p.windows) ||
+      p.windows.length !== 3 ||
+      !p.windows.every((w) => Array.isArray(w) && w.length === 4 && w.every(Number.isFinite)) ||
+      !Array.isArray(p.weights) ||
+      p.weights.length !== 7 ||
+      !p.weights.every(Number.isFinite) ||
+      ![p.funding, p.weak, row[5], row[6], row[7]].every((x) => Number.isFinite(x) && x >= 0 && x <= 100)
     )
       return null;
-    if (!aligned(summary, row[0], now)) return null;
-    return summary.curves.map((curve, i) => {
-      const start = 9 + i * 8;
-      return adjust(curve, row[start], row[start + 7], 0.1);
+    const open = settlement(p.session + ' SPX'),
+      close = settlement(p.session + ' SPXW');
+    const session = Date.parse(p.session) / 86400000,
+      previous = Date.parse(p.anchor) / 86400000;
+    const times = [summary.time],
+      ratios = [];
+    for (const name of ['SPX', 'VIX']) {
+      const t = summary.indices?.Trade?.[name],
+        ref = summary.indices?.Summary?.[name];
+      if (
+        t?.eventSymbol !== name ||
+        ref?.eventSymbol !== name ||
+        t.extendedTradingHours ||
+        t.dayId !== session ||
+        ref.dayId !== session ||
+        ref.prevDayId !== previous ||
+        ![t.price, ref.prevDayClosePrice].every((x) => Number.isFinite(x) && x > 0)
+      )
+        return null;
+      times.push(t.time);
+      ratios.push(t.price / ref.prevDayClosePrice);
+    }
+    const skew = Math.max(...times) - Math.min(...times);
+    if (
+      skew > 60000 ||
+      !times.every(
+        (t) => Number.isSafeInteger(t) && open <= t && t <= close && t <= now && now - t <= 1800000,
+      )
+    )
+      return null;
+
+    const vol = rank(p.volatility, Number(ratios[1].toFixed(8)));
+    const scores = summary.curves.map((curve) => {
+      const ratio = ratios[0] * (1 + curve.shock / 100);
+      const cta = trend(p, ratio),
+        etf = ratio < 1 ? rank(p.sales, 1 - ratio) : 0;
+      const forced = (vol + p.weak + etf) / 3;
+      const parts = [cta, etf, p.funding, row[5], row[6], row[7], forced];
+      const base = parts.reduce((sum, x, i) => sum + x * p.weights[i], 0);
+      return { ...adjust(curve, base, forced, p.weights[6]), cta, etf, vol, skew };
     });
+    return scores.every((r) => [r.base, r.score].every((x) => Number.isFinite(x) && x >= 0 && x <= 100))
+      ? scores
+      : null;
   }
   return { settlement, invert, analyze, overlay, local, rateCurve, smile };
 })();
