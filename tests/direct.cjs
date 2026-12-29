@@ -21,6 +21,11 @@ const data = { date: '2026-12-28', count: 10204, series };
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(6000);
     await page.clock.install({ time: new Date('2026-12-28T15:30Z') });
+    const fallback = process.argv.includes('--fallback');
+    if (fallback)
+      await page.addInitScript(() => {
+        window.Worker = undefined;
+      });
     await page.addInitScript(() => {
       window.streams = [];
       window.EventSource = class {
@@ -67,13 +72,22 @@ const data = { date: '2026-12-28', count: 10204, series };
       }
       if (!r.url().startsWith(base)) return route.abort();
       const file = new URL(r.url()).pathname.slice(1) || 'index.html';
+      // Playwright's page clock does not propagate to dedicated workers.
+      if (file === 'pricing.js')
+        return route.fulfill({
+          contentType: 'text/javascript',
+          body:
+            "Date.now = () => Date.parse('2026-12-28T15:30Z');\n" +
+            require('node:fs').readFileSync('docs/pricing.js', 'utf8'),
+        });
       assert.match(file, /^[a-z]+\.(html|js|css|json|svg)$/);
       return route.fulfill({ path: 'docs/' + file });
     });
     const status = (s) => page.locator('#file-status').filter({ hasText: s }).waitFor();
     await page.goto(base + '#options');
-    await status('10,202 / 10,202');
+    await status('有買賣價 10,202 / 10,202');
     assert.equal(requests, 3);
+    assert.equal(page.workers().length, fallback ? 0 : 1);
     await page.clock.runFor(500);
     const push = (bid, clock) =>
       page.evaluate(
@@ -174,23 +188,38 @@ const data = { date: '2026-12-28', count: 10204, series };
         },
       };
     });
-    await page.locator('#contracts').setInputFiles({
-      name: 'test.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(
-        JSON.stringify({
-          source: 'licensed-spx-v1',
-          timestamp: new Date(time).toISOString(),
-          indices,
-          coverage: { requested: 12, received: 12, priced: 12, valid: 12 },
-          data: { symbol: 'SPX', options },
-        }),
-      ),
-    });
+    await page.evaluate(
+      (snapshot) => {
+        const file = new File([JSON.stringify(snapshot)], 'test.json');
+        window.showOpenFilePicker = async () => [
+          {
+            getFile: async () => {
+              if (window.offline) throw Error('offline');
+              return file;
+            },
+          },
+        ];
+      },
+      {
+        source: 'licensed-spx-v1',
+        timestamp: new Date(time).toISOString(),
+        indices,
+        coverage: { requested: 12, received: 12, priced: 12, valid: 12 },
+        data: { symbol: 'SPX', options },
+      },
+    );
+    await page.click('#watch');
     await status('授權鏈');
     await page.locator('#alignment').filter({ hasText: '授權快照' }).waitFor();
     assert.match(await page.locator('#quote-age').innerText(), /SPX .*VIX/);
-    await page.clock.runFor(49000);
+    await page.evaluate(() => (window.offline = true));
+    await page.clock.runFor(2001);
+    await status('更新失敗');
+    assert.equal(await page.locator('#alignment').count(), 0);
+    await page.evaluate(() => (window.offline = false));
+    await page.clock.runFor(2001);
+    await page.locator('#alignment').waitFor();
+    await page.clock.runFor(45000);
     assert.equal(await page.locator('#alignment').count(), 0);
     assert.match(await page.locator('#chain-risk').innerText(), /超過 60 秒/);
     assert.equal(round, 6);

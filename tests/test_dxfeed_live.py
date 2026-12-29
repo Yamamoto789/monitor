@@ -68,6 +68,36 @@ class LiveFeedTests(unittest.TestCase):
         self.assertEqual(self.feed._events.call_count, 4)
         dx.occ.fetch_series.assert_called_once()
 
+    def test_pricing_checks_coverage_and_age_after_computation(self):
+        self.report["series"] = [
+            dict(root=root, expiration="2027-01-15", rights="CP", strike=k, call_oi=7, put_oi=5)
+            for root in ("SPX", "SPXW") for k in (6999, 7000, 7001)
+        ]
+        def paired_quotes(names, types):
+            data = self.respond(names, types)
+            for name, event in data.get("Quote", {}).items():
+                shift = 7000 - int(name.split("C")[-1]) if "C" in name else 0
+                event.update(bidPrice=4.9 + shift, askPrice=5.1 + shift)
+            return data
+
+        self.feed._events.side_effect = paired_quotes
+        snapshot = self.feed.snapshot()
+        report = dx.verify_pricing(snapshot)
+        self.assertEqual(report["oi_coverage"], 1)
+        self.assertEqual(report["used"], 12)
+        self.assertEqual(report["age_ms"]["VIX"], 5000)
+        dx.datetime.now.return_value = NOW.replace(minute=31)
+        with self.assertRaisesRegex(dx.ChainError, "60 秒"):
+            dx.verify_pricing(snapshot)
+        dx.datetime.now.return_value = NOW
+        for row in snapshot["data"]["options"]:
+            row["open_interest"] = 0
+        with self.assertRaisesRegex(dx.ChainError, "OI"):
+            dx.verify_pricing(snapshot)
+        snapshot["data"]["options"][0]["open_interest"] = None
+        with self.assertRaisesRegex(dx.ChainError, "未平倉量"):
+            dx.validate(snapshot, self.payload, NOW)
+
     def test_one_delayed_side_despite_current_chain_timestamp(self):
         self.delay[".SPXW270115P7000"] = 900000
         with self.assertRaisesRegex(dx.ChainError, "60 秒"):

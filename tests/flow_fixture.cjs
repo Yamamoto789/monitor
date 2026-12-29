@@ -8,5 +8,13 @@ module.exports = {
     { scenario_pct: 0, conditional_pre_dealer_risk: 13.4 },
     { scenario_pct: -2, conditional_pre_dealer_risk: 72.4 },
   ],
-  momentum_rotation: { securities: { NVDA: { symbol: 'NVDA', lifecycle: 'Mature' } } },
+  momentum_rotation: {
+    as_of: '2026-12-28',
+    market_benchmark: 'SPY',
+    methodology: { formulae: [{ id: 'raw_3m', expression: 'Raw3M = P_t / P_(t-63) - 1' }] },
+    securities: {
+      NVDA: { symbol: 'NVDA', lifecycle: 'Mature' },
+      AMD: { symbol: 'AMD', lifecycle: 'Early', market_relative_strength_3m: 0.15 },
+    },
+  },
 };

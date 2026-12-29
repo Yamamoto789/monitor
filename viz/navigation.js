@@ -22,14 +22,20 @@ function directoryEntries(tab) {
   const entries = [];
   const articles = $(tab)?.querySelectorAll(':scope > .grid > article') || [];
   articles.forEach((element, index) => {
-    if (!element || element.hidden) return;
+    if (
+      !element ||
+      element.hidden ||
+      !element.getClientRects().length ||
+      getComputedStyle(element).visibility === 'hidden'
+    )
+      return;
     const label = directoryText(element);
     if (!label || entries.some((item) => item.label === label)) return;
     if (!element.id) element.id = `directory-${tab}-${index + 1}`;
     element.dataset.directoryAnchor = 'true';
     entries.push({ id: element.id, label });
   });
-  return entries.slice(0, 12);
+  return entries;
 }
 
 function setDirectoryOpen(open) {
@@ -49,9 +55,9 @@ function renderDirectory() {
   const active = document.querySelector('nav button[aria-selected="true"]')?.getAttribute('data-tab');
   const tab = DIRECTORY_TABS[active] || DIRECTORY_TABS.leverage;
   const entries = directoryEntries(tab.id);
-  const filtered = entries.filter(
-    (item) => !directoryQuery || item.label.toLowerCase().includes(directoryQuery.toLowerCase()),
-  );
+  const filtered = entries
+    .filter((item) => !directoryQuery || item.label.toLowerCase().includes(directoryQuery.toLowerCase()))
+    .slice(0, 12);
   const children = filtered
     .map(
       (item) =>
@@ -92,6 +98,7 @@ function activateDashboardTab(tab, { updateUrl = true } = {}) {
   htmlNodes('nav button').forEach((node) => node.setAttribute('aria-selected', String(node === button)));
   htmlNodes('.dashboard-content > section').forEach((section) => (section.hidden = section.id !== tab));
   renderDirectory();
+  document.dispatchEvent(new Event('monitor-tab'));
   if (window.scrollY > navTop) window.scrollTo({ top: navTop, behavior: 'instant' });
   setDirectoryOpen(false);
   if (updateUrl) {

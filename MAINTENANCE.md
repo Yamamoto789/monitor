@@ -75,6 +75,29 @@ Monitor 使用 Python 3.10 以上的標準庫與瀏覽器原生 ES 模組。啟�
 - Yahoo 使用 `BRK-B`、`BRK-A`，程式內維持 `BRK.B`、`BRK.A`。動能成分必須涵蓋 SPY 最近 254 個觀測日，缺少日期時會列出被排除的標的。市場廣度另用最近 50 個觀測日對齊。這些股票池以現有研究名單計算，無法重建歷史指數成分。
 - FINRA 月報缺少精確發布時間時，歷史估計為月末後 30 天的美東日終。若程式更早讀到已結束月份的官方工作簿，會以此次實際取得的時間作為可見上限，標示 `OBSERVED_AT_FETCH`，不推定更早的發布時間。
 
+### 候選版後的維護驗收
+
+- 本機輪動引擎的 `as_of` 會先截斷價格歷史，再以實際基準觀測日篩選名單。起日 `effective_date` 包含當天，迄日 `end_date` 不含當天。板塊按基準、半導體按股票代碼各自取當時最新有效版本。名單未生效時回傳 `NO_EFFECTIVE_SAMPLE`。板塊另列 `members_observed`、`members_expected` 與 `breadth_scope`，沒有可觀測成分時廣度為空。只修正新計算的時點選擇，沒有改寫歷史紀錄。
+- `tests/monitor_ui.js` 模擬前景恢復、同時切頁和更新失敗。ETF 資料檢查間隔為 5 分鐘，韓國資料為 10 分鐘，機械資金流、部位、美國結構及宏觀為 30 分鐘，美國槓桿序列為 60 分鐘。失敗後 30 秒起可重試。這些是切頁或恢復前景時的檢查期限，來源本身依各自發布時間更新。
+- `tests/monitor_layout.cjs` 驗證第 13 項的搜尋與定位、重複和隱藏項排除、鍵盤選取與重繪焦點、公式及市場基準，另以 390px 寬度放大動能區至 200%。
+
+#### 全鏈效能測試
+
+執行 `node tests/chain_performance.cjs`，需本機 Chrome 和 `playwright-core`。測試只在回環介面提供 30 個到期系列、30,000 份合成合約，來源事件固定落後 900 秒。對照組在主執行緒經 JSON、Blob 和文字轉換，更新版使用 [Web Worker](docs/pricing.js)。兩條路徑都使用同一套報價驗證與定價函式，測試逐輪核對整鏈、IV、Gamma、GEX 及情境結果的摘要雜湊。
+
+2026-12-30 單次測量如下。時間單位為毫秒，總時間含本機網路與執行緒間傳遞，止於取得結果。解析欄只計全鏈轉換，舊流程另含 Blob 往返。互動欄從送出點擊到確認按鈕事件執行，列出該輪最大值。手機模擬採 390px 視窗及 Chrome 主執行緒四倍 CPU 節流，背景執行緒未必受相同比例限制。
+
+| 環境 | 階段 | 資料請求 | HTTP 回應位元組 | 新版解析 | 新版定價 | 總時間 舊 → 新 | 最慢點擊 舊 → 新 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 桌面 | 首輪 | 10 | 501,532 | 42 | 63 | 229 → 222 | 95 → 52 |
+| 桌面 | 只更新報價 | 10 | 302,610 | 39 | 55 | 170 → 183 | 95 → 26 |
+| 桌面 | 重抓 OI | 10 | 501,532 | 52 | 63 | 190 → 212 | 87 → 33 |
+| 手機模擬 | 首輪 | 10 | 501,532 | 42 | 64 | 724 → 287 | 402 → 84 |
+| 手機模擬 | 只更新報價 | 10 | 302,610 | 42 | 55 | 649 → 244 | 373 → 68 |
+| 手機模擬 | 重抓 OI | 10 | 501,532 | 53 | 65 | 755 → 275 | 467 → 68 |
+
+固定樣本的預算為 10 個資料請求，最多 8 批期權，暖啟動不重取 OI。合約與可定價數均須達 30,000，互動延遲以 100 毫秒為觀察目標。流量計入回環 HTTP 回應標頭及 gzip 內容，不含請求、靜態檔、TLS 或選定履約價串流。合成報價容易壓縮，無法推算真實電信流量。新版在桌面兩輪總時間稍長，改善集中在操作回應。相同頻率的單輪報價量未縮小，慢速連線預設將每小時排定檢查從 120 輪降至 12 輪。
+
 ## 啟動
 
 使用 Python 3.10 或以上版本，在本資料夾執行
@@ -142,7 +165,7 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 
 [合約索引建置器](scripts/build_series.py)下載 [Cboe C1 All Series 參照檔](https://cdn.cboe.com/resources/release_notes/2024/Cboe-Updates-Options-Symbol-Reference-and-Equities-Symbols-Traded-File-URLs.pdf)，按 Last-Modified 的紐約日期標示版本。檢查 SPX 與 SPXW、到期日、重複與缺邊後，將兩側共同的千分之一點整數履約價寫入 Pages 的 series.json。下載或驗證失敗時沿用上次部署的索引，保留原日期。超過六個日曆日則停用該索引，其他面板仍可用。
 
-[瀏覽器連線](docs/delayed.js)在期權頁自動啟動。排除已結算系列後直接向 dxFeed 測試端點查詢 Quote 和 Summary.openInterest。每批最多 4,000 個合約代碼，同時最多三批。前景預設每 30 秒重讀索引與買賣價，省流量模式為五分鐘。OI 在目前連線內沿用至多 15 分鐘，目錄日期、合約集合或紐約日改變時重新查詢。缺漏或無效資料補查一次，仍缺少時保留上一輪，目錄日期或最新報價時間倒退也不替換。手動 OCC 檔與擴充功能模式使用 OCC 的 OI，只查 Quote。切換資料源或離頁時取消。原始 OI 與報價不會隨 Pages 發布。使用 `node tests/direct.cjs` 離線測試計時與失敗路徑，`node tests/personal.cjs --direct --online` 驗證無擴充功能的正式站。
+[瀏覽器連線](docs/delayed.js)在期權頁自動啟動。排除已結算系列後直接向 dxFeed 測試端點查詢 Quote 和 Summary.openInterest。每批最多 4,000 個合約代碼，同時最多三批。前景預設每 30 秒重讀索引與買賣價，省流量模式或瀏覽器回報慢速連線（slow-2g、2g、3g）時為五分鐘。OI 在目前連線內沿用至多 15 分鐘，目錄日期、合約集合或紐約日改變時重新查詢。缺漏或無效資料補查一次，仍缺少時保留上一輪，目錄日期或最新報價時間倒退也不替換。手動 OCC 檔與擴充功能模式使用 OCC 的 OI，只查 Quote。切換資料源或離頁時取消。原始 OI 與報價不會隨 Pages 發布。使用 `node tests/direct.cjs` 離線測試計時與失敗路徑，`node tests/personal.cjs --direct --online` 驗證無擴充功能的正式站。
 
 [單一履約價串流](docs/focus.js)透過 EventSource 直接向 dxFeed 示範服務訂閱兩份 Quote。限制每分鐘啟動八次，隱藏、切頁或清除時關閉，錯誤時 30 秒後重連。不接收倒退時間，時間戳取各合約較舊一側。串流和全鏈分開，兩者的行情都有來源延遲。`node tests/personal.cjs --direct --online --follow` 會等待下一輪真實報價，適合在活躍交易時段驗收。
 
@@ -151,6 +174,8 @@ Monitor 的 Option 連結明確指向 <http://127.0.0.1:8787/options>；它需�
 授權鏈可另附同一來源的 `indices`。依 [dxFeed REST](https://kb.dxfeed.com/en/market-data-api/data-access-solutions/rest.html) 結構，`indices.Trade` 和 `indices.Summary` 均以 `SPX`、`VIX` 為鍵。兩者都需 `eventSymbol` 與 `dayId`，Trade 另需 `price`、`time`（Unix 毫秒），Summary 另需 `prevDayId`、`prevDayClosePrice`。交易日編號為交易日日期與 1970-01-01 相隔的日數。缺任何一項、交易日不符或時間逾限時不做盤中合併。要持續提供 60 秒內的快照，需依授權調整來源與公開端兩邊的更新週期並預留傳輸時間，公開端預設 900 秒不適用。
 
 [個人取價器](src/data_sources/dxfeed_live.py)僅連接供應商指定的 `*.dxfeed.com` 正式主機，固定使用 HTTPS POST 到 `/webservice/rest/events.json`，以 [Bearer 標頭](https://kb.dxfeed.com/en/data-services/real-time-and-delayed-services/token-based-authorization/establishing-connection.html)驗證，不接受重新導向。需要對應 REST 服務、SPX／SPXW 逐約即時買賣價和兩項指數的權限。盤中每輪重新取得所有報價及兩項指數，OCC 清單與 OI 最多沿用 15 分鐘。所有合約必須有買賣價，且兩個根代碼各自至少有一份 Call 和一份 Put 的正買價與賣價均在最近 60 秒內。只保存通過驗證的欄位。失敗時不切換為測試行情。此取價器與 GitHub 歷史收集分開，個人授權不代表可以轉發給訪客。
+
+授權模式加上 `--verify` 時，另用 Node.js 執行與瀏覽器相同的定價器，以內建 4.5% 折現代理檢查報價可用性。定價後重算 SPX、VIX、全鏈和四組可定價買賣權的事件年齡，須仍在 60 秒內。可定價 OI 至少要占 50%。任一項失敗都不覆寫已驗證檔案。追蹤授權檔案時，讀取失敗會立即撤下評分，檔案停止更新則由最早到期的必要事件撤分。正式取價與公開轉發權限仍待外部驗證。
 
 #### 自動連線測試
 

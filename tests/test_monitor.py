@@ -215,10 +215,47 @@ class MechanicalTests(unittest.TestCase):
         universe = json.loads((ROOT / "config/momentum_rotation_universes.json").read_text())
         params = json.loads((ROOT / "config/mechanical_flow_params.json").read_text())
         histories = {name: history(rate) for name, rate in
-                     {"SPY": 0, "SOXX": -.1, "XLK": .1, "NVDA": .02}.items()}
+                     {"SPY": 0, "SPX": .3, "SOXX": -.1, "XLK": .1, "NVDA": .02}.items()}
         rotation = build_rotation_engine(histories, universe, params["momentum"]["lifecycle"])
-        self.assertGreater(rotation["semiconductor_rotation"][0]["rs_vs_soxx"], 0)
+        category = rotation["semiconductor_rotation"][0]
+        self.assertGreater(category["rs_vs_soxx"], 0)
+        self.assertEqual(category["market_benchmark"], "SPY")
+        self.assertGreater(category["rs_vs_market"], 0)
+        self.assertEqual(category["rs_vs_spx"], category["rs_vs_market"])
+        self.assertTrue(rotation["methodology"]["formulae"])
         self.assertLess(rotation["securities"]["NVDA"]["sector_relative_strength_3m"], 0)
+
+    def test_effective_rotation_constituents(self):
+        days = [str(date(2025, 1, 1) + timedelta(days=i)) for i in range(260)]
+        histories = {symbol: {day: {"close": 100 + i + math.sin(i), "volume": 100}
+                              for i, day in enumerate(days)} for symbol in ("SPY", "XLK", "XLE", "NVDA", "SOXX")}
+        universe = json.loads((ROOT / "config/momentum_rotation_universes.json").read_text())
+        config = json.loads((ROOT / "config/mechanical_flow_params.json").read_text())["momentum"]["lifecycle"]
+        chip = next(row for row in universe["semiconductor_classifications"] if row["ticker"] == "NVDA")
+        chip["effective_date"] = days[-2]
+        for day in days[-3:]:
+            result = build_rotation_engine(histories, universe, config, as_of=day)
+            self.assertEqual(result["as_of"], day)
+            self.assertEqual(result["securities"]["NVDA"]["sector"], "Technology")
+            self.assertEqual(bool(result["semiconductor_rotation"]), day >= days[-2])
+            energy = next(row for row in result["sector_rotation"] if row["benchmark"] == "XLE")
+            self.assertIsNone(energy["breadth"])
+            self.assertEqual(energy["members_observed"], 0)
+        universe["effective_date"] = days[-2]
+        before = build_rotation_engine(histories, universe, config, as_of=days[-3])
+        self.assertEqual(before["membership_scope"], "NO_EFFECTIVE_SAMPLE")
+        self.assertFalse(before["securities"])
+        universe["semiconductor_classifications"].append({**chip, "category": "New", "effective_date": days[-1]})
+        universe["sectors"].append({
+            "name": "Technology", "benchmark": "XLK", "tickers": [], "effective_date": days[-1],
+        })
+        result = build_rotation_engine(histories, universe, config)
+        self.assertEqual([r["category"] for r in result["semiconductor_rotation"]], ["New"])
+        self.assertEqual(result["securities"]["NVDA"]["sector"], "Semiconductors")
+        self.assertEqual(len([s for s in result["sector_rotation"] if s["benchmark"] == "XLK"]), 1)
+        universe["semiconductor_classifications"][-1]["end_date"] = days[-1]
+        chip["end_date"] = days[-1]
+        self.assertNotIn("NVDA", build_rotation_engine(histories, universe, config)["securities"])
 
     def test_buy_rebalance_does_not_create_sell_pressure(self):
         current = {"status": "AVAILABLE", "historical_percentile": 98, "sell_pressure_percentile": 0}

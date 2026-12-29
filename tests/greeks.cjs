@@ -98,6 +98,14 @@ for (const eventSymbol of ['SPX', 'VIX']) {
 }
 const live = { ...summary, indices };
 const licensed = risk.analyze({ ...input, licensed: true, indices }).summary;
+assert.equal(risk.overlay(licensed, baseline, time + 30000).length, 7);
+assert.equal(risk.overlay(licensed, baseline, time + 900000), null);
+const aging = structuredClone(input);
+for (const pair of aging.groups.get('2027-01-15 SPXW').values()) pair[11] -= 45000;
+const agingSummary = risk.analyze({ ...aging, licensed: true, indices }).summary;
+assert.equal(risk.expiresAt(agingSummary), time + 15000);
+assert.equal(risk.overlay(agingSummary, baseline, time + 15000).length, 7);
+assert.equal(risk.overlay(agingSummary, baseline, time + 15001), null);
 assert.equal(risk.overlay(licensed, baseline, time + 60000).length, 7);
 assert.equal(risk.overlay(licensed, baseline, time + 60001), null);
 assert.equal(risk.overlay(live, baseline, time + 900000).length, 7);

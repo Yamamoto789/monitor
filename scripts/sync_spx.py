@@ -42,6 +42,8 @@ def sync(mode: str, verify: bool, feed: dxfeed_live.LiveFeed | None = None) -> N
         if feed is None:
             raise spx_chain.ChainError("缺少 dxFeed 授權連線")
         result = feed.snapshot()
+        if verify:
+            print(json.dumps(dxfeed_live.verify_pricing(result)), flush=True)
     elif mode == "dx-demo":
         result = dxfeed_demo.fetch_chain(strict=verify)
     elif mode == "inventory":
@@ -76,7 +78,7 @@ def main() -> int:
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="ThetaData 核對同日報價清單，dx-demo 要求 OCC 每份合約均有買賣價（含零買價）",
+        help="dx-live 另核對定價、OI 覆蓋與事件年齡，ThetaData 核對同日報價清單，dx-demo 要求 OCC 每份合約均有買賣價（含零買價）",
     )
     parser.add_argument("--watch", action="store_true", help="持續更新，Ctrl+C 停止")
     args = parser.parse_args()

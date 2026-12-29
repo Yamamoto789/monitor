@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence, Iterable
 import math
+from datetime import date
 from statistics import mean
 
 from mechanical.metrics import percentile, zscore
@@ -222,17 +223,63 @@ def momentum_transition_event(current: dict, previous: dict | None) -> dict:
     return record
 
 
-def build_rotation_engine(histories: dict[str, dict], universe: dict, config: dict) -> dict:
+def _eligible_version(record: dict, session: date, default: str = "") -> bool:
+    """Use inclusive starts and exclusive ends. Undated or malformed records cannot verify membership."""
+    try:
+        start = date.fromisoformat(record.get("effective_date", default))
+        end = date.fromisoformat(record.get("end_date", "9999-12-31"))
+    except (TypeError, ValueError):
+        return False
+    return start <= session < end
+
+
+def build_rotation_engine(
+    histories: dict[str, dict], universe: dict, config: dict, *, as_of: str | None = None
+) -> dict:
     market_symbol = universe["market_benchmark"]
+    if as_of is not None:
+        cutoff = date.fromisoformat(as_of).isoformat()
+        histories = {
+            symbol: {day: bar for day, bar in history.items() if day <= cutoff}
+            for symbol, history in histories.items()
+        }
     market = histories.get(market_symbol)
     if not market:
         return {"status": "UNAVAILABLE", "reason": f"{market_symbol} history missing"}
-    securities, sector_rows = {}, []
-    ticker_sector = {ticker: sector for sector in universe["sectors"] for ticker in sector["tickers"]}
-    semiconductor_tickers = {row["ticker"] for row in universe["semiconductor_classifications"]}
-    benchmarks = {sector["benchmark"] for sector in universe["sectors"]}
-    universe_symbols = set(ticker_sector) | benchmarks | semiconductor_tickers
     latest = max(market)
+    session = date.fromisoformat(latest)
+    if not _eligible_version(universe, session):
+        return {
+            "status": "UNAVAILABLE",
+            "reason": "No research universe effective for the observed market session",
+            "membership_scope": "NO_EFFECTIVE_SAMPLE",
+            "as_of": latest,
+            "market_benchmark": market_symbol,
+            "securities": {},
+            "sector_rotation": [],
+            "semiconductor_rotation": [],
+        }
+    sectors_by_benchmark: dict[str, dict] = {}
+    default = universe["effective_date"]
+    for sector in universe["sectors"]:
+        if _eligible_version(sector, session, default):
+            prior = sectors_by_benchmark.get(sector["benchmark"])
+            if not prior or sector.get("effective_date", default) > prior.get("effective_date", default):
+                sectors_by_benchmark[sector["benchmark"]] = sector
+    sectors = list(sectors_by_benchmark.values())
+    # A later change in one taxonomy must not change membership in another.
+    by_ticker: dict[str, dict] = {}
+    for row in universe["semiconductor_classifications"]:
+        if _eligible_version(row, session):
+            previous = by_ticker.get(row["ticker"])
+            if not previous or row["effective_date"] > previous["effective_date"]:
+                by_ticker[row["ticker"]] = row
+    classifications = list(by_ticker.values())
+    securities, sector_rows = {}, []
+    ticker_sector = {ticker: sector for sector in sectors for ticker in sector["tickers"]}
+    semiconductor_tickers = set(by_ticker)
+    benchmarks = {sector["benchmark"] for sector in sectors}
+    universe_symbols = set(ticker_sector) | benchmarks | semiconductor_tickers
     for symbol, history in histories.items():
         if symbol == market_symbol or symbol not in universe_symbols:
             continue
@@ -269,7 +316,7 @@ def build_rotation_engine(histories: dict[str, dict], universe: dict, config: di
             "securities": {},
             "as_of": None,
         }
-    for sector in universe["sectors"]:
+    for sector in sectors:
         benchmark = securities.get(sector["benchmark"])
         constituents = [securities.get(ticker) for ticker in sector["tickers"]]
         if not benchmark:
@@ -282,6 +329,10 @@ def build_rotation_engine(histories: dict[str, dict], universe: dict, config: di
                 "momentum_12m": benchmark["momentum_12m_z"],
                 "acceleration": benchmark["acceleration"],
                 "market_relative_strength": benchmark["market_relative_strength_3m"],
+                "strength_source": "BENCHMARK",
+                "breadth_scope": "RESEARCH_SAMPLE" if any(constituents) else "UNAVAILABLE",
+                "members_observed": sum(member is not None for member in constituents),
+                "members_expected": len(constituents),
                 "breadth": _breadth(constituents),
                 "volume_confirmation": benchmark["volume_confirmation"],
                 "momentum_percentile": benchmark["momentum_3m_percentile"],
@@ -293,13 +344,13 @@ def build_rotation_engine(histories: dict[str, dict], universe: dict, config: di
         row["ranking"] = rank
         row["ranking_change_1m"] = None  # requires a saved PIT snapshot; never inferred from today's ranking.
 
-    classifications = universe["semiconductor_classifications"]
     category_rows = []
     for category in dict.fromkeys(row["category"] for row in classifications):
         members = [row for row in classifications if row["category"] == category]
         metrics = [item for row in members if (item := securities.get(row["ticker"]))]
         if not metrics:
             continue
+        market_rs = mean(row["market_relative_strength_3m"] for row in metrics)
         category_rows.append(
             {
                 "category": category,
@@ -308,7 +359,10 @@ def build_rotation_engine(histories: dict[str, dict], universe: dict, config: di
                 "momentum_12m": mean(row["momentum_12m_z"] for row in metrics),
                 "acceleration": mean(row["acceleration"] for row in metrics),
                 "rs_vs_soxx": _mean_available(row.get("soxx_relative_strength_3m") for row in metrics),
-                "rs_vs_spx": mean(row["market_relative_strength_3m"] for row in metrics),
+                "market_benchmark": market_symbol,
+                "rs_vs_market": market_rs,
+                "rs_vs_spx": market_rs,  # Legacy alias, irrespective of the configured benchmark.
+                "members_expected": len(members),
                 "breadth": _breadth(metrics),
                 "volume_expansion": _mean_available(row["volume_expansion"] for row in metrics),
                 "lifecycle": max(
@@ -327,7 +381,7 @@ def build_rotation_engine(histories: dict[str, dict], universe: dict, config: di
                 "classification_source": sorted(set(row["source"] for row in members)),
             }
         )
-    category_rows.sort(key=lambda row: (row["momentum_3m"], row["rs_vs_spx"]), reverse=True)
+    category_rows.sort(key=lambda row: (row["momentum_3m"], row["rs_vs_market"]), reverse=True)
     for rank, row in enumerate(category_rows, 1):
         row["ranking"] = rank
     stressed = [
@@ -339,6 +393,7 @@ def build_rotation_engine(histories: dict[str, dict], universe: dict, config: di
         "status": "AVAILABLE",
         "as_of": latest,
         "market_benchmark": market_symbol,
+        "membership_scope": "RESEARCH_SAMPLE",
         "label": "Leadership Rotation",
         "not_capital_flow": True,
         "methodology": {

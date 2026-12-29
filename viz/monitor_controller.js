@@ -1,8 +1,9 @@
+import { flowCopy } from './language.js';
 import { dashboard } from './state.js';
 import { renderPositioning } from './positioning.js';
 import { renderDirectory } from './navigation.js';
 import { dataDiagnosticsPanel, renderMacroLiquidity } from './macro.js';
-import { $, esc, errorMessage } from './elements.js';
+import { $, errorMessage } from './elements.js';
 import { renderMomentumRoot } from './momentum.js';
 
 /** @type {Promise<import("./state.js").Payload | null> | null} */
@@ -33,24 +34,55 @@ function renderMacroRoot() {
 }
 
 async function monitorJson(path) {
-  const response = await fetch(path);
+  const response = await fetch(path, { cache: 'no-store' });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid API response');
   return data;
 }
 
+// Match the server's per-feed lifetimes. A failed request cannot renew a previous score.
+const checks = new Map();
+function due(key, force) {
+  const check = checks.get(key);
+  return force || !check || Date.now() < check.at || Date.now() >= check.until;
+}
+
+async function refreshFeed(key, path, seconds) {
+  let data;
+  try {
+    data = await monitorJson(path);
+  } catch (error) {
+    data = { status: 'UNAVAILABLE', reason: errorMessage(error) };
+  }
+  const at = Date.now();
+  const failed = data.stale_fallback || ['UNAVAILABLE', 'DEGRADED_STALE_FALLBACK'].includes(data.status);
+  const last = failed
+    ? checks.get(key)?.last || data.as_of || data.timestamp || '—'
+    : data.as_of || data.timestamp || data.generated_at || new Date(at).toISOString();
+  checks.set(key, { at, last, failed, until: at + 1000 * (failed ? 30 : seconds) });
+  const warnings = $('feed-warnings');
+  if (warnings) {
+    const messages = [];
+    for (const [name, check] of checks) {
+      if (check.failed)
+        messages.push(
+          `${name} · ${flowCopy('更新失敗，上次資料或接收時間', 'Update failed, last observation or receipt')} ${check.last}`,
+        );
+    }
+    warnings.textContent = messages.join(' / ');
+    warnings.hidden = !messages.length;
+  }
+  return data;
+}
+
 function loadMechanicalFlow(force = false) {
   if (flowRequest) return flowRequest;
-  if (dashboard.positioning && !force) {
-    renderLeverageRoot();
-    return Promise.resolve(dashboard.positioning);
-  }
   if (!$('leverage')) return Promise.resolve(null);
   const market = 'US_EQUITY',
     symbol = 'SPX';
   dashboard.leverageViewMarket ||= market;
-  dashboard.positioning = {
+  dashboard.positioning ??= {
     market,
     symbol,
     status: 'LOADING',
@@ -58,34 +90,52 @@ function loadMechanicalFlow(force = false) {
     source_coverage: { sources: [] },
   };
   const query = new URLSearchParams({ market, symbol });
-  /** @type {Array<[string, (data: object) => void]>} */
+  /** @type {Array<[string, string, number, (data: object) => void]>} */
   const jobs = [
     [
+      'Mechanical',
       '/api/options/mechanical-flow?symbol=SPX' + (force ? '&refresh=sync' : ''),
+      1800,
       (data) => (dashboard.mechanicalFlow = data),
     ],
     [
+      'Positioning',
       `/api/options/positioning?${query}`,
-      (data) => (dashboard.positioning = { ...dashboard.positioning, ...data }),
+      1800,
+      (data) => (dashboard.positioning = { market, symbol, ...data }),
     ],
-    [`/api/options/leverage-series?${query}`, (data) => (dashboard.usLeverageSeries = data)],
-    [`/api/market-structure/summary?${query}`, (data) => (dashboard.marketStructure = data)],
-    ['/api/v1/leverage/single-stock-etf', (data) => (dashboard.singleStockLeverage = data)],
-    ['/api/v1/leverage/health', (data) => (dashboard.leverageHealth = data)],
-    ['/api/options/leverage-series?market=KR_EQUITY', (data) => (dashboard.leverageSeries = data)],
     [
+      'US leverage',
+      `/api/options/leverage-series?${query}`,
+      3600,
+      (data) => (dashboard.usLeverageSeries = data),
+    ],
+    [
+      'US structure',
+      `/api/market-structure/summary?${query}`,
+      1800,
+      (data) => (dashboard.marketStructure = data),
+    ],
+    ['ETF', '/api/v1/leverage/single-stock-etf', 300, (data) => (dashboard.singleStockLeverage = data)],
+    ['ETF health', '/api/v1/leverage/health', 300, (data) => (dashboard.leverageHealth = data)],
+    [
+      'KR leverage',
+      '/api/options/leverage-series?market=KR_EQUITY',
+      600,
+      (data) => (dashboard.leverageSeries = data),
+    ],
+    [
+      'KR structure',
       '/api/market-structure/summary?market=KR_EQUITY&symbol=KOSPI',
+      600,
       (data) => (dashboard.krMarketStructure = data),
     ],
   ];
+  const expired = jobs.filter(([key]) => due(key, force));
+  if (!expired.length) return Promise.resolve(dashboard.positioning);
   flowRequest = Promise.all(
-    jobs.map(async ([path, update]) => {
-      let payload;
-      try {
-        payload = await monitorJson(path);
-      } catch (error) {
-        payload = { status: 'UNAVAILABLE', reason: errorMessage(error) };
-      }
+    expired.map(async ([key, path, seconds, update]) => {
+      const payload = await refreshFeed(key, path, seconds);
       update(payload);
       if (dashboard.macroLiquidity && payload === dashboard.mechanicalFlow) renderMacroRoot();
       await scheduleLeverageRender();
@@ -100,27 +150,14 @@ function loadMechanicalFlow(force = false) {
 
 function loadMacroLiquidity(force = false) {
   if (macroRequest) return macroRequest;
-  if (dashboard.macroLiquidity && !force) {
-    renderMacroRoot();
-    return Promise.resolve(dashboard.macroLiquidity);
-  }
-  macroRequest = monitorJson('/api/options/macro-liquidity')
-    .then(
-      async (data) => {
-        dashboard.macroLiquidity = data;
-        renderMacroRoot();
-        await scheduleLeverageRender();
-        return data;
-      },
-      async (error) => {
-        dashboard.macroLiquidity = null;
-        const host = $('macro');
-        if (host)
-          host.innerHTML = `<div class="errorbox">宏觀資料暫時不可用 · ${esc(errorMessage(error))}</div>`;
-        await scheduleLeverageRender();
-        return null;
-      },
-    )
+  if (!due('Macro', force)) return Promise.resolve(dashboard.macroLiquidity);
+  macroRequest = refreshFeed('Macro', '/api/options/macro-liquidity', 1800)
+    .then(async (data) => {
+      dashboard.macroLiquidity = data;
+      renderMacroRoot();
+      await scheduleLeverageRender();
+      return data;
+    })
     .finally(() => {
       macroRequest = null;
     });

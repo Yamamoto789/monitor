@@ -119,6 +119,8 @@ const SpxRisk = (() => {
 
     const curves = Array.from({ length: 7 }, (_, i) => ({ shock: i - 3, call: 0, put: 0 }));
     const series = new Map();
+    // Each licensed root needs both rights. Use the newest usable pair for each, then the oldest of those four.
+    const evidence = new Map();
     let totalOI = 0,
       usedOI = 0,
       used = 0;
@@ -152,6 +154,11 @@ const SpxRisk = (() => {
           const sign = side === 0 ? 1 : -1;
           const greek = invert(mid, f, k, t, discount, sign);
           if (!greek) continue;
+          if (synchronized) {
+            const leg = key.split(' ')[1] + side;
+            const observed = Math.min(pair[10 + side], pair[12 + side]);
+            evidence.set(leg, Math.max(evidence.get(leg) || 0, observed));
+          }
           const v = greek.iv * Math.sqrt(t);
           for (const row of curves) {
             const shifted = f * (1 + row.shock / 100);
@@ -176,6 +183,7 @@ const SpxRisk = (() => {
     const roots = new Set([...series.keys()].map((k) => k.split(' ')[1]));
     const eligible =
       roots.size === 2 &&
+      (!synchronized || evidence.size === 4) &&
       count === priced &&
       coverage >= 0.5 &&
       curves.every((r) => [r.call, r.put].every((v) => Number.isFinite(v) && v > 0));
@@ -184,6 +192,7 @@ const SpxRisk = (() => {
       summary: {
         time,
         synchronized,
+        evidenceTime: synchronized && evidence.size === 4 ? Math.min(...evidence.values()) : undefined,
         indices: synchronized ? indices : undefined,
         rateDate: curve.date,
         surface: [...series]
@@ -244,7 +253,7 @@ const SpxRisk = (() => {
 
   function expiresAt(summary) {
     const stamps = ['SPX', 'VIX'].map((k) => summary.indices?.Trade?.[k]?.time).filter(Number.isSafeInteger);
-    return Math.min(summary.time, ...stamps) + (summary.synchronized ? 60000 : 1800000);
+    return Math.min(summary.time, summary.evidenceTime ?? summary.time, ...stamps) + (summary.synchronized ? 60000 : 1800000);
   }
 
   function overlay(summary, baseline, now = Date.now()) {

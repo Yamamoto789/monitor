@@ -2350,6 +2350,47 @@ code {
 }
 .momentum-leadership {
   margin-top: 18px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.momentum-leadership :is(.sub, .mode-banner, .section-kicker, th, td, .principal-metrics span,
+    .principal-metrics strong, .method-block, .method-block p, .method-block strong, .formula-title, summary, .formula-vars, .formula-expression) {
+  font-size: max(14px, 0.875rem) !important;
+  line-height: 1.5;
+}
+.momentum-leadership .indicator-title {
+  position: relative;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.momentum-leadership .indicator-help {
+  position: static;
+}
+.momentum-leadership .indicator-help::after {
+  max-width: min(250px, 100%);
+  box-sizing: border-box;
+}
+.momentum-leadership .principal-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+}
+.momentum-select {
+  min-height: 40px;
+  padding: 4px 10px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.momentum-select[aria-pressed="true"] {
+  background: var(--blue-soft);
+  font-weight: 700;
+  text-decoration: underline;
+}
+.momentum-select:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
 }
 .scroll-table {
   overflow: auto;

@@ -81,10 +81,13 @@ def validate(chain: dict, payload: dict, now: datetime) -> dict:
     """Require recent two-sided evidence in both roots, plus the two cash indices."""
     ms = int(now.timestamp() * 1000)
     latest = int(round(datetime.fromisoformat(chain["timestamp"]).timestamp() * 1000))
+    rows = chain["data"]["options"]
+    if not rows or any(type(r.get("open_interest")) is not int or r["open_interest"] < 0 for r in rows):
+        raise ChainError("OCC 未平倉量缺漏或無效")
     recent = {
         (r["option"][:-15], r["option"][-9])
-        for r in chain["data"]["options"]
-        if r["bid"] > 0 and ms - min(r["bid_time"], r["ask_time"]) <= MAX_AGE_MS
+        for r in rows
+        if 0 < r["bid"] <= r["ask"] and all(0 <= ms - r[k] <= MAX_AGE_MS for k in ("bid_time", "ask_time"))
     }
     if not 0 <= ms - latest <= MAX_AGE_MS or recent != {(root, side) for root in occ.ROOTS for side in "CP"}:
         raise ChainError("SPX／SPXW 缺少 60 秒內的雙向 Call／Put 報價")
@@ -112,3 +115,23 @@ def validate(chain: dict, payload: dict, now: datetime) -> dict:
             k: ref[k] for k in ("eventSymbol", "dayId", "prevDayId", "prevDayClosePrice")
         }
     return indices
+
+
+def verify_pricing(snapshot: dict) -> dict:
+    """Check a private snapshot with the same pricing and OI gates as the dashboard before writing."""
+    from mechanical.research_store import price
+
+    summary = price(snapshot, [])
+    if not summary.get("synchronized") or not summary.get("eligible") or summary.get("coverage", 0) < 0.5:
+        raise ChainError("授權鏈定價未通過兩系列、雙側曝險或 50% OI 覆蓋門檻")
+    stamps = {
+        "chain": summary["time"],
+        "options": summary["evidenceTime"],
+        "SPX": summary["indices"]["Trade"]["SPX"]["time"],
+        "VIX": summary["indices"]["Trade"]["VIX"]["time"],
+    }
+    ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    ages = {key: ms - stamp for key, stamp in stamps.items()}
+    if not all(0 <= age <= MAX_AGE_MS for age in ages.values()):
+        raise ChainError("定價後行情已超出 60 秒時限")
+    return {"age_ms": ages, "used": summary["used"], "count": summary["count"], "oi_coverage": summary["coverage"]}

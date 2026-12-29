@@ -121,7 +121,7 @@ function mountOptions() {
     </div>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
-      <p class="note compact" id="auto-note">免安裝 · 依 Cboe C1 合約目錄，瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>分批查詢延遲買賣價與未平倉量。行情約延遲 15 分鐘。全鏈預設每 30 秒檢查（省流量模式為 5 分鐘），OI 每 15 分鐘重查，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
+      <p class="note compact" id="auto-note">免安裝 · 依 Cboe C1 合約目錄，瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>分批查詢延遲買賣價與未平倉量。行情約延遲 15 分鐘。全鏈預設每 30 秒檢查（省流量或 2G／3G 連線為 5 分鐘），OI 每 15 分鐘重查，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
       <label class="note">全鏈更新 <select id="pace"><option value="30">每 30 秒</option><option value="60">每分鐘</option><option value="300">每 5 分鐘</option><option value="900">每 15 分鐘</option></select></label>
       <button class="accent" id="start-direct">重新同步全鏈</button>
       <button id="clear-chain" class="accent" hidden>停止並清除</button>
@@ -445,6 +445,12 @@ function jsonChain(snapshot) {
     verified: theta && snapshot.verified === true,
   };
 }
+async function calculateChain(signal, progress, cache, rates) {
+  const snapshot = await DelayedTest.automatic(signal, progress, cache);
+  const chain = jsonChain(snapshot);
+  return { chain, result: SpxRisk.analyze(chain, rates) };
+}
+
 function readChain(text) {
   if (text.trimStart().startsWith('{')) return jsonChain(JSON.parse(text));
   const groups = parseQuotes(text);
@@ -534,10 +540,15 @@ function connectChain(localSource) {
           status.textContent = caption;
           return;
         }
-        if (!file.size || file.size > 48 * 1024 * 1024) throw Error();
-        const text = await file.text();
-        if (current !== version || !zone.isConnected) return;
-        const chain = readChain(text);
+        let chain;
+        if (direct) {
+          chain = file.chain;
+        } else {
+          if (!file.size || file.size > 48 * 1024 * 1024) throw Error();
+          const text = await file.text();
+          if (current !== version || !zone.isConnected) return;
+          chain = readChain(text);
+        }
         const { groups, time, inventory, theta, origin, verified } = chain;
         if (localSource && (!chain.dx || chain.licensed || chain.priced !== chain.count)) throw Error();
         if (
@@ -592,7 +603,7 @@ function connectChain(localSource) {
           .filter(Boolean)
           .join(' · ');
         status.textContent = caption;
-        const result = chain.dx ? SpxRisk.analyze(chain, riskRates) : null;
+        const result = direct ? file.result : chain.dx ? SpxRisk.analyze(chain, riskRates) : null;
         if (result && direct) result.summary.indices = indices;
         if (result && localSource) result.summary.local = chain.local ?? null;
         renderChain(zone, chain, result?.series, choose);
@@ -605,6 +616,11 @@ function connectChain(localSource) {
         if (direct) lastDirectory = chain.directoryDate;
       } catch (error) {
         if (current !== version) return;
+        if (riskSummary?.synchronized) {
+          // Keep the timestamped table, but withdraw the live score on a known disconnect.
+          lastFile = null;
+          setSummary(null);
+        }
         if (direct) {
           const reason =
             error.message === 'C1' ? 'C1 合約目錄過期或無法讀取' : '未取得完整的延遲報價與未平倉量';
@@ -697,20 +713,45 @@ function connectChain(localSource) {
   }
   const defaultNote = $('#auto-note').textContent;
   const pace = $('#pace');
-  if (navigator.connection?.saveData) pace.value = '300';
-  let cache;
+  const network = navigator.connection;
+  if (network?.saveData || ['slow-2g', '2g', '3g'].includes(network?.effectiveType)) pace.value = '300';
+  let worker, cache;
   function directSource(signal) {
     if (!cache) {
       cache = {};
-      signal.addEventListener(
-        'abort',
-        () => {
-          cache = null;
-        },
-        { once: true },
-      );
+      try {
+        worker = new Worker('./pricing.js?v=worker1');
+      } catch {
+        worker = null;
+      }
+      signal.addEventListener('abort', () => {
+        worker?.terminate();
+        worker = cache = null;
+      }, { once: true });
     }
-    return DelayedTest.automatic(signal, progress(signal), cache);
+    const report = progress(signal);
+    if (!worker) return calculateChain(signal, report, cache, riskRates);
+    // connect() allows only one outstanding refresh. Stop both the fetch and computation on exit.
+    return new Promise((resolve, reject) => {
+      const cancel = () => reject(signal.reason);
+      signal.addEventListener('abort', cancel, { once: true });
+      worker.onmessage = ({ data }) => {
+        if (signal.aborted) return;
+        if (data.progress) return report(...data.progress);
+        signal.removeEventListener('abort', cancel);
+        if (data.error) reject(Error(data.error));
+        else resolve(data);
+      };
+      worker.onerror = (event) => {
+        event.preventDefault();
+        if (signal.aborted) return;
+        signal.removeEventListener('abort', cancel);
+        worker.terminate();
+        worker = null;
+        resolve(calculateChain(signal, report, cache, riskRates));
+      };
+      worker.postMessage({ rates: riskRates });
+    });
   }
   function startDirect() {
     cancelAuto();

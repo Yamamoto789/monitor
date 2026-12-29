@@ -37,6 +37,9 @@ async function testDashboard(macroFirst) {
         : [],
   };
   const macro = { innerHTML: '' };
+  const warnings = {};
+  let now = Date.parse('2026-12-28T15:30Z');
+  Date.now = () => now;
   Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null } });
   Object.assign(globalThis, {
     URLSearchParams,
@@ -53,6 +56,7 @@ async function testDashboard(macroFirst) {
       getElementById: (id) =>
         ({
           leverage,
+          'feed-warnings': warnings,
           macro,
           'directory-toggle': toggle,
           'monitor-context-load': contextButton,
@@ -173,6 +177,30 @@ async function testDashboard(macroFirst) {
   pending.get(requests.find((url) => url.includes('forward-options')))({ symbols: {} });
   await options;
   assert.equal(button.disabled, false);
+  const refreshed = [];
+  globalThis.fetch = async (url) => {
+    refreshed.push(url);
+    if (url.includes('macro-liquidity') || url.includes('mechanical-flow')) throw Error('offline');
+    return { ok: true, json: async () => ({ status: 'AVAILABLE' }) };
+  };
+  await listeners['document:monitor-tab']();
+  assert.deepEqual(refreshed, []);
+  now += 1800000;
+  document.hidden = true;
+  await listeners['document:visibilitychange']();
+  assert.deepEqual(refreshed, []);
+  document.hidden = false;
+  await Promise.all([listeners['document:visibilitychange'](), listeners['document:monitor-tab']()]);
+  for (const feed of ['macro-liquidity', 'mechanical-flow'])
+    assert.equal(refreshed.filter((url) => url.includes(feed)).length, 1);
+  assert.ok(!refreshed.some((url) => url.includes('forward-options')));
+  assert.match(warnings.textContent, /2026-12-28T15:30:00/);
+  assert.doesNotMatch(leverage.html, /flow-score [^>]+>51\.8/);
+  assert.doesNotMatch(macro.innerHTML, /flow-score [^>]+>60/);
+  refreshed.length = 0;
+  now += 30000;
+  await loadMacroSections();
+  assert.equal(refreshed.length, 2);
   globalThis.fetch = () => Promise.reject('offline');
   await loadMomentumOptions({ currentTarget: button });
   assert.match(button.textContent, /offline/);

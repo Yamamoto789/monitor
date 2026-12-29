@@ -28,7 +28,7 @@ function renderMomentumDetail(row, forward, rotation, agent) {
         <div class="principal-metrics">
           <span>Regime <strong>${esc(row?.lifecycle || 'UNAVAILABLE')}</strong></span
           ><span>Acceleration <strong>${num(row?.acceleration, 2)}</strong></span
-          ><span>Relative Strength <strong>${num(row?.market_relative_strength_3m, 2)}</strong></span>
+          ><span>RS 3M vs ${esc(rotation.market_benchmark || '—')} <strong>${num(row?.market_relative_strength_3m, 2)}</strong></span>
         </div>
       </article>
       <article class="card">
@@ -121,7 +121,7 @@ function momentumRow(row, forward, summary, rotation, selection) {
     data-momentum-symbol="${esc(row.symbol)}"
     ${row.symbol === selection ? ' aria-selected="true"' : ''}
   >
-    <td>${esc(row.symbol)}</td>
+    <td><button type="button" class="momentum-select" aria-pressed="${row.symbol === selection}">${esc(row.symbol)}</button></td>
     <td>${esc(row.sector || '—')}</td>
     <td>${esc(row.lifecycle || 'UNAVAILABLE')}</td>
     <td>${num(row.acceleration, 2)}</td>
@@ -134,7 +134,12 @@ function momentumRow(row, forward, summary, rotation, selection) {
   </tr>`;
 }
 
-function renderMomentumRoot() {
+function momentumFocus() {
+  const active = document.activeElement;
+  return active?.matches('.momentum-select') ? active.closest('tr')?.dataset.momentumSymbol : undefined;
+}
+
+function renderMomentumRoot(focusSymbol = momentumFocus()) {
   const host = $('momentum-leadership');
   if (!host) return;
   const rotation = dashboard.mechanicalFlow?.momentum_rotation || {},
@@ -142,10 +147,15 @@ function renderMomentumRoot() {
     rowsData = Object.values(securities),
     currentForward = dashboard.options?.options_intelligence?.forward_options || {},
     batch = dashboard.momentumForwardSummaries?.symbols || {};
+  if (rotation.membership_scope === 'NO_EFFECTIVE_SAMPLE') {
+    host.innerHTML = `<div class="empty">${esc(rotation.as_of)} · ${flowCopy('當日沒有已生效的研究名單，暫不提供排名。', 'No effective research sample for this session. Rankings unavailable.')}</div>`;
+    return;
+  }
   if (!rowsData.length) {
     host.innerHTML = `<div class="section-kicker">Momentum</div><div class="empty">${esc(flowCopy('Momentum 歷史資料暫時不可用；Price Momentum、Forward Options 與 Mechanical Flow 仍是獨立概念。', 'Momentum history is unavailable; Price Momentum, Forward Options and Mechanical Flow remain independent concepts.'))}</div>`;
     return;
   }
+  const benchmark = rotation.market_benchmark || '—';
   const optionSymbol = dashboard.options?.symbol;
   const preferred = dashboard.momentumSelected || optionSymbol;
   const selected = rowsData.find((row) => row.symbol === preferred) || rowsData[0];
@@ -167,7 +177,8 @@ function renderMomentumRoot() {
           <h2>
             ${indicatorTitle('Momentum', 'Price Momentum 與 Forward Options 是跨策略確認證據；它們不是直接資金流，也不加入 Mechanical Amplification Composite。')}
           </h2>
-          <div class="sub">Price × Options confirmation · Leadership regime · Agent evidence</div>
+          <div class="sub">${flowCopy('市場基準', 'Market benchmark')} ${esc(benchmark)} · ${esc(rotation.as_of || '—')}<br>
+            ${flowCopy('板塊強度取自基準走勢。廣度只計有資料的研究樣本，缺少成分時不提供廣度。', 'Sector strength tracks the benchmark. Breadth covers observed research members only and is unavailable without constituents.')}</div>
         </div>
       </div>
       <div class="mode-banner">
@@ -181,7 +192,7 @@ function renderMomentumRoot() {
               <th>Sector</th>
               <th>Price Regime</th>
               <th>Acceleration</th>
-              <th>Relative Strength</th>
+              <th>RS 3M vs ${esc(benchmark)}</th>
               <th>Forward Options Regime</th>
               <th>Leadership Regime</th>
               <th>Coverage</th>
@@ -192,16 +203,22 @@ function renderMomentumRoot() {
           </tbody>
         </table>
       </div>
-      ${mechanicalMethodologyDrawer('momentum2', rotation.methodology_details || {}, { source: flowCopy('每日價格、相對強弱與期權前瞻摘要', 'Daily prices, relative strength and forward-options summaries'), asOf: rotation.as_of })}
+      ${mechanicalMethodologyDrawer('momentum2', rotation.methodology || rotation.methodology_details || {}, { source: flowCopy('每日價格、相對強弱與期權前瞻摘要', 'Daily prices, relative strength and forward-options summaries'), asOf: rotation.as_of })}
     </article>
     ${renderMomentumDetail(selected, selectedForward, rotation, agent ?? {})}`;
   htmlNodes('[data-momentum-symbol]', host).forEach(
     (tr) =>
       (tr.onclick = () => {
         dashboard.momentumSelected = tr.dataset.momentumSymbol ?? null;
-        renderMomentumRoot();
+        renderMomentumRoot(tr.dataset.momentumSymbol);
       }),
   );
+  if (focusSymbol) {
+    const target = Array.from(htmlNodes('[data-momentum-symbol]', host)).find(
+      (tr) => tr.dataset.momentumSymbol === focusSymbol,
+    );
+    target?.querySelector('button')?.focus();
+  }
 }
 
-export { renderMomentumRoot };
+export { momentumFocus, renderMomentumRoot };

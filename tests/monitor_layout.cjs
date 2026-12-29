@@ -137,6 +137,38 @@ function get(url) {
       await page.locator('#occ-load').click();
       await page.locator('#occ-context').getByText('OCC · SPX + SPXW').waitFor();
       assert.match(await page.locator('#occ-context').innerText(), /Call 123/);
+      const buttons = page.locator('.momentum-select');
+      await buttons.first().focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      assert.equal(await buttons.nth(1).getAttribute('aria-pressed'), 'true');
+      assert.match(await page.locator('#momentum-leadership').innerText(), /AMD · Forward Options Detail/i);
+      assert.match(await page.locator('.momentum-table thead').innerText(), /SPY/);
+      assert.equal(await buttons.nth(1).evaluate((b) => b.matches(':focus-visible')), true);
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Space');
+      assert.equal(await buttons.first().getAttribute('aria-pressed'), 'true');
+      await page.evaluate(async () => (await import('/viz/monitor_controller.js')).renderLeverageRoot());
+      assert.equal(await buttons.first().evaluate((b) => b.matches(':focus-visible')), true);
+      await page.locator('#momentum-leadership summary').first().click();
+      await page
+        .locator('#momentum-leadership .formula-expression')
+        .getByText(/Raw3M = P_t/)
+        .waitFor();
+      if (width === 390) {
+        const area = page.locator('#momentum-leadership');
+        await area.evaluate((el) => (el.style.zoom = '2'));
+        for (const selector of ['.sub', 'td', '.principal-metrics strong', '.method-block p']) {
+          const size = await area
+            .locator(selector)
+            .first()
+            .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+          assert.ok(size >= 14, selector + ' too small: ' + size);
+        }
+        assert.match(await area.innerText(), /2026-12-28/);
+        assert.ok(await area.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'zoom overflow');
+        await area.evaluate((el) => (el.style.zoom = ''));
+      }
       for (const key of ['US_EQUITY', 'KR_EQUITY', 'macro']) {
         const selector = key === 'macro' ? 'nav [data-tab=macro]' : '[data-leverage-market=' + key + ']';
         await page.locator(selector).first().click();
@@ -169,6 +201,27 @@ function get(url) {
         await page.keyboard.press('Escape');
         assert.equal(await page.locator('#directory-toggle').getAttribute('aria-expanded'), 'false');
         assert.equal(await page.evaluate(() => document.activeElement.id), 'directory-toggle');
+      }
+      if (width === 1440) {
+        await page.evaluate(() => {
+          const grid = document.querySelector('#macro > .grid');
+          grid.innerHTML =
+            Array.from(
+              { length: 13 },
+              (_, i) => `<article style="height:160px"><h2>Section ${i + 1}</h2></article>`,
+            ).join('') +
+            '<article><h2>Section 13</h2></article><article hidden><h2>Hidden 13</h2></article><article style="display:none"><h2>CSS 13</h2></article>';
+        });
+        const search = page.locator('#directory-search');
+        const entries = page.locator('[data-directory-target]');
+        await search.fill('13');
+        assert.equal(await entries.count(), 1);
+        await entries.click();
+        assert.equal(await entries.getAttribute('aria-current'), 'true');
+        await page.locator('#directory-macro-13').waitFor();
+        await search.fill('');
+        assert.equal(await entries.count(), 12);
+        assert.equal(await entries.last().textContent(), 'Section 12');
       }
       await page.close();
     }

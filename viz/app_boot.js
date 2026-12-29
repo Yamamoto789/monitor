@@ -40,7 +40,14 @@ if (contextButton) {
       : `期權脈絡僅支援 SPX（目前 ${symbol}）`;
   contextButton.title = `可選期權脈絡：${symbol} / ${source} / ${dealer}`;
 }
-loadMacroSections();
+function resumeDashboard() {
+  if (!document.hidden) return loadMacroSections();
+}
+document.addEventListener('monitor-tab', resumeDashboard);
+document.addEventListener('visibilitychange', resumeDashboard);
+window.addEventListener('focus', resumeDashboard);
+window.addEventListener('pageshow', resumeDashboard);
+resumeDashboard();
 contextButton?.addEventListener('click', () => loadMonitorOptionContext());
 const choose = /** @type {HTMLButtonElement | null} */ ($('spx-import'));
 const input = /** @type {HTMLInputElement | null} */ ($('spx-file'));

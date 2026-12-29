@@ -1,5 +1,5 @@
 import { htmlNodes, $, card, esc, finiteNumber, num, pct, rows } from './elements.js';
-import { renderMomentumRoot } from './momentum.js';
+import { momentumFocus, renderMomentumRoot } from './momentum.js';
 import { dashboard } from './state.js';
 import { renderDirectory } from './navigation.js';
 import { UI_LANG, flowCopy } from './language.js';
@@ -245,6 +245,7 @@ function renderPositioning(payload, symbol) {
     UI_LANG === 'en'
       ? { US_EQUITY: 'US equities', KR_EQUITY: 'Korean equities' }[viewMarket] || viewMarket
       : POSITIONING_MARKETS[viewMarket] || viewMarket;
+  const focusSymbol = momentumFocus();
   host.innerHTML = `${marketSwitch}<div class="section-kicker">${esc(flowCopy('機械性資金流與部位結構', 'Mechanical Flows & Positioning'))} · ${esc(viewMarketName)}</div><div class="leverage-heading"><div><h2>${viewTitle}</h2><p>${esc(headerText)}</p></div><span class="leverage-badge ${positioningTone(viewState)}">${esc(positioningStateLabel(viewState))}</span></div><div class="grid">${content}</div>${showUnitedStates ? '<div id="momentum-leadership" class="momentum-leadership" data-render-owner="mechanical"></div>' : ''}`;
   renderDirectory();
   const onChoice = (selector, apply) => {
@@ -276,7 +277,7 @@ function renderPositioning(payload, symbol) {
       renderPositioning(dashboard.positioning, symbol);
     });
   }
-  renderMomentumRoot();
+  renderMomentumRoot(focusSymbol);
 }
 
 export { renderPositioning };

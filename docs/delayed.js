@@ -98,7 +98,7 @@ const DelayedTest = (() => {
     let rows, date;
     try {
       const response = await fetch('./series.json', {
-        cache: 'no-store',
+        cache: 'no-cache',
         credentials: 'omit',
         redirect: 'error',
         signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
@@ -121,14 +121,14 @@ const DelayedTest = (() => {
     if (reuse) {
       for (const [name, row] of rows) row.open_interest = cache.oi.get(name);
     }
-    const file = await price(rows, signal, progress, date, !reuse);
+    const snapshot = await price(rows, signal, progress, date, !reuse);
     if (cache && !reuse && !signal.aborted) {
       cache.date = date;
       cache.day = nyDay(now);
       cache.loaded = now;
       cache.oi = new Map([...rows].map(([name, row]) => [name, row.open_interest]));
     }
-    return file;
+    return snapshot;
   }
 
   async function events(names, signal, types, timeout = 30000) {
@@ -171,7 +171,8 @@ const DelayedTest = (() => {
       throw Error('OCC_DATE');
     const rows = inventory(await file.text(), now);
     if (!rows.size) throw Error();
-    return price(rows, signal, progress);
+    const snapshot = await price(rows, signal, progress);
+    return new Blob([JSON.stringify(snapshot)]);
   }
 
   function usable(name, quote, summary, requireOI) {
@@ -235,15 +236,13 @@ const DelayedTest = (() => {
     } finally {
       stop.abort();
     }
-    return new Blob([
-      JSON.stringify({
-        source: 'dxfeed-demo',
-        directoryDate,
-        timestamp: new Date(latest).toISOString(),
-        coverage: { requested: rows.size, received: rows.size, priced: rows.size, valid },
-        data: { symbol: 'SPX', options: [...rows.values()] },
-      }),
-    ]);
+    return {
+      source: 'dxfeed-demo',
+      directoryDate,
+      timestamp: new Date(latest).toISOString(),
+      coverage: { requested: rows.size, received: rows.size, priced: rows.size, valid },
+      data: { symbol: 'SPX', options: [...rows.values()] },
+    };
   }
   function fromExtension(signal) {
     return new Promise((resolve, reject) => {

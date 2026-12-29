@@ -14,7 +14,7 @@
 
 ## 快速使用
 
-- **打開即自動查詢 SPX／SPXW**　進入[期權結構](https://yamamoto789.github.io/monitor/#options)，往下看「逐履約價報價」。無需安裝、帳號、金鑰或選檔。**來源約延遲 15 分鐘。** 網頁在前景時預設每 30 秒檢查全鏈，可選 1、5 或 15 分鐘節省流量。畫面分列期權最新一側、SPX 和 VIX 距今多久。縮短檢查間隔只能減少網頁等待時間。瀏覽器啟用省流量提示時預設 5 分鐘。離開期權頁會停止，返回後重新查詢。按「停止並清除」會暫停至按下「重新同步全鏈」或重新載入網站。
+- **打開即自動查詢 SPX／SPXW**　進入[期權結構](https://yamamoto789.github.io/monitor/#options)，往下看「逐履約價報價」。無需安裝、帳號、金鑰或選檔。**來源約延遲 15 分鐘。** 網頁在前景時預設每 30 秒檢查全鏈，可選 1、5 或 15 分鐘節省流量。畫面分列期權最新一側、SPX 和 VIX 距今多久。縮短檢查間隔只能減少網頁等待時間。瀏覽器啟用省流量提示，或回報 2G、3G 等慢速連線時，預設每 5 分鐘檢查。支援 Web Worker 時，在背景執行緒解析全鏈及定價。離開期權頁會停止，返回後重新查詢。按「停止並清除」會暫停至按下「重新同步全鏈」或重新載入網站。
 - **追蹤單一履約價**　選到期日並輸入履約價，離開輸入框後自動訂閱最接近的 Call／Put。留空時優先選最接近隱含遠期的履約價。表格上方的延遲串流每秒顯示最新收到的買賣價，時間取各合約較早一側。全鏈距今時間取最新一側。兩者都保留來源時間，流動性低或休市時報價可能更舊。串流不改寫整鏈及 IV、Gamma、GEX 試算。
 - **看懂覆蓋率**　合約範圍依畫面標示日期的 [Cboe C1 系列目錄](https://cdn.cboe.com/resources/release_notes/2024/Cboe-Updates-Options-Symbol-Reference-and-Equities-Symbols-Traded-File-URLs.pdf)，排除已結算系列。瀏覽器直接向 [dxFeed REST 測試服務](https://demo.dxfeed.com/webservice/rest-demo.jsp)分批查詢延遲 Bid、Ask 和 OI。報價時間為全鏈最新一側，星號標出超過 30 分鐘的報價。零買價、有效雙向報價與 IV 可解數量分列。目錄可能尚未收錄盤中新掛牌合約。
 - **備用方式**　展開「其他資料來源與本機檔案」，可改用 [OCC 原始清單](https://marketdata.theocc.com/series-search?symbolType=U&symbol=SPX)、[選用擴充功能](#occ-auto)或[本機同步](#spx-sync)。選擇 OCC 清單時只更新買賣價，OI 沿用該檔，跨紐約日期須重選。
@@ -151,6 +151,8 @@ python3.13 -m venv runtime/theta
 runtime/theta/bin/python -m pip install thetadata==1.0.19
 ```
 
+**驗收授權行情**　設定下列正式權限後，可先執行 `python3 scripts/sync_spx.py dx-live --verify`。需安裝 Node.js。這會在本機檢查四組買賣權、SPX 與 VIX 的事件時間及可定價 OI 覆蓋，通過才寫入 `runtime/spx/dx-live-verified.json`。目前只通過合成資料與失敗路徑測試，尚未取得正式即時行情驗收結果。公開 Demo 仍使用延遲行情。
+
 **已有 dxFeed 授權時**　僅在執行程式的主機設定 `DXFEED_HOST`（供應商指定的正式主機名稱）及 `DXFEED_TOKEN`（短效 Bearer token）。執行上表的 `dx-live` 指令，在期權頁按「追蹤報價檔」選取 `runtime/spx/dx-live.json`。正常交易時段每輪結束後等待 30 秒，未取得合格快照時保留前檔。此模式預設關閉，不會設定本機排程或公開上傳。詳見[驗證規則](MAINTENANCE.md#spx-greeks)。
 
 **其他模式**　啟動後在期權頁按「追蹤報價檔」，選取 `runtime/spx/` 內的 `dx-demo-verified.json`、`inventory.json`、`eod.json` 或 `snapshot.json`。瀏覽器不支援追蹤時可單次讀檔。`--watch` 每小時檢查清單或日報，每 15 分鐘檢查盤中快照。移除該參數只執行一次。離開期權頁會停止讀檔，終端機按 Ctrl+C 停止同步。
@@ -239,6 +241,12 @@ python3 server.py
 | 儲存 | 在瀏覽器內切換情境 | 快照和快取留在本機，不隨 Demo 發布 |
 
 Monitor 可獨立運行。頁面中的 Option 連結指向另一個本機服務，預設使用 8787 埠。
+
+### 本機目錄、動能與資料時效
+
+- 目錄先搜尋所有可見區塊，再顯示前 12 筆。動能表可用 Tab 移到股票代碼，再按 Enter 或空白鍵查看明細。展開「來源、公式與限制」可查回應內的公式。
+- 本機輪動目前以 SPY 為市場基準。API 的 `rs_vs_market` 依 `market_benchmark` 計算，舊欄位 `rs_vs_spx` 只是相同數值的相容別名。線上七因子的產業基準另用 SP500。分類依觀測日選用生效版本，缺少當時名單就不提供成分排名。板塊基準走勢與研究樣本廣度分開計算，研究名單無法重建完整歷史指數成分。
+- 回到前景或切換頁籤時，監控台只重查已到期的來源。失敗會列出上次資料或接收時間。動能期權批次仍需手動啟動。
 
 ### 讀取真實資料前
 
