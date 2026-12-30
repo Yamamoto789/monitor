@@ -264,7 +264,13 @@ pub fn collect_to(root: &Path, calendar: &Calendar, task: &str, db: &Path) -> Re
                 "No fresh score"
             );
             archive::local(db, &result)?;
-            Ok(json!({"observed":result["as_of"],"quality":result["status"]}))
+            let state = &result["current_mechanical_state"];
+            let rebalance = &state["leveraged_etf_rebalance"];
+            Ok(
+                json!({"observed":result["as_of"],"quality":result["status"],
+                "rebalance_sessions":rebalance["historical_percentile_observations"],
+                "rebalance_available":state["components"]["leveraged_etf_current_day"].is_number()}),
+            )
         }
         "spx" => {
             let path = root.join("runtime/spx/dx-demo-verified.json");

@@ -185,7 +185,12 @@ pub(crate) fn refresh_to(root: &Path, db: Option<&Path>) -> Result<Value> {
         .unwrap_or_else(
             || json!({"status":"UNAVAILABLE","provider_errors":["Leverage series unavailable"]}),
         );
-    let dataset = match monitor_leverage::load_live(root, None) {
+    let inputs = if db.is_some() {
+        monitor_leverage::load_for_research(root)
+    } else {
+        monitor_leverage::load_live(root, None)
+    };
+    let dataset = match inputs {
         Ok(Some(data)) => data,
         Ok(None) | Err(_) => Value::Null,
     };

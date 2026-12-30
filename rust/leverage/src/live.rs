@@ -22,6 +22,8 @@ use std::{
 const SCHEDULED: &str = "runtime/leveraged_etf_observations_v1.json";
 const CAPTURED: &str = "runtime/leveraged_etf_observations.json";
 const HEALTH: &str = "runtime/leveraged_etf_provider_health.json";
+// A 6-month chart still has the 21 bars preceding any session in this window.
+const SUPPLEMENT_DAYS: i64 = 90;
 const STORE_VERSION: &str = "leveraged-etf-observation-store/1.0";
 const INPUTS: &str = "config/leveraged_etf_inputs.json";
 const REGISTRY: &str = "config/leveraged_etf_universe.json";
@@ -272,16 +274,70 @@ fn yahoo(payload: &[u8], symbol: &str) -> Result<V> {
         candles.push(json!({"timestamp":iso(t.fixed_offset()),"close":close,"volume":volume,"partial":false}));
     }
     let last = candles.last_mut().ok_or("No usable Yahoo candles")?;
-    if let (Some(t), Some(end)) = (
-        n(&meta["regularMarketTime"]),
-        n(&meta["currentTradingPeriod"]["regular"]["end"]),
-    ) {
-        last["partial"] = json!(t < end);
+    let period = &meta["currentTradingPeriod"]["regular"];
+    if let (Some(t), Some(end)) = (n(&meta["regularMarketTime"]), n(&period["end"])) {
+        // Before the open, Yahoo already reports the next session. The last bar then
+        // belongs to an earlier, completed session.
+        let current = n(&period["start"]).is_none_or(|start| t >= start);
+        last["partial"] = json!(current && t < end);
     }
     candles.drain(..candles.len().saturating_sub(140));
     Ok(
         json!({"symbol":symbol,"timezone":meta["exchangeTimezoneName"],"source_label":"Yahoo Finance 公開圖表資料（非官方保證介面）","candles":candles}),
     )
+}
+
+fn charts(keys: BTreeSet<String>, fetch: &Fetch) -> (BTreeMap<String, V>, V) {
+    parallel(
+        &keys.into_iter().collect::<Vec<_>>(),
+        3.,
+        "market-context global deadline exceeded",
+        |k, left| {
+            let symbol = market_symbol(k);
+            if !clean_symbol(symbol) {
+                return Err("Invalid underlying symbol".into());
+            }
+            let url = format!(
+                "https://query2.finance.yahoo.com/v8/finance/chart/{symbol}?range=6mo&interval=1d&includePrePost=false&events=div%2Csplits"
+            );
+            yahoo(&fetch(&url, left.min(2.))?, symbol)
+        },
+    )
+}
+
+/// Add completed-session context that was unavailable at capture. The issuer never
+/// republishes a past snapshot, and percentiles only count sessions with a return and liquidity.
+fn supplement(path: &Path, fetch: &Fetch) -> Result<usize> {
+    let oldest = (now().date_naive() - chrono::Duration::days(SUPPLEMENT_DAYS)).to_string();
+    let mut rows = history::merge(&read_store(path)?, now())?;
+    rows.retain(|r| {
+        r["source_quality"] == "issuer"
+            && day(r) >= oldest.as_str()
+            && REQUIRED.iter().any(|k| r[*k].is_null())
+    });
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let keys = rows.iter().map(|r| s(&r["underlying_key"]).to_owned());
+    let (charts, _) = charts(keys.collect(), fetch);
+    let fetched = iso(now());
+    rows.retain_mut(|row| {
+        let key = s(&row["underlying_key"]);
+        let Some(Ok(context)) = charts
+            .get(key)
+            .map(|chart| derive_market_context(chart, key, &fetched, day(row), true))
+        else {
+            return false;
+        };
+        let new = REQUIRED
+            .iter()
+            .any(|k| row[*k].is_null() && !context[*k].is_null());
+        if new {
+            *row = join_market_context(row, &context);
+        }
+        new
+    });
+    Ok(append(path, &rows, now())?.inserted)
 }
 
 fn enrich(rows: &mut [V], completed: bool, fetch: &Fetch) -> V {
@@ -304,21 +360,7 @@ fn enrich(rows: &mut [V], completed: bool, fetch: &Fetch) -> V {
             missing.insert(key);
         }
     }
-    let (charts, mut errors) = parallel(
-        &missing.into_iter().collect::<Vec<_>>(),
-        3.,
-        "market-context global deadline exceeded",
-        |k, left| {
-            let symbol = market_symbol(k);
-            if !clean_symbol(symbol) {
-                return Err("Invalid underlying symbol".into());
-            }
-            let url = format!(
-                "https://query2.finance.yahoo.com/v8/finance/chart/{symbol}?range=6mo&interval=1d&includePrePost=false&events=div%2Csplits"
-            );
-            yahoo(&fetch(&url, left.min(2.))?, symbol)
-        },
-    );
+    let (charts, mut errors) = charts(missing, fetch);
     let fetched = iso(now());
     let mut contexts = json!({});
     let mut joined = BTreeSet::new();
@@ -721,12 +763,33 @@ pub fn load_live(root: &Path, as_of: Option<&str>) -> Result<Option<V>> {
     dataset_from_history(root, &history).map(Some)
 }
 
+/// On a new research runner, yesterday's complete store can still satisfy
+/// the interactive freshness check. Check the issuer for a newer release.
+pub fn load_for_research(root: &Path) -> Result<Option<V>> {
+    if std::env::var_os("LEVERAGED_ETF_CSV").is_some_and(|v| !v.is_empty()) {
+        return load_live(root, None);
+    }
+    let history = refresh_with_policy(root, None, None, None, &request, true)?;
+    dataset_from_history(root, &history).map(Some)
+}
+
 fn refresh(
     root: &Path,
     requested: Option<Time>,
     as_of: Option<&str>,
     explicit: Option<String>,
     fetch: &Fetch,
+) -> Result<V> {
+    refresh_with_policy(root, requested, as_of, explicit, fetch, false)
+}
+
+fn refresh_with_policy(
+    root: &Path,
+    requested: Option<Time>,
+    as_of: Option<&str>,
+    explicit: Option<String>,
+    fetch: &Fetch,
+    research: bool,
 ) -> Result<V> {
     let cutoff = || {
         let time = now();
@@ -754,6 +817,11 @@ fn refresh(
     if !custom {
         raw = history::read(root, SCHEDULED);
         scheduled = !raw.is_empty();
+        if p["type"] == "direxion_holdings"
+            && let Err(e) = supplement(&root.join(CAPTURED), fetch)
+        {
+            ingestion["capture_error"] = json!(e);
+        }
         let captured = history::read(root, CAPTURED);
         let health = config(root, HEALTH)?;
         if truth(&health["providers"]) {
@@ -779,7 +847,8 @@ fn refresh(
     let mut reason = V::Null;
     let path = s(pick(p, "csv_path export_path"));
     if !p.is_null()
-        && (!path.is_empty()
+        && ((research && p["type"] == "direxion_holdings")
+            || !path.is_empty()
             || rows.is_empty()
             || !stale(&rows, p, &registry, &holidays, now()).is_empty())
     {
@@ -1185,6 +1254,109 @@ mod tests {
         assert_eq!(load.diagnostic["status"], "DEGRADED");
         assert_eq!(load.diagnostic["coverage_ratio"], 0.5);
         assert_eq!(load.diagnostic["partial_errors"]["SPXS"], "offline");
+    }
+
+    #[test]
+    fn preopen_metadata_keeps_the_previous_bar_complete() {
+        let day = records::date("2026-06-10").unwrap();
+        let close = day.and_hms_opt(20, 0, 0).unwrap().and_utc().timestamp();
+        let next = 24 * 3600;
+        for (time, start, end, partial) in [
+            (close, close - 23400 + next, close + next, false),
+            (close - 3600, close - 23400, close, true),
+            (close, close - 23400, close, false),
+        ] {
+            let mut doc: V = serde_json::from_slice(&bars(day)).unwrap();
+            let meta = &mut doc["chart"]["result"][0]["meta"];
+            meta["regularMarketTime"] = json!(time);
+            meta["currentTradingPeriod"] = json!({"regular":{"start":start,"end":end}});
+            let chart = yahoo(doc.to_string().as_bytes(), "SPY").unwrap();
+            assert_eq!(a(&chart["candles"]).last().unwrap()["partial"], partial);
+        }
+    }
+
+    // Each root is a new runner. Only the captured store is carried over.
+    fn runner(store: Option<&Root>) -> Root {
+        let next = root();
+        if let Some(old) = store {
+            fs::create_dir(next.0.join("runtime")).unwrap();
+            fs::copy(old.0.join(CAPTURED), next.0.join(CAPTURED)).unwrap();
+        }
+        next
+    }
+
+    #[test]
+    fn next_run_persists_context_missing_at_capture() {
+        let day = now().date_naive().pred_opt().unwrap();
+        let early = root();
+        // The issuer already has the new trade date, while the chart ends one day earlier.
+        let data = refresh(&early.0, None, None, None, &|url, t| {
+            if url.contains("/chart/") {
+                Ok(bars(day.pred_opt().unwrap()))
+            } else {
+                mock(url, t)
+            }
+        })
+        .unwrap();
+        assert!(data["rows"][0]["underlying_return_today"].is_null());
+        let late = runner(Some(&early));
+        refresh(&late.0, None, None, None, &mock).unwrap();
+        let rows = read_store(&late.0.join(CAPTURED)).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1]["revision_status"], "CONTEXT_SUPPLEMENT");
+        assert_eq!(rows[1]["shares_outstanding"], rows[0]["shares_outstanding"]);
+        assert_eq!(rows[1]["adv20_notional_usd"], 11450.);
+        assert!(!rows[1]["underlying_return_today"].is_null());
+        // A complete store needs no further request on another runner.
+        let last = runner(Some(&late));
+        let offline = |_: &str, _: f64| -> Result<Vec<u8>> { panic!("unexpected request") };
+        assert_eq!(supplement(&last.0.join(CAPTURED), &offline).unwrap(), 0);
+        let count = AtomicUsize::new(0);
+        let fetch = |url: &str, t: f64| {
+            if !url.contains("/chart/") {
+                count.fetch_add(1, Ordering::Relaxed);
+            }
+            mock(url, t)
+        };
+        refresh_with_policy(&last.0, None, None, None, &fetch, true).unwrap();
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn restored_store_reaches_twenty_sessions_and_a_missing_one_restarts() {
+        let day = now().date_naive().pred_opt().unwrap();
+        let current = |store: Option<&Root>| {
+            let next = runner(store);
+            let data = refresh(&next.0, None, None, None, &mock).unwrap();
+            let mut data = dataset_from_history(&next.0, &data).unwrap();
+            data["underlyings"][0]["current_day_estimated_rebalance"].take()
+        };
+        for (prior, expected) in [(18, 19), (19, 20)] {
+            let old = root();
+            let rows: Vec<_> = (1..=prior)
+                .map(|i| {
+                    let date = (day - chrono::Duration::days(i)).to_string();
+                    let mut row = sample();
+                    put(
+                        &mut row,
+                        json!({"date":date,"published_at":date,"available_at":format!("{date}T23:59:59Z"),
+                        "source":"https://example.invalid/SPXL.csv","underlying_return_today":-0.01,
+                        "daily_sigma20":0.01,"adv20_notional_usd":10000.}),
+                    );
+                    row
+                })
+                .collect();
+            let written = append(&old.0.join(CAPTURED), &rows, now()).unwrap();
+            assert_eq!(written.inserted, prior as usize);
+            let reb = current(Some(&old));
+            assert_eq!(reb["status"], "AVAILABLE");
+            assert_eq!(reb["historical_percentile_observations"], expected);
+            assert_eq!(reb["sell_pressure_percentile"].is_null(), expected < 20);
+        }
+        let fresh = current(None);
+        assert_eq!(fresh["status"], "AVAILABLE");
+        assert_eq!(fresh["historical_percentile_observations"], 1);
+        assert!(fresh["sell_pressure_percentile"].is_null());
     }
 
     #[test]

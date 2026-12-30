@@ -384,7 +384,8 @@ fn yahoo(symbol: &str, frame: Frame, payload: &Value) -> Data {
             meta["currentTradingPeriod"]["regular"]["end"].as_f64(),
         )
     {
-        last.partial = current < end;
+        let start = meta["currentTradingPeriod"]["regular"]["start"].as_f64();
+        last.partial = start.is_none_or(|open| current >= open) && current < end;
     }
     let candles = if frame.name == "4h" {
         let tz = timezone.parse::<Tz>().unwrap_or(chrono_tz::UTC);
@@ -589,6 +590,11 @@ mod tests {
         .unwrap();
         assert_eq!(v["symbol"], "9988.HK");
         assert_eq!(v["candles"][5]["partial"], true);
+        let mut preopen = payload;
+        preopen["chart"]["result"][0]["meta"]["currentTradingPeriod"]["regular"] =
+            json!({"start":90000,"end":110000});
+        let v = yahoo("TEST", Frame::parse("1d").unwrap(), &preopen).unwrap();
+        assert_eq!(v["candles"][5]["partial"], false);
     }
 
     #[test]

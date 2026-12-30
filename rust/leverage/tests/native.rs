@@ -100,6 +100,38 @@ fn future_join_and_revision_are_hidden() {
     );
 }
 #[test]
+fn sell_pressure_needs_twenty_sessions_with_return_and_liquidity() {
+    let rows = |count: usize| {
+        (1..=count)
+            .map(|i| {
+                let mut row = fund(&format!("2025-01-{i:02}"), "AL", 1000.);
+                row["underlying_return_today"] = json!(-0.001 * i as f64);
+                row["adv20_notional_usd"] = json!(100000.);
+                row
+            })
+            .collect::<Vec<_>>()
+    };
+    let current =
+        |rows: &[Value]| calc(rows)["underlyings"][0]["current_day_estimated_rebalance"].clone();
+    let short = current(&rows(19));
+    assert_eq!(short["status"], "AVAILABLE");
+    assert_eq!(short["historical_percentile_observations"], 19);
+    assert!(short["sell_pressure_percentile"].is_null());
+    assert_eq!(
+        short["historical_percentile_reason"],
+        "Fewer than 20 sessions have an observed return and liquidity"
+    );
+    let full = current(&rows(20));
+    assert_eq!(full["historical_percentile_observations"], 20);
+    assert_eq!(full["sell_pressure_percentile"], 97.5);
+    // A captured session without market context does not count.
+    let mut gap = rows(20);
+    gap[4]["underlying_return_today"] = Value::Null;
+    let gap = current(&gap);
+    assert_eq!(gap["historical_percentile_observations"], 19);
+    assert!(gap["sell_pressure_percentile"].is_null());
+}
+#[test]
 fn silent_fund_has_no_daily_flow_and_coverage_events_are_deduplicated() {
     let rows = vec![
         fund("2025-01-06", "AL", 500.),

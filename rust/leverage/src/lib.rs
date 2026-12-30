@@ -111,7 +111,7 @@ mod responses;
 pub use responses::{leveraged_etf_view, project};
 mod history;
 mod live;
-pub use live::{collect_live, load_live};
+pub use live::{collect_live, load_for_research, load_live};
 mod records;
 mod replay;
 mod report;

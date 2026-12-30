@@ -159,8 +159,51 @@ pub fn replay_metrics(root: &Path, path: &Path, stamp: &str) -> Result<(Value, V
     } else {
         json!([curve])
     };
-    let result = crate::provider::price(root, &decode(&blob)?, &rates)?;
+    let snapshot = decode(&blob)?;
+    let mut result = crate::provider::price(root, &snapshot, &rates)?;
+    replay_schema(&expected, &mut result, &snapshot);
     Ok((expected, result))
+}
+
+// The original forward-v2 demo records predate the licensed-feed flag.
+// Project only that explicit false default back to the archived schema.
+fn replay_schema(expected: &Value, actual: &mut Value, snapshot: &Value) {
+    if snapshot["source"] == "dxfeed-demo"
+        && expected["method"] == "forward-v2"
+        && actual["method"] == "forward-v2"
+        && expected.get("synchronized").is_none()
+        && actual["synchronized"] == false
+        && let Some(fields) = actual.as_object_mut()
+    {
+        fields.remove("synchronized");
+    }
+}
+
+#[test]
+fn legacy_replay_only_omits_the_new_false_demo_flag() {
+    let old = json!({"method":"forward-v2","net":1.0});
+    let demo = json!({"source":"dxfeed-demo"});
+    let mut current = old.clone();
+    current["synchronized"] = json!(false);
+    let mut restored = current.clone();
+    replay_schema(&old, &mut restored, &demo);
+    assert_eq!(restored, old);
+    for (record, source, flag) in [
+        (&current, demo.clone(), false),
+        (&old, demo.clone(), true),
+        (&old, json!({"source":"licensed"}), false),
+        (&old, demo.clone(), false),
+    ] {
+        let mut replay = current.clone();
+        replay["synchronized"] = json!(flag);
+        replay["net"] = json!(2.0);
+        replay_schema(record, &mut replay, &source);
+        assert_ne!(replay, *record);
+        assert_eq!(replay["net"], 2.0);
+        if flag || source != demo || record == &current {
+            assert_eq!(replay["synchronized"], flag);
+        }
+    }
 }
 
 pub fn replay(root: &Path, path: &Path, stamp: &str) -> Result<Value> {
