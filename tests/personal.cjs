@@ -34,9 +34,11 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       }
       if (r.url() === 'https://demo.dxfeed.com/webservice/rest/events.json') {
         const args = new URLSearchParams(r.postData());
-        if (direct && args.get('events') === 'Trade,Summary') {
+        // The index request starts before series.json resolves, even on the
+        // file-import path. Keep it separate from the option batch count.
+        if (args.get('events') === 'Trade,Summary') {
           assert.equal(args.get('symbols'), 'SPX,VIX');
-          return route.continue();
+          return direct ? route.continue() : route.abort();
         }
         if (direct && args.get('events') === 'Quote') compact++;
         else assert.equal(args.get('events'), direct ? 'Quote,Summary' : 'Quote');

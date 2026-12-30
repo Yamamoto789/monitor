@@ -60,8 +60,7 @@ pub(crate) fn transfer(command: &mut Command, input: Option<&[u8]>, limit: u64) 
     Ok(data)
 }
 
-/// Restrict requests to HTTPS. No curlrc, cookies, credentials or response text in errors.
-pub(crate) fn request(url: &str, body: Option<&str>, limit: u64) -> Result<String> {
+fn public_request(url: &str, body: Option<&str>, limit: u64) -> Result<Command> {
     ensure!(url.starts_with("https://"), "Expected HTTPS");
     let mut cmd = Command::new("curl");
     cmd.args([
@@ -76,15 +75,41 @@ pub(crate) fn request(url: &str, body: Option<&str>, limit: u64) -> Result<Strin
         "25",
         "--max-filesize",
         &limit.to_string(),
-        "-A",
-        "Macro-Monitor/1.0",
     ]);
+    // FRED CSV requests use curl's default user agent, as in the original
+    // website builder. The custom client string can cause a stream reset.
+    if !url.starts_with("https://fred.stlouisfed.org/graph/fredgraph.csv?") {
+        cmd.args(["-A", "Macro-Monitor/1.0"]);
+    }
     if let Some(data) = body {
         cmd.args(["--data-raw", data]);
     } else {
         cmd.arg("--location");
     }
-    let bytes = transfer(cmd.args(["--url", url]), None, limit)?;
+    cmd.args(["--url", url]);
+    Ok(cmd)
+}
+
+#[test]
+fn fred_csv_uses_curl_defaults_and_keeps_transport_guards() {
+    let url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500";
+    let cmd = public_request(url, None, 2000000).unwrap();
+    let args: Vec<_> = cmd.get_args().map(|s| s.to_str().unwrap()).collect();
+    assert!(!args.contains(&"-A"));
+    assert!(args.windows(2).any(|a| a == ["--proto-redir", "=https"]));
+    assert!(args.windows(2).any(|a| a == ["--max-filesize", "2000000"]));
+    assert!(public_request("http://fred.stlouisfed.org/", None, 100).is_err());
+    assert!(
+        public_request("https://www.cftc.gov/", None, 100)
+            .unwrap()
+            .get_args()
+            .any(|a| a == "Macro-Monitor/1.0")
+    );
+}
+
+/// Restrict requests to HTTPS. No curlrc, cookies, credentials or response text in errors.
+pub(crate) fn request(url: &str, body: Option<&str>, limit: u64) -> Result<String> {
+    let bytes = transfer(&mut public_request(url, body, limit)?, None, limit)?;
     let text = String::from_utf8(bytes).map_err(|_| anyhow::anyhow!("Invalid UTF-8 response"))?;
     Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
