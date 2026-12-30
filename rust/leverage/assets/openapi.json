@@ -1,0 +1,86 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Leverage Monitor API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/leverage/summary": {
+      "get": {
+        "summary": "Compact leverage summary"
+      }
+    },
+    "/api/v1/leverage/single-stock-etf": {
+      "get": {
+        "summary": "Single-stock LETF table or underlying detail",
+        "parameters": [
+          {
+            "name": "underlying",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/leverage/single-stock-etf/series": {
+      "get": {
+        "summary": "Point-in-time underlying series",
+        "parameters": [
+          {
+            "name": "underlying",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/leverage/health": {
+      "get": {
+        "summary": "Coverage and freshness health"
+      }
+    },
+    "/api/v1/leverage/events": {
+      "get": {
+        "summary": "Deduplicated state-transition events"
+      }
+    },
+    "/api/v1/leverage/state": {
+      "get": {
+        "summary": "Explainable normalization state transition"
+      }
+    },
+    "/api/v1/leverage/normalization": {
+      "get": {
+        "summary": "Four-dimension normalization evidence matrix"
+      }
+    },
+    "/api/v1/leverage/agent.json": {
+      "get": {
+        "summary": "Agent manifest"
+      }
+    },
+    "/api/v1/leverage/agent.md": {
+      "get": {
+        "summary": "Human-readable agent documentation"
+      }
+    },
+    "/api/v1/leverage/openapi.json": {
+      "get": {
+        "summary": "This OpenAPI document"
+      }
+    }
+  }
+}

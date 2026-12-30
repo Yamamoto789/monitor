@@ -1,71 +1,45 @@
 import { esc, num, pct, rows, signedNumber } from './elements.js';
 import { leverageKpi } from './leverage_charts.js';
 import { positioningStateLabel } from './labels.js';
-
 function renderMarketStructureOverview(payload) {
-  if (!payload)
-    return `<article class="card full"><div class="empty">市場結構 API 未返回；其他圖表仍可獨立顯示。</div></article>`;
-  const meta = payload.metadata || {},
-    channels = payload.data?.channels || [],
-    narrative = payload.narrative || {};
-  const health = /* HTML */ `<div class="leverage-kpis">
+    if (!payload)
+        return `<article class="card full"><div class="empty">市場結構 API 未返回；其他圖表仍可獨立顯示。</div></article>`;
+    const meta = payload.metadata || {}, channels = payload.data?.channels || [], narrative = payload.narrative || {};
+    const health = /* HTML */ `<div class="leverage-kpis">
     ${[
-      leverageKpi(
-        '整體評估',
-        esc(positioningStateLabel(payload.status)),
-        `<b>${esc(meta.confidence || 'none')}</b><span>不是市場方向訊號</span>`,
-      ),
-      leverageKpi(
-        '可用渠道',
-        `${num(meta.available_channels, 0)}<small> / ${num(meta.total_channels, 0)}</small>`,
-        `<b>${pct(meta.coverage_ratio)}</b><span>coverage ratio</span>`,
-      ),
-      leverageKpi(
-        '過期渠道',
-        `${num((meta.stale_channel_ids || []).length, 0)}`,
-        `<b>${esc(payload.as_of || '—')}</b><span>latest as-of</span>`,
-      ),
-      leverageKpi(
-        '缺失渠道',
-        `${num((meta.missing_channel_ids || []).length, 0)}`,
-        `<b>${meta.aggregate_allowed ? '可顯示實驗聚合' : '禁止全市場百分比'}</b><span>coverage gate</span>`,
-      ),
+        leverageKpi('整體評估', esc(positioningStateLabel(payload.status)), `<b>${esc(meta.confidence || 'none')}</b><span>不是市場方向訊號</span>`),
+        leverageKpi('可用渠道', `${num(meta.available_channels, 0)}<small> / ${num(meta.total_channels, 0)}</small>`, `<b>${pct(meta.coverage_ratio)}</b><span>coverage ratio</span>`),
+        leverageKpi('過期渠道', `${num((meta.stale_channel_ids || []).length, 0)}`, `<b>${esc(payload.as_of || '—')}</b><span>latest as-of</span>`),
+        leverageKpi('缺失渠道', `${num((meta.missing_channel_ids || []).length, 0)}`, `<b>${meta.aggregate_allowed ? '可顯示實驗聚合' : '禁止全市場百分比'}</b><span>coverage gate</span>`),
     ].join('')}
   </div>`;
-  const matrix = rows(channels, [
-    {
-      label: '參與者／渠道',
-      render: (r) =>
-        `<div class="leverage-metric"><span class="leverage-metric-id">${esc(r.participant)}</span><span class="leverage-metric-meta">${esc(r.channel_name)} · ${esc(r.transmission_channel)}</span></div>`,
-    },
-    { label: 'Stock / Flow / Stress / Capacity', render: (r) => esc(r.transmission_channel) },
-    {
-      label: '狀態',
-      render: (r) =>
-        `<span class="pill ${['live', 'delayed', 'proxy'].includes(r.status) ? 'good' : 'unavailable'}">${esc(r.status)}</span>`,
-    },
-    {
-      label: 'Current / change',
-      render: (r) =>
-        `<strong>${num(r.current_value, 3)}</strong><span class="leverage-metric-meta">Δ ${r.change === null || r.change === undefined ? '—' : signedNumber(r.change, 3)} · pctl ${r.percentile === null || r.percentile === undefined ? '—' : num(r.percentile * 100, 0) + '%'}</span>`,
-    },
-    {
-      label: 'As-of / 頻率',
-      render: (r) =>
-        `${esc(r.as_of || '—')}<span class="leverage-metric-meta">${esc(r.frequency)} · stale ${r.stale_days ?? '—'}d</span>`,
-    },
-    {
-      label: '方法／來源',
-      render: (r) =>
-        `<div class="leverage-metric">${esc(r.methodology_type)}<span class="leverage-metric-meta">${esc(r.source_name)} · ${esc(r.source_type)}</span></div>`,
-    },
-  ]);
-  const list = (items, empty = '無') =>
-    (items || []).map((x) => `<li>${esc(x)}</li>`).join('') || `<li>${empty}</li>`;
-  const drawers = channels
-    .map(
-      (r) =>
-        /* HTML */ `<details>
+    const matrix = rows(channels, [
+        {
+            label: '參與者／渠道',
+            render: (r) => `<div class="leverage-metric"><span class="leverage-metric-id">${esc(r.participant)}</span><span class="leverage-metric-meta">${esc(r.channel_name)} · ${esc(r.transmission_channel)}</span></div>`,
+        },
+        { label: 'Stock / Flow / Stress / Capacity', render: (r) => esc(r.transmission_channel) },
+        {
+            label: '狀態',
+            render: (r) => `<span class="pill ${['live', 'delayed', 'proxy'].includes(r.status) ? 'good' : 'unavailable'}">${esc(r.status)}</span>`,
+        },
+        {
+            label: 'Current / change',
+            render: (r) => `<strong>${num(r.current_value, 3)}</strong><span class="leverage-metric-meta">Δ ${r.change === null || r.change === undefined ? '—' : signedNumber(r.change, 3)} · pctl ${r.percentile === null || r.percentile === undefined ? '—' : num(r.percentile * 100, 0) + '%'}</span>`,
+        },
+        {
+            label: 'As-of / 頻率',
+            render: (r) => `${esc(r.as_of || '—')}<span class="leverage-metric-meta">${esc(r.frequency)} · stale ${r.stale_days ?? '—'}d</span>`,
+        },
+        {
+            label: '方法／來源',
+            render: (r) => `<div class="leverage-metric">${esc(r.methodology_type)}<span class="leverage-metric-meta">${esc(r.source_name)} · ${esc(r.source_type)}</span></div>`,
+        },
+    ]);
+    const list = (items, empty = '無') => (items || []).map((x) => `<li>${esc(x)}</li>`).join('') || `<li>${empty}</li>`;
+    const drawers = channels
+        .map((r) =>
+    /* HTML */ `<details>
           <summary>${esc(r.channel_name)} · ${esc(r.status)}</summary>
           <div class="leverage-source-note">
             <strong>變動語義：</strong>${esc(r.change_semantics || 'stock')} · higher means
@@ -78,10 +52,9 @@ function renderMarketStructureOverview(payload) {
               >限制：</strong
             >${esc((r.limitations || []).join('；') || '無額外限制')}
           </div>
-        </details>`,
-    )
-    .join('');
-  return /* HTML */ `${health}
+        </details>`)
+        .join('');
+    return /* HTML */ `${health}
     <article class="card full">
       <h2>Participant Matrix · 渠道狀態</h2>
       <p class="sub">每個渠道保留自己的頻率、as-of 與可用性；不使用 0 假裝缺失資料。</p>
@@ -131,5 +104,4 @@ function renderMarketStructureOverview(payload) {
       ${drawers}
     </article>`;
 }
-
 export { renderMarketStructureOverview };

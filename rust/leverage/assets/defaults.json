@@ -1,0 +1,22 @@
+{
+  "methodology_version": "single-stock-letf-episode/2.0",
+  "baseline_lookback_sessions": 20,
+  "minimum_history_sessions": 20,
+  "building_percentile": 80.0,
+  "minimum_drawup_from_baseline_pct": 25.0,
+  "peak_tolerance_pct": 2.0,
+  "complete_progress_pct": 95.0,
+  "releveraging_flow_sessions": 5,
+  "calibration_status": "HEURISTIC_UNCALIBRATED",
+  "flow_heavy_percentile": 80.0,
+  "flow_normal_percentile": 40.0,
+  "flow_cessation_persistence_sessions": 3,
+  "percentile_minimum_history": 20,
+  "flow_regime_minimum_history": 20,
+  "velocity_minimum_history": 20,
+  "footprint_minimum_history": 20,
+  "acceleration_percentile_threshold": 80.0,
+  "normalization_percentile": 40.0,
+  "crowding_percentile": 80.0,
+  "stress_approaching_sigma": 1.0
+}

@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "none",
+    "lib": ["ES2022", "DOM"],
+    "rootDir": "."
+  },
+  "files": ["bridge.ts", "chrome.d.ts"]
+}

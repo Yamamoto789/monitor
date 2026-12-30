@@ -2,6 +2,8 @@
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const online = process.argv.includes('--online');
+const offline = process.argv.includes('--offline');
+assert.ok(!(online && offline));
 const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monitor.test/';
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
@@ -13,8 +15,18 @@ const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monito
     if (!online) {
       await page.route(base + '**', (route) => {
         const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
-        assert.match(file, /^[a-z]+\.(html|json|js|css|svg)$/);
+        assert.match(file, /^[a-z]+\.(html|json|js|css|svg|wasm)$/);
         return route.fulfill({ path: 'docs/' + file });
+      });
+    }
+    if (offline) {
+      await page.route(base + 'series.json', (route) => route.abort());
+      await page.route('https://demo.dxfeed.com/**', (route) => route.abort());
+      await page.route('https://gammatape.com/**', (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const symbol = /^\/embed\/(spx|spy|qqq|ndx)$/.exec(path)?.[1].toUpperCase();
+        assert.ok(symbol);
+        return route.fulfill({ contentType: 'text/html', body: '<b>' + symbol + '</b>Net GEX' });
       });
     }
     await page.clock.install();
@@ -37,7 +49,7 @@ const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monito
         await page.getByRole('button', { name: symbol, exact: true }).click();
       await frame.getByText(symbol, { exact: true }).first().waitFor();
       assert.match(await frame.locator('body').innerText(), /Net GEX/);
-      console.log(symbol, 'widget OK');
+      console.log(symbol, offline ? 'widget URL OK (mock)' : 'widget OK');
     }
     for (const width of [1320, 1024, 820, 390, 320]) {
       await page.setViewportSize({ width, height: 1040 });

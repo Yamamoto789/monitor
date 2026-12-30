@@ -1,0 +1,13 @@
+[package]
+name = "monitor-providers"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chrono = "0.4"
+chrono-tz = "0.10"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+monitor-collector = { path = "../collector" }
+monitor-exposure = { path = "../exposure" }
+sha2 = "0.10"

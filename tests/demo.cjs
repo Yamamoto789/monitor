@@ -33,7 +33,19 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
       console.error(e);
       errors.push(e.message);
     });
+    const indexUrl = 'https://demo.dxfeed.com/webservice/rest/events.json';
+    // The index leg starts independently of series.json. Validate and block it before network I/O.
+    await page.route(indexUrl, (route) => {
+      const request = route.request();
+      assert.equal(request.method(), 'POST');
+      assert.deepEqual([...new URLSearchParams(request.postData())], [
+        ['events', 'Trade,Summary'], ['symbols', 'SPX,VIX'], ['timeout', '5'],
+      ]);
+      return route.abort();
+    });
+    if (!online) await page.route('https://gammatape.com/**', (route) => route.abort());
     page.on('request', (r) => {
+      if (r.url() === indexUrl) return;
       if (!r.url().startsWith(base) && !r.url().startsWith('https://gammatape.com/')) errors.push(r.url());
       if (r.method() !== 'GET' || r.url().includes('samples.js')) errors.push(r.url());
     });
@@ -41,7 +53,7 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
     if (!online)
       await page.route(base + '**', (route) => {
         const name = new URL(route.request().url()).pathname.slice(1) || 'index.html';
-        assert.match(name, /^[a-z]+\.(html|js|css|svg|json)$/);
+        assert.match(name, /^[a-z]+\.(html|js|css|svg|json|wasm)$/);
         return route.fulfill({ path: 'docs/' + name });
       });
     // Keep layout and file tests offline. personal.cjs --direct exercises the live service.
@@ -64,6 +76,15 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
         if (tab === 'overview') {
           assert.match(await page.locator('.provenance').innerText(), new RegExp(last[0]));
           assert.equal(parseFloat(await page.locator('.big').innerText()), Number(last[1].toFixed(1)));
+        }
+        if (tab === 'macro') {
+          const bars = await page.locator('.factor .bar i').evaluateAll((items) =>
+            items.map((element) => parseFloat(element.style.width)));
+          const [, assets, treasury, repo] = data.liquidity.rows.at(-1);
+          const values = [assets - treasury - repo, assets, treasury, repo];
+          assert.equal(bars.length, 4);
+          values.forEach((value, i) =>
+            assert.ok(Math.abs(bars[i] - 100 * value / Math.max(...values)) < 0.001));
         }
         if (tab === 'options') {
           assert.equal(

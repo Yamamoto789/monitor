@@ -1,6 +1,6 @@
 #!/bin/zsh
 
-# Monitor 專案的可攜式 macOS 啟動器：只使用本資料夾的 server.py 與設定。
+# Monitor 專案的可攜式 macOS 啟動器：使用本資料夾編譯的 Rust 服務。
 set -u
 
 PROJECT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
@@ -11,22 +11,14 @@ pause_and_exit() {
   exit 1
 }
 
-if [[ ! -f "$PROJECT_DIR/server.py" ]]; then
-  echo "Monitor 啟動失敗：找不到伺服器：$PROJECT_DIR/server.py"
+NATIVE="$PROJECT_DIR/rust/monitor/target/release/macro-monitor"
+if [[ ! -x "$NATIVE" ]]; then
+  echo "Monitor 啟動失敗，請先在專案目錄執行 npm run build:native。"
   pause_and_exit
 fi
-
-VENV_PYTHON="$PROJECT_DIR/.venv/bin/python"
-if [[ -x "$VENV_PYTHON" ]] && "$VENV_PYTHON" -c 'import sys; sys.exit(sys.version_info < (3,10))' >/dev/null 2>&1; then
-  PYTHON_BIN="$VENV_PYTHON"
-elif command -v python3 >/dev/null 2>&1 && "$(command -v python3)" -c 'import sys; sys.exit(sys.version_info < (3,10))' >/dev/null 2>&1; then
-  PYTHON_BIN="$(command -v python3)"
-else
-  echo "Monitor 啟動失敗：需要 Python 3.10 或更新版本。"
-  pause_and_exit
-fi
-
-PORT="$("$PYTHON_BIN" -c 'import json, sys; print(int(json.load(open(sys.argv[1]))["port"]))' "$PROJECT_DIR/config/server_params.json")" || pause_and_exit
+export MONITOR_ROOT="$PROJECT_DIR"
+PORT="$("$NATIVE" port)" || pause_and_exit
+SERVER=("$NATIVE" serve)
 TARGET_URL="http://127.0.0.1:${PORT}/monitor"
 HEALTH_URL="http://127.0.0.1:${PORT}/health"
 
@@ -47,7 +39,7 @@ if [[ "$health_status" != "000" ]]; then
 fi
 
 cd "$PROJECT_DIR" || pause_and_exit
-"$PYTHON_BIN" server.py >"$LOG_FILE" 2>&1 &
+"${SERVER[@]}" >"$LOG_FILE" 2>&1 &
 SERVER_PID=$!
 cleanup() { kill "$SERVER_PID" 2>/dev/null || true; }
 trap cleanup EXIT INT TERM

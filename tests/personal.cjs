@@ -54,7 +54,7 @@ const base = online || extension ? 'https://yamamoto789.github.io/monitor/' : 'h
       if (!direct && r.url() === base + 'series.json') return route.abort();
       if (online) return route.continue();
       const file = new URL(r.url()).pathname.slice(new URL(base).pathname.length) || 'index.html';
-      assert.match(file, /^[a-z]+\.(html|js|css|json|svg)$/);
+      assert.match(file, /^[a-z]+\.(html|js|css|json|svg|wasm)$/);
       if (file === 'market.json' && process.env.MONITOR_TEST_MARKET)
         return route.fulfill({ path: process.env.MONITOR_TEST_MARKET });
       return route.fulfill({ path: 'docs/' + file });

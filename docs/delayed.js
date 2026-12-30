@@ -1,271 +1,273 @@
 'use strict';
-
 // Personal browser integration test. Never send file contents, open interest or user data.
 const DelayedTest = (() => {
-  function inventory(text, now) {
-    const lines = text.trim().split(/\r?\n/);
-    if (lines[0] !== 'Series Search Results for SPX') throw Error();
-    const start = lines.findIndex((l) =>
-      /^ProductSymbol\s+year\s+Month\s+Day\s+Integer\s+Dec\s+C\/P\s+Call\s+Put\b/.test(l),
-    );
-    if (start < 0) throw Error();
-    const rows = new Map(),
-      sides = new Set();
-    for (const line of lines.slice(start + 1)) {
-      const parts = line
-        .split('\t')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const [root, y, m, d, whole, frac, rights] = parts;
-      if (!['SPX', 'SPXW'].includes(root)) continue;
-      if (
-        parts.length !== 10 ||
-        !/^20\d{2}$/.test(y) ||
-        !/^\d{3}$/.test(frac) ||
-        !/^(C|P|C\s+P)$/.test(rights) ||
-        ![m, d, whole, parts[7], parts[8]].every((s) => /^\d+$/.test(s))
-      )
-        throw Error();
-      const date = [y, m.padStart(2, '0'), d.padStart(2, '0')].join('-');
-      if (new Date(date).toISOString().slice(0, 10) !== date) throw Error();
-      if (SpxRisk.settlement(date + ' SPXW') <= now) continue;
-      const strike = Number(whole) * 1000 + Number(frac);
-      if (!(strike > 0 && strike < 1e8)) throw Error();
-      for (const side of rights.split(/\s+/)) {
-        const prefix = root + date.replaceAll('-', '').slice(2) + side;
-        const key = '.' + prefix + strike / 1000;
-        const oi = Number(parts[side === 'C' ? 7 : 8]);
-        if (rows.has(key) || !Number.isSafeInteger(oi)) throw Error();
-        rows.set(key, { option: prefix + String(strike).padStart(8, '0'), open_interest: oi });
-        sides.add(root + side);
-      }
-    }
-    if (sides.size !== 4 || rows.size > 60000) throw Error();
-    return rows;
-  }
-
-  function nyDay(now) {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/New_York',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(now);
-    return ['year', 'month', 'day'].map((k) => parts.find((p) => p.type === k).value).join('-');
-  }
-
-  function directory(data, now) {
-    const { date, count, series } = data;
-    const age = Date.parse(nyDay(now)) - Date.parse(date);
-    if (
-      !/^20\d\d-\d\d-\d\d$/.test(date) ||
-      new Date(date).toISOString().slice(0, 10) !== date ||
-      !(age >= 0 && age <= 6 * 86400000) ||
-      !Number.isInteger(count) ||
-      count < 10000 ||
-      count > 60000
-    )
-      throw Error('C1');
-    const rows = new Map(),
-      roots = new Set();
-    let listed = 0;
-    for (const [key, strikes] of Object.entries(series)) {
-      if (!/^SPXW?\d{6}$/.test(key) || !Array.isArray(strikes) || !strikes.length) throw Error('C1');
-      const root = key.slice(0, -6);
-      const expiry = '20' + key.slice(-6, -4) + '-' + key.slice(-4, -2) + '-' + key.slice(-2);
-      if (expiry < date || new Date(expiry).toISOString().slice(0, 10) !== expiry) throw Error('C1');
-      const expired = SpxRisk.settlement(expiry + ' ' + root) <= now;
-      let previous = 0;
-      for (const strike of strikes) {
-        if (!Number.isSafeInteger(strike) || strike <= previous || strike >= 1e8) throw Error('C1');
-        previous = strike;
-        listed += 2;
-        if (expired) continue;
-        roots.add(root);
-        for (const side of ['C', 'P']) {
-          rows.set('.' + key + side + strike / 1000, {
-            option: key + side + String(strike).padStart(8, '0'),
-          });
+    const integer = (value) => Number.isSafeInteger(value);
+    const finite = (value) => Number.isFinite(value);
+    function inventory(text, now) {
+        const lines = text.trim().split(/\r?\n/);
+        if (lines[0] !== 'Series Search Results for SPX')
+            throw Error();
+        const start = lines.findIndex((l) => /^ProductSymbol\s+year\s+Month\s+Day\s+Integer\s+Dec\s+C\/P\s+Call\s+Put\b/.test(l));
+        if (start < 0)
+            throw Error();
+        const rows = new Map(), sides = new Set();
+        for (const line of lines.slice(start + 1)) {
+            const parts = line
+                .split('\t')
+                .map((s) => s.trim())
+                .filter(Boolean);
+            const [root, y, m, d, whole, frac, rights] = parts;
+            if (!['SPX', 'SPXW'].includes(root))
+                continue;
+            if (parts.length !== 10 ||
+                !/^20\d{2}$/.test(y) ||
+                !/^\d{3}$/.test(frac) ||
+                !/^(C|P|C\s+P)$/.test(rights) ||
+                ![m, d, whole, parts[7], parts[8]].every((s) => /^\d+$/.test(s)))
+                throw Error();
+            const date = [y, m.padStart(2, '0'), d.padStart(2, '0')].join('-');
+            if (new Date(date).toISOString().slice(0, 10) !== date)
+                throw Error();
+            if (SpxRisk.settlement(date + ' SPXW') <= now)
+                continue;
+            const strike = Number(whole) * 1000 + Number(frac);
+            if (!(strike > 0 && strike < 1e8))
+                throw Error();
+            for (const side of rights.split(/\s+/)) {
+                const prefix = root + date.replaceAll('-', '').slice(2) + side;
+                const key = '.' + prefix + strike / 1000;
+                const oi = Number(parts[side === 'C' ? 7 : 8]);
+                if (rows.has(key) || !integer(oi))
+                    throw Error();
+                rows.set(key, { option: prefix + String(strike).padStart(8, '0'), open_interest: oi });
+                sides.add(root + side);
+            }
         }
-      }
+        if (sides.size !== 4 || rows.size > 60000)
+            throw Error();
+        return rows;
     }
-    if (listed !== count || roots.size !== 2 || Object.keys(series).length < 30) throw Error('C1');
-    return rows;
-  }
-
-  // Keep OI only for this connection. Any directory change requires another full Summary.
-  async function automatic(signal, progress, cache) {
-    let rows, date;
-    try {
-      const response = await fetch('./series.json', {
-        cache: 'no-cache',
-        credentials: 'omit',
-        redirect: 'error',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-      });
-      if (!response.ok || Number(response.headers.get('content-length')) > 1000000) throw Error();
-      const data = await response.json();
-      rows = directory(data, Date.now());
-      date = data.date;
-    } catch {
-      throw Error('C1');
+    function nyDay(now) {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).formatToParts(now);
+        return ['year', 'month', 'day'].map((k) => parts.find((p) => p.type === k)?.value).join('-');
     }
-    const now = Date.now();
-    const reuse =
-      cache?.date === date &&
-      cache.day === nyDay(now) &&
-      now >= cache.loaded &&
-      now - cache.loaded < 900000 &&
-      cache.oi.size === rows.size &&
-      [...rows.keys()].every((name) => cache.oi.has(name));
-    if (reuse) {
-      for (const [name, row] of rows) row.open_interest = cache.oi.get(name);
-    }
-    const snapshot = await price(rows, signal, progress, date, !reuse);
-    if (cache && !reuse && !signal.aborted) {
-      cache.date = date;
-      cache.day = nyDay(now);
-      cache.loaded = now;
-      cache.oi = new Map([...rows].map(([name, row]) => [name, row.open_interest]));
-    }
-    return snapshot;
-  }
-
-  async function events(names, signal, types, timeout = 30000) {
-    const response = await fetch('https://demo.dxfeed.com/webservice/rest/events.json', {
-      method: 'POST',
-      body: new URLSearchParams({
-        events: types,
-        symbols: names.join(','),
-        timeout: '5',
-      }),
-      cache: 'no-store',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
-    });
-    if (!response.ok) throw Error();
-    const payload = await response.json();
-    if (!['OK', 'TIMED_OUT'].includes(payload.status)) throw Error();
-    return payload;
-  }
-
-  function quotes(names, signal, summary) {
-    return events(names, signal, summary ? 'Quote,Summary' : 'Quote');
-  }
-
-  function indices(signal) {
-    // Separate from contract batches and the OI cache. A failed leg must not discard the chain.
-    return events(['SPX', 'VIX'], signal, 'Trade,Summary', 8000).catch(() => null);
-  }
-
-  async function request(file, signal, progress) {
-    const now = Date.now();
-    if (
-      !file.size ||
-      file.size > 12000000 ||
-      nyDay(file.lastModified) !== nyDay(now) ||
-      file.lastModified > now + 60000
-    )
-      throw Error('OCC_DATE');
-    const rows = inventory(await file.text(), now);
-    if (!rows.size) throw Error();
-    const snapshot = await price(rows, signal, progress);
-    return new Blob([JSON.stringify(snapshot)]);
-  }
-
-  function usable(name, quote, summary, requireOI) {
-    return (
-      quote?.eventSymbol === name &&
-      Number.isFinite(quote.bidPrice) &&
-      Number.isFinite(quote.askPrice) &&
-      quote.bidPrice >= 0 &&
-      quote.askPrice > 0 &&
-      quote.bidPrice <= quote.askPrice &&
-      [quote.bidTime, quote.askTime].every(
-        (t) => Number.isSafeInteger(t) && t > 0 && t <= Date.now() + 5000,
-      ) &&
-      (!requireOI ||
-        (summary?.eventSymbol === name &&
-          Number.isSafeInteger(summary.openInterest) &&
-          summary.openInterest >= 0))
-    );
-  }
-
-  async function price(rows, signal, progress, directoryDate, requireOI = false) {
-    const names = [...rows.keys()];
-    const stop = new AbortController();
-    const task = AbortSignal.any([signal, stop.signal]);
-    let latest = 0,
-      valid = 0,
-      next = 0,
-      done = 0;
-    async function worker() {
-      while (next < names.length) {
-        const batch = names.slice(next, next + 4000);
-        next += batch.length;
-        const { Quote: events = {}, Summary: summaries = {} } = await quotes(batch, task, requireOI);
-        const complete = (k) => usable(k, events[k], summaries[k], requireOI);
-        const missing = batch.filter((k) => !complete(k));
-        if (missing.length) {
-          const retry = await quotes(missing, task, requireOI);
-          Object.assign(events, retry.Quote);
-          Object.assign(summaries, retry.Summary);
+    function catalog(data, now) {
+        const { date, count, series } = data;
+        if (typeof date !== 'string')
+            throw Error('C1');
+        const age = Date.parse(nyDay(now)) - Date.parse(date);
+        if (!/^20\d\d-\d\d-\d\d$/.test(date) ||
+            new Date(date).toISOString().slice(0, 10) !== date ||
+            !(age >= 0 && age <= 6 * 86400000) ||
+            !integer(count) ||
+            count < 10000 ||
+            count > 60000)
+            throw Error('C1');
+        const entries = Object.entries(series);
+        const rows = new Map(), roots = new Set();
+        let listed = 0;
+        for (const [key, strikes] of entries) {
+            if (!/^SPXW?\d{6}$/.test(key) || !Array.isArray(strikes) || !strikes.length)
+                throw Error('C1');
+            const root = key.slice(0, -6);
+            const expiry = '20' + key.slice(-6, -4) + '-' + key.slice(-4, -2) + '-' + key.slice(-2);
+            if (expiry < date || new Date(expiry).toISOString().slice(0, 10) !== expiry)
+                throw Error('C1');
+            const expired = SpxRisk.settlement(expiry + ' ' + root) <= now;
+            let previous = 0;
+            for (const strike of strikes) {
+                if (!integer(strike) || strike <= previous || strike >= 1e8)
+                    throw Error('C1');
+                previous = strike;
+                listed += 2;
+                if (expired)
+                    continue;
+                roots.add(root);
+                for (const side of ['C', 'P']) {
+                    rows.set('.' + key + side + strike / 1000, {
+                        option: key + side + String(strike).padStart(8, '0'),
+                    });
+                }
+            }
         }
-        task.throwIfAborted();
-        for (const name of batch) {
-          if (!complete(name)) throw Error('DX');
-          const e = events[name];
-          if (requireOI) rows.get(name).open_interest = summaries[name].openInterest;
-          if (e.bidPrice > 0) valid++;
-          latest = Math.max(latest, e.bidTime, e.askTime);
-          Object.assign(rows.get(name), {
-            bid: e.bidPrice,
-            ask: e.askPrice,
-            bid_time: e.bidTime,
-            ask_time: e.askTime,
-          });
+        if (listed !== count || roots.size !== 2 || entries.length < 30)
+            throw Error('C1');
+        return { date, rows };
+    }
+    function directory(data, now) {
+        return catalog(data, now).rows;
+    }
+    // Keep OI only for this connection. Any directory change requires another full Summary.
+    async function automatic(signal, progress, cache) {
+        let listing;
+        try {
+            const response = await fetch('./series.json', {
+                cache: 'no-cache',
+                credentials: 'omit',
+                redirect: 'error',
+                signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+            });
+            if (!response.ok || Number(response.headers.get('content-length')) > 1000000)
+                throw Error();
+            const data = await response.json();
+            listing = catalog(data, Date.now());
         }
-        done += batch.length;
-        progress(done, rows.size);
-      }
+        catch {
+            throw Error('C1');
+        }
+        const { date, rows } = listing;
+        const now = Date.now();
+        const loaded = cache?.loaded, oi = cache?.oi;
+        const reuse = cache?.date === date &&
+            cache.day === nyDay(now) &&
+            loaded !== undefined &&
+            now >= loaded &&
+            now - loaded < 900000 &&
+            oi !== undefined &&
+            oi.size === rows.size &&
+            [...rows.keys()].every((name) => oi.has(name));
+        if (reuse) {
+            for (const [name, row] of rows)
+                row.open_interest = oi.get(name);
+        }
+        const snapshot = await price(rows, signal, progress, date, !reuse);
+        if (cache && !reuse && !signal.aborted) {
+            cache.date = date;
+            cache.day = nyDay(now);
+            cache.loaded = now;
+            cache.oi = new Map([...rows].map(([name, row]) => [name, row.open_interest]));
+        }
+        return snapshot;
     }
-    try {
-      await Promise.all(Array.from({ length: directoryDate ? 3 : 1 }, worker));
-    } finally {
-      stop.abort();
+    async function events(names, signal, types, timeout = 30000) {
+        const response = await fetch('https://demo.dxfeed.com/webservice/rest/events.json', {
+            method: 'POST',
+            body: new URLSearchParams({
+                events: types,
+                symbols: names.join(','),
+                timeout: '5',
+            }),
+            cache: 'no-store',
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            redirect: 'error',
+            signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+        });
+        if (!response.ok)
+            throw Error();
+        const payload = await response.json();
+        if (payload.status !== 'OK' && payload.status !== 'TIMED_OUT')
+            throw Error();
+        return payload;
     }
-    return {
-      source: 'dxfeed-demo',
-      directoryDate,
-      timestamp: new Date(latest).toISOString(),
-      coverage: { requested: rows.size, received: rows.size, priced: rows.size, valid },
-      data: { symbol: 'SPX', options: [...rows.values()] },
-    };
-  }
-  function fromExtension(signal) {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => finish(), 25000);
-      const abort = () => finish();
-      function finish(event) {
-        clearTimeout(timer);
-        document.removeEventListener('monitor-occ-report', finish);
-        signal.removeEventListener('abort', abort);
-        const data = event?.detail;
-        if (
-          typeof data?.text !== 'string' ||
-          !Number.isSafeInteger(data.received) ||
-          Math.abs(Date.now() - data.received) > 30000
-        )
-          return reject(Error('OCC_READ'));
-        resolve(new File([data.text], 'OCC.txt', { lastModified: data.received }));
-      }
-      document.addEventListener('monitor-occ-report', finish);
-      signal.addEventListener('abort', abort, { once: true });
-      document.dispatchEvent(new Event('monitor-occ-read'));
-    });
-  }
-  return { inventory, request, fromExtension, directory, automatic, indices, nyDay, usable };
+    function quotes(names, signal, summary) {
+        return events(names, signal, summary ? 'Quote,Summary' : 'Quote');
+    }
+    function indices(signal) {
+        // Separate from contract batches and the OI cache. A failed leg must not discard the chain.
+        return events(['SPX', 'VIX'], signal, 'Trade,Summary', 8000).catch(() => null);
+    }
+    async function request(file, signal, progress) {
+        const now = Date.now();
+        if (!file.size ||
+            file.size > 12000000 ||
+            nyDay(file.lastModified) !== nyDay(now) ||
+            file.lastModified > now + 60000)
+            throw Error('OCC_DATE');
+        const rows = inventory(await file.text(), now);
+        if (!rows.size)
+            throw Error();
+        const snapshot = await price(rows, signal, progress);
+        return new Blob([JSON.stringify(snapshot)]);
+    }
+    function usable(name, quote, summary, requireOI) {
+        return (quote?.eventSymbol === name &&
+            finite(quote.bidPrice) &&
+            finite(quote.askPrice) &&
+            quote.bidPrice >= 0 &&
+            quote.askPrice > 0 &&
+            quote.bidPrice <= quote.askPrice &&
+            [quote.bidTime, quote.askTime].every((t) => integer(t) && t > 0 && t <= Date.now() + 5000) &&
+            (!requireOI ||
+                (summary?.eventSymbol === name && integer(summary.openInterest) && summary.openInterest >= 0)));
+    }
+    async function price(rows, signal, progress, directoryDate, requireOI = false) {
+        const names = [...rows.keys()];
+        const stop = new AbortController();
+        const task = AbortSignal.any([signal, stop.signal]);
+        let latest = 0, valid = 0, next = 0, done = 0;
+        async function worker() {
+            while (next < names.length) {
+                const batch = names.slice(next, next + 4000);
+                next += batch.length;
+                const { Quote: events = {}, Summary: summaries = {} } = await quotes(batch, task, requireOI);
+                const missing = batch.filter((k) => !usable(k, events[k], summaries[k], requireOI));
+                if (missing.length) {
+                    const retry = await quotes(missing, task, requireOI);
+                    Object.assign(events, retry.Quote);
+                    Object.assign(summaries, retry.Summary);
+                }
+                task.throwIfAborted();
+                for (const name of batch) {
+                    const e = events[name], oi = summaries[name]?.openInterest, row = rows.get(name);
+                    if (!row || !usable(name, e, summaries[name], requireOI))
+                        throw Error('DX');
+                    if (requireOI && integer(oi))
+                        row.open_interest = oi;
+                    if (e.bidPrice > 0)
+                        valid++;
+                    latest = Math.max(latest, e.bidTime, e.askTime);
+                    Object.assign(row, {
+                        bid: e.bidPrice,
+                        ask: e.askPrice,
+                        bid_time: e.bidTime,
+                        ask_time: e.askTime,
+                    });
+                }
+                done += batch.length;
+                progress(done, rows.size);
+            }
+        }
+        try {
+            await Promise.all(Array.from({ length: directoryDate ? 3 : 1 }, worker));
+        }
+        finally {
+            stop.abort();
+        }
+        return {
+            source: 'dxfeed-demo',
+            directoryDate,
+            timestamp: new Date(latest).toISOString(),
+            coverage: { requested: rows.size, received: rows.size, priced: rows.size, valid },
+            data: { symbol: 'SPX', options: [...rows.values()] },
+        };
+    }
+    function fromExtension(signal) {
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => finish(), 25000);
+            const abort = () => finish();
+            function finish(event) {
+                clearTimeout(timer);
+                document.removeEventListener('monitor-occ-report', finish);
+                signal.removeEventListener('abort', abort);
+                const data = event?.detail;
+                if (typeof data?.text !== 'string' ||
+                    !integer(data.received) ||
+                    Math.abs(Date.now() - data.received) > 30000)
+                    return reject(Error('OCC_READ'));
+                resolve(new File([data.text], 'OCC.txt', { lastModified: data.received }));
+            }
+            document.addEventListener('monitor-occ-report', finish);
+            signal.addEventListener('abort', abort, { once: true });
+            document.dispatchEvent(new Event('monitor-occ-read'));
+        });
+    }
+    return { inventory, request, fromExtension, directory, automatic, indices, nyDay, usable };
 })();
-if (typeof module !== 'undefined') module.exports = DelayedTest;
+if (typeof module !== 'undefined')
+    module.exports = DelayedTest;

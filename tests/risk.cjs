@@ -19,7 +19,7 @@ const file = 'runtime/spx/dx-demo-verified.json';
       if (offline || !url.startsWith(base) || r.method() !== 'GET') return route.abort();
       if (online) return route.continue();
       const name = new URL(url).pathname.slice(1) || 'index.html';
-      assert.match(name, /^[a-z]+\.(js|css|html|json|svg)$/);
+      assert.match(name, /^[a-z]+\.(js|css|html|json|svg|wasm)$/);
       return route.fulfill({ path: 'docs/' + name });
     });
     // File-only replay must not blend a past chain with a new index tick.

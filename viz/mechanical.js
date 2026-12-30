@@ -4,21 +4,11 @@ import { esc, num, pct } from './elements.js';
 import { UI_LANG, flowCopy } from './language.js';
 import { MECHANICAL_COPY, formulaBoxes } from './methodology.js';
 import { leverageKpi } from './leverage_charts.js';
-import {
-  crossRegimeState,
-  flowGamma,
-  flowPctLabel,
-  flowRiskState,
-  flowStateClass,
-  flowUsd,
-} from './flow_metrics.js';
+import { crossRegimeState, flowGamma, flowPctLabel, flowRiskState, flowStateClass, flowUsd, } from './flow_metrics.js';
 import { dashboard } from './state.js';
-
 function mechanicalMethodologyDrawer(id, method = {}, meta = {}) {
-  const copy = MECHANICAL_COPY[id] || {},
-    parameters = method.parameters || {},
-    lifecycle = parameters.lifecycle_thresholds;
-  return /* HTML */ `<details class="leverage-method">
+    const copy = MECHANICAL_COPY[id] || {}, parameters = method.parameters || {}, lifecycle = parameters.lifecycle_thresholds;
+    return /* HTML */ `<details class="leverage-method">
     <summary>${esc(flowCopy('來源、公式與限制', 'Sources, formulas & limitations'))}</summary>
     <div>
       <div class="method-grid">
@@ -57,110 +47,90 @@ function mechanicalMethodologyDrawer(id, method = {}, meta = {}) {
     </div>
   </details>`;
 }
-
 // This panel reads the exact published score vector. Private observations stay local.
 const commonFactors = [
-  ['cta', 'CTA', 'CTA'],
-  ['leveraged_etf_current_day', 'ETF 再平衡', 'ETF rebalance'],
-  ['liquidity', '流動性', 'Liquidity'],
-  ['momentum_unwind', '動能平倉', 'Momentum unwind'],
-  ['leadership_rotation', '板塊輪動', 'Rotation'],
-  ['leverage_stock', '槓桿存量', 'Leverage'],
-  ['forced_flow_confirmation', '被動賣壓', 'Forced flow'],
+    ['cta', 'CTA', 'CTA'],
+    ['leveraged_etf_current_day', 'ETF 再平衡', 'ETF rebalance'],
+    ['liquidity', '流動性', 'Liquidity'],
+    ['momentum_unwind', '動能平倉', 'Momentum unwind'],
+    ['leadership_rotation', '板塊輪動', 'Rotation'],
+    ['leverage_stock', '槓桿存量', 'Leverage'],
+    ['forced_flow_confirmation', '被動賣壓', 'Forced flow'],
 ];
-document.addEventListener(
-  'toggle',
-  async (event) => {
+document.addEventListener('toggle', async (event) => {
     const target = event.target;
-    if (!(target instanceof HTMLDetailsElement) || !target.open || target.id !== 'shared-baseline') return;
+    if (!(target instanceof HTMLDetailsElement) || !target.open || target.id !== 'shared-baseline')
+        return;
     const output = target.querySelector('div');
     const flow = dashboard.mechanicalFlow;
-    if (!output || !flow) return;
+    if (!output || !flow)
+        return;
     output.textContent = flowCopy('讀取共同基準…', 'Loading baseline…');
     try {
-      const response = await fetch('https://yamamoto789.github.io/monitor/market.json', {
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!response.ok) throw Error();
-      const { seven } = await response.json();
-      const row = seven.rows.find((r) => r[0] === flow.as_of) ?? seven.rows.at(-1);
-      if (!row || row.length < 9 || !row.slice(1, 9).every((x) => Number.isFinite(x) && x >= 0 && x <= 100))
-        throw Error();
-      const same = row[0] === flow.as_of;
-      const state = flow.current_mechanical_state;
-      const labels = [
-        flowCopy('因子', 'Factor'),
-        flowCopy('共同基準', 'Public baseline') + ' · ' + row[0],
-        flowCopy('本機擴充', 'Local extended') + ' · ' + flow.as_of,
-        flowCopy('同日差額', 'Same-day delta'),
-      ];
-      const rows = [
-        [flowCopy('綜合分數', 'Score'), state.score],
-        ...commonFactors.map(([k, c, e]) => [flowCopy(c, e), state.components?.[k]]),
-      ];
-      output.innerHTML = `<p class="sub">${seven.fallback ? flowCopy('沿用前次基準。', 'Previous baseline. ') : ''}${esc(flowCopy('兩端共用公開七因子。擴充版另採 SPY 成交、較廣 ETF 和個股、FINRA 與 CFTC。缺項重分配權重，異日不相減。', 'Both clients share the public model. The extended version uses SPY turnover, broader ETFs and stocks, FINRA and CFTC. Missing weights are rescaled. Differences require matching dates.'))}</p>
+        const response = await fetch('https://yamamoto789.github.io/monitor/market.json', {
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            cache: 'no-store',
+            signal: AbortSignal.timeout(12000),
+        });
+        if (!response.ok)
+            throw Error();
+        const { seven } = (await response.json());
+        const row = seven.rows.find((r) => r[0] === flow.as_of) ?? seven.rows.at(-1);
+        if (!row || row.length < 9 || !row.slice(1, 9).every((x) => Number.isFinite(x) && x >= 0 && x <= 100))
+            throw Error();
+        const same = row[0] === flow.as_of;
+        const state = flow.current_mechanical_state;
+        const labels = [
+            flowCopy('因子', 'Factor'),
+            flowCopy('共同基準', 'Public baseline') + ' · ' + row[0],
+            flowCopy('本機擴充', 'Local extended') + ' · ' + flow.as_of,
+            flowCopy('同日差額', 'Same-day delta'),
+        ];
+        const rows = [
+            [flowCopy('綜合分數', 'Score'), state.score],
+            ...commonFactors.map(([k, c, e]) => [
+                flowCopy(c, e),
+                state.components?.[k],
+            ]),
+        ];
+        output.innerHTML = `<p class="sub">${seven.fallback ? flowCopy('沿用前次基準。', 'Previous baseline. ') : ''}${esc(flowCopy('兩端共用公開七因子。擴充版另採 SPY 成交、較廣 ETF 和個股、FINRA 與 CFTC。缺項重分配權重，異日不相減。', 'Both clients share the public model. The extended version uses SPY turnover, broader ETFs and stocks, FINRA and CFTC. Missing weights are rescaled. Differences require matching dates.'))}</p>
     <div style="overflow:auto"><table><thead><tr>${labels.map((l) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map(([name, v], i) => `<tr><th>${esc(name)}</th><td>${num(row[i + 1], 2)}</td><td>${Number.isFinite(v) ? num(v, 2) : '—'}</td><td>${same && Number.isFinite(v) ? num(v - row[i + 1], 2) : '—'}</td></tr>`).join('')}</tbody></table></div>`;
-    } catch {
-      output.textContent = flowCopy('公開基準暫時無法取得。', 'Public baseline unavailable.');
     }
-  },
-  true,
-);
-
+    catch {
+        output.textContent = flowCopy('公開基準暫時無法取得。', 'Public baseline unavailable.');
+    }
+}, true);
 function renderMechanicalFlow(flow, leverage, data) {
-  if (flow?.stale_fallback)
-    return `<article class="card full"><div class="errorbox">更新失敗，已停用當前評分。上次成功資料日期 ${esc(flow.as_of || '—')} · ${esc(flow.live_refresh_error || '')}</div></article>`;
-  if (!flow || flow.status === 'not_applicable')
-    return `<article class="card full"><div class="empty">${esc(flowCopy('機械性資金流目前僅適用 SPX，原槓桿與市場結構資料仍可在下方閱讀。', 'Mechanical-flow analysis currently applies to SPX; leverage and market-structure detail remains available below.'))}</div></article>`;
-  if (!flow.cta)
-    return `<article class="card full"><div class="empty">${esc(flowCopy('價格代理資料暫時不可用；不以中性分數代替。', 'Price proxies are unavailable; no neutral score has been substituted.'))}</div></article>`;
-  const momentum = flow.momentum_combined,
-    liquidity = flow.liquidity || {},
-    layers = flow.leverage_layers || {},
-    stock = layers.leverage_stock || {},
-    leverageFlow = layers.leverage_flow || {},
-    forcedBase = layers.forced_flow || {},
-    retail = layers.retail_leverage || leverage?.summary?.retail_leverage || {},
-    cftc = layers.cftc_positioning || leverage?.summary?.cftc_leveraged_funds || {},
-    letf = flow.leveraged_etf || {},
-    exposure = data?.exposure || {},
-    gamma = flowGamma(exposure),
-    currentBase = flow.current_mechanical_state || {};
-  const currentLetf = letf.current_day_estimated_rebalance || {},
-    forced = forcedBase.score ?? null;
-  const composite = currentBase.score ?? null,
-    state = currentBase.state || flowRiskState(composite);
-  const absorption = liquidity.score ?? null,
-    macroScore = dashboard.macroLiquidity?.score ?? null;
-  const crossState = crossRegimeState(composite, macroScore);
-  const severe = Object.values(currentBase.components || {}).filter(
-    (value) => Number.isFinite(value) && value >= 50,
-  ).length;
-  const resonance =
-    composite === null
-      ? flowCopy('資料不足，暫停判讀。', 'Insufficient current data.')
-      : severe >= 2
-        ? flowCopy(
-            '多個機械渠道壓力偏高，請對照情境表。',
-            'Multiple components show elevated stress. See scenarios.',
-          )
-        : flowCopy('目前廣泛機械賣盤共振較弱。', 'Broad mechanical-selling resonance is currently limited.');
-  const riskTile = (label, level, direction, score, pctl, note) =>
-    `<div class="flow-module"><span>${esc(label)}</span><strong class="${flowStateClass(flowRiskState(score))}">${esc(riskLevelLabel(level || flowRiskState(score)))}</strong><em>${esc(directionLabel(direction || '—'))} · ${score === null || score === undefined ? '—' : num(score, 1) + '/100'} · ${esc(flowCopy('分位', 'pctl'))} ${flowPctLabel(pctl)}${note ? ` · ${esc(note)}` : ''}</em></div>`;
-  const confidence = flow.confidence || {};
-  const confidenceScore = confidence.overall_confidence ?? null;
-  const validation = flow.historical_validation || {};
-  const { scenarioTable, minusTwo } = tables.scenarioSummary({
-    flow,
-    exposure,
-    composite,
-    absorption,
-    macroScore,
-  });
-  return /* HTML */ `<article class="flow-hero">
+    if (flow?.stale_fallback)
+        return `<article class="card full"><div class="errorbox">更新失敗，已停用當前評分。上次成功資料日期 ${esc(flow.as_of || '—')} · ${esc(flow.live_refresh_error || '')}</div></article>`;
+    if (!flow || flow.status === 'not_applicable')
+        return `<article class="card full"><div class="empty">${esc(flowCopy('機械性資金流目前僅適用 SPX，原槓桿與市場結構資料仍可在下方閱讀。', 'Mechanical-flow analysis currently applies to SPX; leverage and market-structure detail remains available below.'))}</div></article>`;
+    if (!flow.cta)
+        return `<article class="card full"><div class="empty">${esc(flowCopy('價格代理資料暫時不可用；不以中性分數代替。', 'Price proxies are unavailable; no neutral score has been substituted.'))}</div></article>`;
+    const momentum = flow.momentum_combined, liquidity = flow.liquidity || {}, layers = flow.leverage_layers || {}, stock = layers.leverage_stock || {}, leverageFlow = layers.leverage_flow || {}, forcedBase = layers.forced_flow || {}, retail = layers.retail_leverage || leverage?.summary?.retail_leverage || {}, cftc = layers.cftc_positioning || leverage?.summary?.cftc_leveraged_funds || {}, letf = flow.leveraged_etf || {}, exposure = data?.exposure || {}, gamma = flowGamma(exposure), currentBase = flow.current_mechanical_state || {};
+    const currentLetf = letf.current_day_estimated_rebalance || {}, forced = forcedBase.score ?? null;
+    const composite = currentBase.score ?? null, state = currentBase.state || flowRiskState(composite);
+    const absorption = liquidity.score ?? null, macroScore = dashboard.macroLiquidity?.score ?? null;
+    const crossState = crossRegimeState(composite, macroScore);
+    const severe = Object.values(currentBase.components || {}).filter((value) => Number.isFinite(value) && value >= 50).length;
+    const resonance = composite === null
+        ? flowCopy('資料不足，暫停判讀。', 'Insufficient current data.')
+        : severe >= 2
+            ? flowCopy('多個機械渠道壓力偏高，請對照情境表。', 'Multiple components show elevated stress. See scenarios.')
+            : flowCopy('目前廣泛機械賣盤共振較弱。', 'Broad mechanical-selling resonance is currently limited.');
+    const riskTile = (label, level, direction, score, pctl, note) => `<div class="flow-module"><span>${esc(label)}</span><strong class="${flowStateClass(flowRiskState(score))}">${esc(riskLevelLabel(level || flowRiskState(score)))}</strong><em>${esc(directionLabel(direction || '—'))} · ${score === null || score === undefined ? '—' : num(score, 1) + '/100'} · ${esc(flowCopy('分位', 'pctl'))} ${flowPctLabel(pctl)}${note ? ` · ${esc(note)}` : ''}</em></div>`;
+    const confidence = flow.confidence || {};
+    const confidenceScore = confidence.overall_confidence ?? null;
+    const validation = flow.historical_validation || {};
+    const { scenarioTable, minusTwo } = tables.scenarioSummary({
+        flow,
+        exposure,
+        composite,
+        absorption,
+        macroScore,
+    });
+    return /* HTML */ `<article class="flow-hero">
       <div class="flow-hero-head">
         <div>
           <div class="section-kicker">
@@ -339,5 +309,4 @@ function renderMechanicalFlow(flow, leverage, data) {
       </div>
     </article>`;
 }
-
 export { mechanicalMethodologyDrawer, renderMechanicalFlow };

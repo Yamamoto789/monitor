@@ -11,7 +11,7 @@ for (let day = 1; day <= 30; day++) {
 }
 const now = Date.parse('2026-12-28T15:30Z');
 const stamp = now - 900000;
-let stats;
+let stats, serveWasm;
 const scripts = new Set(['/options.js', '/delayed.js', '/greeks.js', '/pricing.js']);
 const server = createServer(async (request, response) => {
   const path = request.url.split('?')[0];
@@ -21,6 +21,11 @@ const server = createServer(async (request, response) => {
       '<button>Probe</button><script src="greeks.js"></script><script src="delayed.js"></script><script src="options.js"></script>',
     );
   }
+  if (path === '/pricing.wasm') {
+    if (!serveWasm) return response.writeHead(404).end();
+    response.setHeader('Content-Type', 'application/wasm');
+    return response.end(readFileSync('docs/pricing.wasm'));
+  }
   if (scripts.has(path)) {
     response.setHeader('Content-Type', 'text/javascript; charset=utf-8');
     let js = readFileSync('docs' + path, 'utf8').replace(
@@ -28,7 +33,22 @@ const server = createServer(async (request, response) => {
       '/events',
     );
     // Instrument the same production code on both paths without changing runtime APIs.
-    if (path === '/pricing.js') js = 'Date.now = () => ' + now + ';\n' + js;
+    if (path === '/pricing.js') {
+      js = 'Date.now = () => ' + now + ';\n' + js + `
+        let batchCalls = 0, batchRows = 0;
+        pricingReady.then((engine) => {
+          if (!engine) return;
+          const solve = engine.run;
+          engine.run = (rows, ...args) => {
+            const result = solve(rows, ...args);
+            if (result) {
+              batchCalls++;
+              batchRows += rows.length / 5;
+            }
+            return result;
+          };
+        });`;
+    }
     if (path === '/options.js')
       js += `
       const parse = jsonChain, price = SpxRisk.analyze;
@@ -83,7 +103,9 @@ const server = createServer(async (request, response) => {
   });
 });
 
-async function run(browser, mobile, legacy) {
+async function run(browser, mobile, mode) {
+  const legacy = mode === 'main';
+  serveWasm = mode === 'rust-worker';
   const page = await browser.newPage({
     isMobile: mobile,
     viewport: { width: mobile ? 390 : 1440, height: 844 },
@@ -163,6 +185,16 @@ async function run(browser, mobile, legacy) {
       await new Promise((r) => setTimeout(r, 16));
     }
     const metrics = await result;
+    if (!legacy) {
+      const actual = await page.workers()[0].evaluate(async () => {
+        const sample = { active: Boolean((await pricingReady)?.active), batchCalls, batchRows };
+        batchCalls = batchRows = 0;
+        return sample;
+      });
+      assert.deepEqual(actual, {
+        active: serveWasm, batchCalls: serveWasm ? 30 : 0, batchRows: serveWasm ? 15000 : 0,
+      });
+    }
     assert.equal(stats.requests, 10);
     assert.equal(stats.oi, phase === 'quotes' ? 0 : 8);
     assert.equal(metrics.count, 30000);
@@ -171,7 +203,7 @@ async function run(browser, mobile, legacy) {
       JSON.stringify(
         {
           device: mobile ? 'mobile4x' : 'desktop',
-          legacy,
+          mode,
           phase,
           ...stats,
           ...metrics,
@@ -201,8 +233,9 @@ async function run(browser, mobile, legacy) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
   try {
     for (const mobile of [false, true]) {
-      const reference = await run(browser, mobile, true);
-      assert.deepEqual(await run(browser, mobile, false), reference);
+      const reference = await run(browser, mobile, 'main');
+      for (const mode of ['ts-worker', 'rust-worker'])
+        assert.deepEqual(await run(browser, mobile, mode), reference);
     }
   } finally {
     await browser.close();

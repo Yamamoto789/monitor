@@ -12,6 +12,8 @@
 
 **歷史資料由 GitHub Actions 自動收集，無需保持電腦開機。** [查看收集時段與資料範圍](#research-agent)　·　[維護與驗收原則](MAINTENANCE.md#freeze)
 
+本機服務、模型及資料收集器使用 Rust。公開站、監控台、OCC 擴充套件及命令列使用 TypeScript。上方連結指向既有部署。[建置與驗證指南](NATIVE.md)
+
 ## 快速使用
 
 - **打開即自動查詢 SPX／SPXW**　進入[期權結構](https://yamamoto789.github.io/monitor/#options)，往下看「逐履約價報價」。無需安裝、帳號、金鑰或選檔。**來源約延遲 15 分鐘。** 網頁在前景時預設每 30 秒檢查全鏈，可選 1、5 或 15 分鐘節省流量。畫面分列期權最新一側、SPX 和 VIX 距今多久。縮短檢查間隔只能減少網頁等待時間。瀏覽器啟用省流量提示，或回報 2G、3G 等慢速連線時，預設每 5 分鐘檢查。支援 Web Worker 時，在背景執行緒解析全鏈及定價。離開期權頁會停止，返回後重新查詢。按「停止並清除」會暫停至按下「重新同步全鏈」或重新載入網站。
@@ -66,15 +68,15 @@
 | ETF 槓桿存量 | 10% | UPRO、SPXU 絕對槓桿曝險合計的分位，不含本機模型的 FINRA 融資或 CFTC 部位。 |
 | 被動賣壓確認 | 10% | [VIX](https://fred.stlouisfed.org/series/VIXCLS) 分位、跌破 50 日均線的產業占比和 ETF 賣壓的平均。與再平衡因子有重疊，無法直接證明強制平倉。 |
 
-[七因子程式](src/mechanical/pages_factors.py) 使用 Nasdaq、Cboe、S&P Dow Jones Indices 經 FRED 提供的日線和發行商資料，對齊最近共同觀測日。若 FRED 缺少最近已收盤交易日的 SPX 或 VIX，先核對前次共同收盤，再從 Cboe 的 [SPX](https://cdn.cboe.com/api/global/us_indices/daily_prices/SPX_History.csv) 或 [VIX](https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv) 歷史檔補缺。其他日線仍須齊備。分位以先前 252 筆比較，保留 126 個交易日。歷史資料可能修訂，這套代理指標未經完整績效校準。資料不齊時沿用前次通過驗證的整組結果並標記，沒有備援就不評分。
+[七因子程式](rust/models/src/public.rs) 使用 Nasdaq、Cboe、S&P Dow Jones Indices 經 FRED 提供的日線和發行商資料，對齊最近共同觀測日。若 FRED 缺少最近已收盤交易日的 SPX 或 VIX，先核對前次共同收盤，再從 Cboe 的 [SPX](https://cdn.cboe.com/api/global/us_indices/daily_prices/SPX_History.csv) 或 [VIX](https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv) 歷史檔補缺。其他日線仍須齊備。分位以先前 252 筆比較，保留 126 個交易日。歷史資料可能修訂，這套代理指標未經完整績效校準。資料不齊時沿用前次通過驗證的整組結果並標記，沒有備援就不評分。
 
-**四因子價格版** 使用 CTA 賣壓、單日跌幅、21 日波動及 63 日回撤，各占 25%。[四因子計算程式](src/mechanical/pages_pressure.py) 獨立更新。
+**四因子價格版** 使用 CTA 賣壓、單日跌幅、21 日波動及 63 日回撤，各占 25%。[四因子計算程式](rust/models/src/public.rs) 獨立更新。
 
 [![七因子走勢、權重和資料來源](assets/overview.png)](https://yamamoto789.github.io/monitor/#overview)
 
 #### 七因子歷史檢驗
 
-[歷史檢驗](src/mechanical/forward_study.py)從 SOFR 與 IORB 有足夠共同歷史、各因子可計算的日期起逐日重建。以當日收盤為起點，統計未來 1、5、10、20 個交易日報酬、峰谷最大回撤和年化實現波動。分數與回撤、波動的 Pearson 相關係數同時列出重疊樣本和首日起每隔相應天數取一筆的結果。未走完的區間不計，分組少於 20 筆時隱藏均值。較早資料有缺口時退回最近 126 日檢驗，畫面列出實際期間。
+[歷史檢驗](rust/models/src/study.rs)從 SOFR 與 IORB 有足夠共同歷史、各因子可計算的日期起逐日重建。以當日收盤為起點，統計未來 1、5、10、20 個交易日報酬、峰谷最大回撤和年化實現波動。分數與回撤、波動的 Pearson 相關係數同時列出重疊樣本和首日起每隔相應天數取一筆的結果。未走完的區間不計，分組少於 20 筆時隱藏均值。較早資料有缺口時退回最近 126 日檢驗，畫面列出實際期間。
 
 資料為最新修訂版本，並未還原每一天實際發布時間，不能據此推論可交易績效。結果僅涵蓋公開七因子，未將今天的 GEX 補入過去。
 
@@ -86,9 +88,11 @@
 
 #### 獨立 GEX 歷史檢驗
 
+下文收集器指令均從專案根目錄執行。先完成[本機建置](#本機啟動)，並在終端設定 `bin=rust/monitor/target/release`。
+
 - 自算資料採每個交易日收盤前一小時內最後一份合格的完整鏈，需在紐約同日入庫。分開計算原版與加入 Put 絕對曝險占比的結果。詳見[歷史資料自動收集](#research-agent)。
-- 個人持有的雙邊資料可用 `python3 scripts/evaluate_models.py --split-csv runtime/split.csv`。欄位為 `date,available_at,call_gex,put_gex`，同一天兩側必須採相同單位、覆蓋與時點。available_at 為含時區的 ISO 時間。結果保存於 `runtime/split-study.json`。
-- 只有淨 GEX 時可用 `python3 scripts/evaluate_models.py --net-csv runtime/net.csv`。需 `date,price,gex`，日期遞增，price 為 SPX 收盤。僅以先前 252 筆為基準測試淨值的反向分位，另外產生 `runtime/net-study.json`。淨額無法還原雙邊比重。三組結果均不回寫正式模型。工具不會向外下載或公開第三方 GEX 歷史。
+- 個人持有的雙邊資料可用 `"$bin/monitor-collector" evaluate --split-csv runtime/split.csv`。欄位為 `date,available_at,call_gex,put_gex`，同一天兩側必須採相同單位、覆蓋與時點。available_at 為含時區的 ISO 時間。結果保存於 `runtime/split-study.json`。
+- 只有淨 GEX 時可用 `"$bin/monitor-collector" evaluate --net-csv runtime/net.csv`。需 `date,price,gex`，日期遞增，price 為 SPX 收盤。僅以先前 252 筆為基準測試淨值的反向分位，另外產生 `runtime/net-study.json`。淨額無法還原雙邊比重。三組結果均不回寫正式模型。工具不會向外下載或公開第三方 GEX 歷史。
 
 #### 加入報價鏈的七因子試算
 
@@ -128,7 +132,7 @@
 
 - [OCC](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing) 提供合約清單和未平倉量。程式對清單內每一份未排除的 SPX、SPXW 合約，分批查詢 [dxFeed 官方測試服務](https://kb.dxfeed.com/en/getting-started.html) 的延遲 Bid 和 Ask。這個服務供整合測試使用，沒有正式行情可用性保證。
 - 畫面分列買賣時間。星號代表該側報價已超過 30 分鐘。買價為零也算收到資料，只有買價大於零且賣價不低於買價才列為有效雙向報價。覆蓋率以本輪 OCC 清單為準，盤中新掛牌的合約可能尚未出現在清單中。
-- 本機測試頁要求全數符合，缺漏時提示失敗並保留頁面上次成功結果。若要留一份測試檔，執行 `python3 scripts/sync_spx.py dx-demo --verify`，輸出至 `runtime/spx/dx-demo-verified.json`。一般開啟本機頁面不需要執行指令。
+- 本機測試頁要求全數符合，缺漏時提示失敗並保留頁面上次成功結果。若要留一份測試檔，執行 `"$bin/monitor-collector" sync dx-demo --verify`，輸出至 `runtime/spx/dx-demo-verified.json`。一般開啟本機頁面不需要執行指令。
 
 本機測試頁同時讀取最新公開七因子日線，並在有本機機械性資金流快照時另列本機分數。若部分因子缺值，依本機模型原本的可用權重重新正規化，明列缺項與有效權重。兩版資料與分數分開顯示。
 
@@ -138,20 +142,15 @@
 
 | 想查看的資料 | 來源及需求 | 本機指令 |
 | --- | --- | --- |
-| 授權盤中全鏈、SPX 和 VIX | 需 dxFeed 正式 REST 權限及允許儲存快照，OI 來自 OCC | `python3 scripts/sync_spx.py dx-live --watch` |
-| 全鏈延遲報價整合測試與 OI | [dxFeed 測試 API](https://demo.dxfeed.com/webservice/rest/help) 與 OCC，免帳號 | `python3 scripts/sync_spx.py dx-demo --verify --watch` |
-| 合約、履約價和未平倉量，無買賣價 | [OCC 批次報表](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing)，免帳號 | `python3 scripts/sync_spx.py inventory` |
-| 日終最後買賣價 | [ThetaData 日報](https://docs.thetadata.us/operations/option_history_eod.html)，[免費方案](https://docs.thetadata.us/Articles/Getting-Started/Subscriptions.html)需帳號，延遲一天 | `runtime/theta/bin/python scripts/sync_spx.py eod --watch` |
-| 當日逐約買賣價和各自的時間 | [ThetaData 盤中快照](https://docs.thetadata.us/operations/option_snapshot_quote.html)，需相應方案 | `runtime/theta/bin/python scripts/sync_spx.py snapshot --watch` |
+| 授權盤中全鏈、SPX 和 VIX | 需 dxFeed 正式 REST 權限及允許儲存快照，OI 來自 OCC | `"$bin/monitor-collector" sync dx-live --watch` |
+| 全鏈延遲報價整合測試與 OI | [dxFeed 測試 API](https://demo.dxfeed.com/webservice/rest/help) 與 OCC，免帳號 | `"$bin/monitor-collector" sync dx-demo --verify --watch` |
+| 合約、履約價和未平倉量，無買賣價 | [OCC 批次報表](https://www.theocc.com/market-data/market-data-reports/other-market-data-info/batch-processing/series-search-batch-processing)，免帳號 | `"$bin/monitor-collector" sync inventory` |
+| 日終最後買賣價 | [ThetaData 日報](https://docs.thetadata.us/operations/option_history_eod.html)，[免費方案](https://docs.thetadata.us/Articles/Getting-Started/Subscriptions.html)需帳號，延遲一天 | `"$bin/monitor-collector" sync eod --watch` |
+| 當日逐約買賣價和各自的時間 | [ThetaData 盤中快照](https://docs.thetadata.us/operations/option_snapshot_quote.html)，需相應方案 | `"$bin/monitor-collector" sync snapshot --watch` |
 
-使用 ThetaData 時，先在專案根目錄建立獨立環境。以下以 Python 3.13 為例，[官方 SDK](https://docs.thetadata.us/Python-Library/Getting-Started.html) 需要 3.12 以上。從帳戶取得的 `THETADATA_API_KEY` 只設在本機環境，請勿貼到網站或提交至 Git。
+使用 ThetaData 時，先啟動 Theta Terminal v3 並登入具備相應方案的帳戶。收集器經本機 REST 介面 `127.0.0.1:25503` 取得報價。[Theta 連線與核對方式](rust/collector/README.md)
 
-```sh
-python3.13 -m venv runtime/theta
-runtime/theta/bin/python -m pip install thetadata==1.0.19
-```
-
-**驗收授權行情**　設定下列正式權限後，可先執行 `python3 scripts/sync_spx.py dx-live --verify`。需安裝 Node.js。這會在本機檢查四組買賣權、SPX 與 VIX 的事件時間及可定價 OI 覆蓋，通過才寫入 `runtime/spx/dx-live-verified.json`。目前只通過合成資料與失敗路徑測試，尚未取得正式即時行情驗收結果。公開 Demo 仍使用延遲行情。
+**驗收授權行情**　設定下列正式權限後，可先執行 `"$bin/monitor-collector" sync dx-live --verify`。需安裝 Node.js。這會在本機檢查四組買賣權、SPX 與 VIX 的事件時間及可定價 OI 覆蓋，通過才寫入 `runtime/spx/dx-live-verified.json`。目前只通過合成資料與失敗路徑測試，尚未取得正式即時行情驗收結果。公開 Demo 仍使用延遲行情。
 
 **已有 dxFeed 授權時**　僅在執行程式的主機設定 `DXFEED_HOST`（供應商指定的正式主機名稱）及 `DXFEED_TOKEN`（短效 Bearer token）。執行上表的 `dx-live` 指令，在期權頁按「追蹤報價檔」選取 `runtime/spx/dx-live.json`。正常交易時段每輪結束後等待 30 秒，未取得合格快照時保留前檔。此模式預設關閉，不會設定本機排程或公開上傳。詳見[驗證規則](MAINTENANCE.md#spx-greeks)。
 
@@ -178,18 +177,18 @@ runtime/theta/bin/python -m pip install thetadata==1.0.19
 
 #### 選用的本機研究工具
 
-可在專案根目錄執行 `python3 -B scripts/collect_research.py --status` 查閱本機舊資料，或用 `python3 -B scripts/evaluate_models.py` 從 SQLite 重算並在資料庫旁輸出 `model-study.json`。這些指令只讀取本機觀測，不會啟動背景排程。
+可在專案根目錄執行 `"$bin/monitor-collector" research --status` 查閱本機舊資料，或用 `"$bin/monitor-collector" evaluate` 從 SQLite 重算並在資料庫旁輸出 `model-study.json`。這些指令只讀取本機觀測，不會啟動背景排程。
 
 <details>
 <summary>自行建立本機歷史庫或重新啟用 macOS 排程</summary>
 
-僅在資料使用條件允許儲存時使用。已有雲端排程的維護者通常無需安裝 [LaunchAgent](scripts/research_agent.py)。
+僅在資料使用條件允許儲存時使用。已有雲端排程的維護者通常無需安裝 [LaunchAgent](scripts/research_agent.cts)。
 
-**在 macOS 首次安裝或更新收集程式**　需要 Python 3.10 以上、Node.js 18 以上和 curl。在此專案根目錄執行下列指令。首次安裝前先關閉舊的手動收集程序及監控台，避免同時寫入舊庫。安裝後可重新開啟監控台。
+**在 macOS 首次安裝或更新收集程式**　需要 已建置的 Rust 執行檔、Node.js 26 和 curl。在此專案根目錄執行下列指令。首次安裝前先關閉舊的手動收集程序及監控台，避免同時寫入舊庫。安裝後可重新開啟監控台。
 
 ```sh
-python3 -B scripts/research_agent.py install
-python3 -B scripts/collect_research.py --status
+npm run agent -- install
+"$bin/monitor-collector" research --status
 ```
 
 排程在使用者登入時載入，每五分鐘檢查一次到期工作。開機未登入、休眠或離線時可能漏掉盤中資料。恢復後從當前時段繼續，能重新下載的日線會回填，錯過的報價與事前預測保留缺口。
@@ -201,17 +200,17 @@ python3 -B scripts/collect_research.py --status
 | 本機擴充版 | 每 12 小時 | 更新現有機械性資金流模型，記錄可用的分數、成分與來源。 |
 | 驗證報告 | 每 6 小時 | 重算 `model-study.json`，列出合格 GEX 日數、事前預測筆數及已走完的驗證區間。 |
 
-**怎麼檢查**　`--status` 第一行是現用 SQLite 路徑。各表依序列出不同觀測時間數、首末觀測及含修訂的總筆數。排程狀態的 `checked` 是最近檢查時間，`success` 是工作成功時間，`result.observed` 是資料日期或報價時間，三者可能不同。相同內容不重複入庫。資料源出錯會保留上次成功結果並列出 `error`，同一交易時段可再試，其他工作失敗後約 30 分鐘重試。可用空間低於 4 GiB 時排程暫停並標示 `low_disk`，不自動清除歷史。
+**怎麼檢查**　`research --status` 回傳 JSON。`database` 是現用 SQLite 路徑，`inventory` 列出觀測與修訂，`state` 列出排程狀態。排程狀態的 `checked` 是最近檢查時間，`success` 是工作成功時間，`result.observed` 是資料日期或報價時間，三者可能不同。相同內容不重複入庫。資料源出錯會保留上次成功結果並列出 `error`，同一交易時段可再試，其他工作失敗後約 30 分鐘重試。可用空間低於 4 GiB 時排程暫停並標示 `low_disk`，不自動清除歷史。
 
 ```sh
-python3 -B scripts/research_agent.py status
-python3 -B scripts/collect_research.py --status
-python3 -B scripts/evaluate_models.py
+npm run agent -- status
+"$bin/monitor-collector" research --status
+"$bin/monitor-collector" evaluate
 ```
 
-首次安裝會將舊的 `runtime/research.sqlite3` 複製到使用者的 `~/Library/Application Support/Macro Monitor/runtime/`，校驗後保留舊庫作備份。專案中的 `runtime/research-agent/` 指向現用資料目錄。後續重新安裝只更新執行檔與設定，不覆寫歷史。使用 `python3 -B scripts/research_agent.py uninstall` 停用登入排程，資料及指向現用資料庫的連結會保留。
+首次安裝會將舊的 `runtime/research.sqlite3` 複製到使用者的 `~/Library/Application Support/Macro Monitor/runtime/`，校驗後保留舊庫作備份。專案中的 `runtime/research-agent/` 指向現用資料目錄。後續重新安裝只更新執行檔與設定，不覆寫歷史。使用 `npm run agent -- uninstall` 停用登入排程，資料及指向現用資料庫的連結會保留。
 
-**手動使用**　若從未安裝排程，資料會存放在 `runtime/`。可用 `python3 -B scripts/collect_research.py --live` 手動取一次，或用 `--watch` 前景連續收集，Ctrl+C 停止。不必同時運行兩種模式。無參數會回填日線及處理既有核對檔。以 `--replay` 加上 `--status` 所列的完整 SPX UTC 時間戳可離線重播，`identical` 表示重算結果與入庫時相同。
+**手動使用**　若從未安裝排程，資料會存放在 `runtime/`。可用 `"$bin/monitor-collector" research --live` 手動取一次，或用 `--watch` 前景連續收集，Ctrl+C 停止。不必同時運行兩種模式。無參數會回填日線及處理既有核對檔。以 `--replay` 加上 `--status` 所列的完整 SPX UTC 時間戳可離線重播，`identical` 表示重算結果與入庫時相同。
 
 </details>
 
@@ -223,20 +222,23 @@ python3 -B scripts/evaluate_models.py
 
 ## 本機啟動
 
-使用 Python 3.10 以上版本。基本服務使用 Python 標準庫與瀏覽器原生 JavaScript。已下載專案時，直接在倉庫根目錄執行最後一行。
+從專案根目錄執行下列指令。建置使用 Node.js 26 與專案鎖定的 Rust 1.91.1，含 WASM 目標；其餘工具見[建置指南](NATIVE.md)。
 
 ```sh
-git clone https://github.com/Yamamoto789/monitor.git
-cd monitor
-python3 server.py
+npm ci --ignore-scripts
+npm run build
+npm run build:native
+npm start
 ```
 
-開啟 [http://127.0.0.1:8788/monitor](http://127.0.0.1:8788/monitor)。macOS 也可雙擊 [啟動資金與宏觀監控.command](啟動資金與宏觀監控.command)。可用 `python3 server.py --port 8790` 更換連接埠，按 Ctrl+C 停止。
+開啟 [本機 Monitor](http://127.0.0.1:8788/monitor)。要更換連接埠，可執行 `npm start -- --port 8790`。macOS 建置後也可雙擊[啟動資金與宏觀監控.command](啟動資金與宏觀監控.command)。按 Ctrl+C 停止命令列服務。
+
+離線分析可執行 `npm run monitor -- examples/scene_normal.json`。匯入 CSV 使用 `npm run monitor -- --csv FILE`，完整參數見 `npm run monitor -- --help`。設定 `bin=rust/monitor/target/release` 後，可直接執行下文的原生工具指令。
 
 | | 線上 Demo | 本機 Monitor |
 |---|---|---|
 | 資料 | 公開行情、官方週報及模型計算 | 依網路、來源可用性、授權和本機設定而定 |
-| 使用方式 | 直接開啟網頁，切換五個資料頁面 | Python 提供 HTTP API 與完整監控介面 |
+| 使用方式 | 直接開啟網頁，切換五個資料頁面 | 啟動 Rust 服務，透過瀏覽器或命令列查詢 |
 | 適合用途 | 追蹤公開指標、比較條件情境 | 研究美韓市場、槓桿、動能、資金結構與宏觀指標 |
 | 儲存 | 在瀏覽器內切換情境 | 快照和快取留在本機，不隨 Demo 發布 |
 
@@ -253,20 +255,21 @@ Monitor 可獨立運行。頁面中的 Option 連結指向另一個本機服務�
 - 查看每個區塊的來源、觀測日、發布時間與覆蓋率。`PARTIAL` 表示資料不完整，`UNAVAILABLE` 表示無可用結果。缺值不能當作零。
 - **免金鑰查看 SPX 系列**　打開本機頁面，展開頂部「SPX 模型估算」，選到期日，再輸入履約價。頁面會定位最接近的履約價。Call／Put 未平倉量由 OCC 提供，IV、Gamma 和 GEX 由模型估算。頁面在前景時每 15 分鐘更新一次。
 - **分辨估算與報價**　[FlashAlpha 公開曲面](https://flashalpha.com/docs/lab-api-surface)沒有逐合約 Bid／Ask。超出曲面範圍的估算留空。曲面無法使用時，仍可查詢 OCC 系列。可用「匯入 SPX CSV」分析本機授權快照，或參考[期權報價設定](MAINTENANCE.md#spx-公開資料與授權報價)。
-- 執行 `python3 -B scripts/check_market_data.py` 可連線檢查 SPX、SPY 和 VIX 日線是否更新至最近已收盤的交易日。這項檢查不寫入快照。
+- 執行 `"$bin/macro-monitor" check-market` 可連線檢查 SPX、SPY 和 VIX 日線是否更新至最近已收盤的交易日。這項檢查不寫入快照。
 - [市場結構 CSV](examples/market_structure_inputs_template.csv) 和 [槓桿 ETF CSV](examples/leveraged_etf_inputs_template.csv) 提供匯入格式範例。授權檔與憑證請留在本機。
 - 公開資料可能延遲或修訂。CTA 和 ETF 賣壓含模型假設，無法直接觀察機構的實際交易。分數未經完整歷史績效校準。
 
 ## 重現線上版與插圖
 
-[資料收集器](scripts/build_market.py) 使用 Python 3.10 以上版本及 curl。它會連網檢查來源，在 docs 產生不納入版本控制的 market.json。[合約索引建置器](scripts/build_series.py) 另產生 series.json，僅含目錄日期、合約數、系列代碼與履約價。線上資料由 [GitHub Actions](.github/workflows/market-pages.yml) 自動產生。直接以 file:// 開啟時會提供正式站連結。
+完成本機建置後，以下指令核對離線資產、模型與 API，並連網產生 Pages 的 `docs/market.json` 和 `docs/series.json`。系列目錄只含目錄日期、合約數、系列代碼與履約價。[原生建置器](rust/monitor/src/pages.rs) · [Pages 工作流程](.github/workflows/market-pages.yml)
 
 ```sh
-python3 -B scripts/build_market.py
-python3 -B scripts/build_series.py
-python3 -B -m unittest discover -s tests
-python3 -B smoke_standalone.py
+npm run verify
+npm run test:server
+npm run build:pages
 ```
+
+選用的 `npm run test:parity` 使用 Python 重跑原始參考實作，核對相同輸入的結果。
 
 瀏覽器測試需要 Node.js、playwright-core 和 Chrome。direct.cjs 離線驗證自動更新，personal.cjs --direct --online 會直接向測試服務查詢完整鏈。--capture 會更新上方四張圖片，期權插圖只截取 CFTC 區塊。
 

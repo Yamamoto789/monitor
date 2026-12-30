@@ -1,176 +1,98 @@
 import { esc, num, rows, signedNumber } from './elements.js';
-import {
-  leverageComboSvg,
-  leverageKpi,
-  leverageLatest,
-  leverageLegend,
-  leverageRangeButtons,
-  leverageRows,
-  leverageWindow,
-} from './leverage_charts.js';
+import { leverageComboSvg, leverageKpi, leverageLatest, leverageLegend, leverageRangeButtons, leverageRows, leverageWindow, } from './leverage_charts.js';
 import { positioningStageLabel, positioningStateLabel, positioningTone } from './labels.js';
-
 function renderUsLeverage(payload) {
-  if (!payload || !['available', 'PARTIAL', 'DEGRADED'].includes(payload.status))
-    return `<div class="leverage-loading">美國官方歷史序列目前不可用；可展開下方資料源明細查看 FINRA／CFTC 狀態。</div>`;
-  const finra = payload.finra || {},
-    cftc = payload.cftc || {},
-    finraRows = leverageWindow(leverageRows(finra)),
-    cftcRows = leverageWindow(leverageRows(cftc)),
-    summary = payload.summary || {},
-    jpm = payload.jpm_translation || {},
-    deleveraging = summary.deleveraging || {},
-    debtEpisode = summary.margin_debt_deleveraging || {},
-    r2Normalization = summary.retail_leverage_ratio_normalization || {},
-    unwindLabel = deleveraging.components_diverge ? '渠道分化' : positioningStageLabel(deleveraging.stage),
-    debit = leverageLatest(finra, 'debit'),
-    freeTotal = leverageLatest(finra, 'freeTotal'),
-    r2 = leverageLatest(finra, 'r2'),
-    p10 = leverageLatest(finra, 'p10'),
-    debtChange = leverageLatest(finra, 'debtChange'),
-    drawdown = leverageLatest(finra, 'drawdown12m'),
-    assetNet = leverageLatest(cftc, 'assetNet'),
-    leveragedNet = leverageLatest(cftc, 'leveragedNet'),
-    crowding = leverageLatest(cftc, 'leveragedCrowdingP5y'),
-    betaProxy = leverageLatest(cftc, 'equityLsBetaProxy');
-  const kpis = [
-    leverageKpi(
-      '資料覆蓋',
-      `${num(summary.available_channels, 0)}<small> / ${num(summary.total_channels, 0)}</small>`,
-      `<b>${esc(positioningStateLabel(summary.assessment_status))}</b><span>置信度 ${esc(summary.confidence || '—')}</span>`,
-    ),
-    leverageKpi(
-      '客戶融資借方餘額',
-      `$${num(debit, 1)}<small>bn</small>`,
-      `<b>FINRA 月頻</b><span>${esc(summary.finra_as_of)}</span>`,
-    ),
-    leverageKpi(
-      '客戶自由貸方餘額',
-      `$${num(freeTotal, 1)}<small>bn</small>`,
-      `<b>Cash + margin</b><span>可即時提取負債</span>`,
-    ),
-    leverageKpi(
-      '融資／自由貸方餘額',
-      `${num(r2, 2)}<small>×</small>`,
-      `<b>韓國 R2 的美國對應</b><span>不用韓國門檻</span>`,
-    ),
-    leverageKpi(
-      '融資壓力 · 10年分位',
-      `${num(p10, 1)}<small>%</small>`,
-      `<b>120 個月滾動</b><span>只和美國自身比較</span>`,
-      p10 !== null && p10 >= 95,
-    ),
-    leverageKpi(
-      '融資月變動',
-      `${signedNumber(debtChange, 1)}<small>%</small>`,
-      `<b>槓桿流向</b><span>下降才是融資收縮；不是強平</span>`,
-    ),
-    leverageKpi(
-      '相對12月峰值',
-      `${num(drawdown, 1)}<small>%</small>`,
-      `<b>融資 drawdown</b><span>0% 表示窗口新高</span>`,
-    ),
-    leverageKpi(
-      '資產管理人淨倉／OI',
-      `${num(assetNet, 1)}<small>%</small>`,
-      `<b>CFTC TFF 週頻</b><span>${esc(summary.cftc_as_of)}</span>`,
-    ),
-    leverageKpi(
-      '槓桿基金淨倉／OI',
-      `${num(leveragedNet, 1)}<small>%</small>`,
-      `<b>絕對擁擠 ${num(crowding, 0)} 分位</b><span>方向與擁擠分開</span>`,
-    ),
-    leverageKpi(
-      '融資餘額去槓桿進度',
-      `${num(debtEpisode.progress, 0)}<small>%</small>`,
-      `<b>直接使用 Margin Debt</b><span>Peak Debt → fixed Baseline Debt</span>`,
-    ),
-    leverageKpi(
-      '散戶槓桿率正常化進度',
-      `${num(r2Normalization.progress, 0)}<small>%</small>`,
-      `<b>R2 peak → fixed baseline</b><span>不等同融資餘額去槓桿</span>`,
-    ),
-    leverageKpi(
-      'Equity L/S beta 代理',
-      `${num(betaProxy, 2)}<small>β</small>`,
-      `<b>0.5 + z / 6</b><span>S&amp;P + Nasdaq + Dow 公開期貨代理</span>`,
-    ),
-  ].join('');
-  const r2Chart = leverageComboSvg(finraRows, {
-    topLines: [{ key: 'r2', color: 'var(--ink-2)', width: 1.8 }],
-    bottomLines: [{ key: 'p10', color: 'var(--red)', width: 1.4 }],
-    bottomThresholds: [80, 95],
-    topLabel: '倍數 ×',
-    bottomLabel: '10年分位 %',
-    thresholdSuffix: '',
-    aria: '美國融資與自由貸方餘額比及十年分位',
-  });
-  const balanceChart = leverageComboSvg(finraRows, {
-    topLines: [
-      { key: 'debit', color: 'var(--red)', width: 1.8 },
-      { key: 'freeTotal', color: 'var(--green)', width: 1.8 },
-      { key: 'netDebit', color: 'var(--blue)', width: 1.3 },
-    ],
-    bottomLines: [
-      { key: 'debtChange', color: 'var(--red)' },
-      { key: 'creditChange', color: 'var(--green)' },
-    ],
-    topLabel: '$bn',
-    bottomLabel: '月變動 %',
-    aria: 'FINRA 客戶融資與自由貸方餘額',
-  });
-  const cftcChart = leverageComboSvg(cftcRows, {
-    topLines: [
-      { key: 'assetNet', color: 'var(--blue)', width: 1.7 },
-      { key: 'leveragedNet', color: 'var(--red)', width: 1.7 },
-      { key: 'combinedNet', color: 'var(--ink-2)', width: 1.2 },
-    ],
-    bottomLines: [
-      { key: 'assetGross', color: 'var(--blue)' },
-      { key: 'leveragedGross', color: 'var(--amber)' },
-    ],
-    topLabel: '淨倉 / OI %',
-    bottomLabel: 'Gross / OI %',
-    aria: 'CFTC 資產管理人與槓桿基金倉位',
-  });
-  const stressChart = leverageComboSvg(finraRows, {
-    topBars: [{ key: 'debtChange', colorBySign: true, opacity: 0.65 }],
-    bottomLines: [{ key: 'drawdown12m', color: 'var(--amber)', width: 1.8 }],
-    topLabel: '融資月變動 %',
-    bottomLabel: '距12月峰值 %',
-    aria: '美國融資收縮與峰值回撤代理',
-  });
-  const marginUnwindChart = leverageComboSvg(finraRows, {
-    topLines: [
-      { key: 'r2', color: 'var(--red)', width: 1.8 },
-      { key: 'r2Peak10y', color: 'var(--ink-2)', width: 1.1 },
-      { key: 'r2Baseline10y', color: 'var(--green)', width: 1.3 },
-    ],
-    bottomLines: [{ key: 'r2UnwindProgress10y', color: 'var(--blue)', width: 1.8 }],
-    bottomThresholds: [50, 80, 100],
-    topLabel: '融資／自由貸方 ×',
-    bottomLabel: '進度 %',
-    aria: 'FINRA 融資壓力峰值基準與去槓桿進度',
-  });
-  const futuresBetaChart = leverageComboSvg(cftcRows, {
-    topLines: [{ key: 'combinedNet', color: 'var(--ink-2)', width: 1.6 }],
-    bottomLines: [{ key: 'equityLsBetaProxy', color: 'var(--blue)', width: 1.8 }],
-    bottomThresholds: [0.5],
-    topLabel: 'AM + LF net/OI %',
-    bottomLabel: 'L/S beta 代理',
-    aria: 'CFTC Equity Long Short beta 公開代理',
-  });
-  const channelRows = rows(jpm.channels || [], [
-    { label: 'JPM 分析渠道', key: 'channel' },
-    {
-      label: '本項目狀態',
-      render: (row) =>
-        `<span class="pill ${String(row.status || '').includes('已接') ? 'good' : String(row.status || '').includes('私有') ? 'unavailable' : ''}">${esc(row.status)}</span>`,
-    },
-    { label: '原數據源', key: 'source' },
-    { label: '用途／口徑', key: 'use' },
-  ]);
-  return /* HTML */ `<div class="leverage-scope">
+    if (!payload || !['available', 'PARTIAL', 'DEGRADED'].includes(payload.status))
+        return `<div class="leverage-loading">美國官方歷史序列目前不可用；可展開下方資料源明細查看 FINRA／CFTC 狀態。</div>`;
+    const finra = payload.finra || {}, cftc = payload.cftc || {}, finraRows = leverageWindow(leverageRows(finra)), cftcRows = leverageWindow(leverageRows(cftc)), summary = payload.summary || {}, jpm = payload.jpm_translation || {}, deleveraging = summary.deleveraging || {}, debtEpisode = summary.margin_debt_deleveraging || {}, r2Normalization = summary.retail_leverage_ratio_normalization || {}, unwindLabel = deleveraging.components_diverge ? '渠道分化' : positioningStageLabel(deleveraging.stage), debit = leverageLatest(finra, 'debit'), freeTotal = leverageLatest(finra, 'freeTotal'), r2 = leverageLatest(finra, 'r2'), p10 = leverageLatest(finra, 'p10'), debtChange = leverageLatest(finra, 'debtChange'), drawdown = leverageLatest(finra, 'drawdown12m'), assetNet = leverageLatest(cftc, 'assetNet'), leveragedNet = leverageLatest(cftc, 'leveragedNet'), crowding = leverageLatest(cftc, 'leveragedCrowdingP5y'), betaProxy = leverageLatest(cftc, 'equityLsBetaProxy');
+    const kpis = [
+        leverageKpi('資料覆蓋', `${num(summary.available_channels, 0)}<small> / ${num(summary.total_channels, 0)}</small>`, `<b>${esc(positioningStateLabel(summary.assessment_status))}</b><span>置信度 ${esc(summary.confidence || '—')}</span>`),
+        leverageKpi('客戶融資借方餘額', `$${num(debit, 1)}<small>bn</small>`, `<b>FINRA 月頻</b><span>${esc(summary.finra_as_of)}</span>`),
+        leverageKpi('客戶自由貸方餘額', `$${num(freeTotal, 1)}<small>bn</small>`, `<b>Cash + margin</b><span>可即時提取負債</span>`),
+        leverageKpi('融資／自由貸方餘額', `${num(r2, 2)}<small>×</small>`, `<b>韓國 R2 的美國對應</b><span>不用韓國門檻</span>`),
+        leverageKpi('融資壓力 · 10年分位', `${num(p10, 1)}<small>%</small>`, `<b>120 個月滾動</b><span>只和美國自身比較</span>`, p10 !== null && p10 >= 95),
+        leverageKpi('融資月變動', `${signedNumber(debtChange, 1)}<small>%</small>`, `<b>槓桿流向</b><span>下降才是融資收縮；不是強平</span>`),
+        leverageKpi('相對12月峰值', `${num(drawdown, 1)}<small>%</small>`, `<b>融資 drawdown</b><span>0% 表示窗口新高</span>`),
+        leverageKpi('資產管理人淨倉／OI', `${num(assetNet, 1)}<small>%</small>`, `<b>CFTC TFF 週頻</b><span>${esc(summary.cftc_as_of)}</span>`),
+        leverageKpi('槓桿基金淨倉／OI', `${num(leveragedNet, 1)}<small>%</small>`, `<b>絕對擁擠 ${num(crowding, 0)} 分位</b><span>方向與擁擠分開</span>`),
+        leverageKpi('融資餘額去槓桿進度', `${num(debtEpisode.progress, 0)}<small>%</small>`, `<b>直接使用 Margin Debt</b><span>Peak Debt → fixed Baseline Debt</span>`),
+        leverageKpi('散戶槓桿率正常化進度', `${num(r2Normalization.progress, 0)}<small>%</small>`, `<b>R2 peak → fixed baseline</b><span>不等同融資餘額去槓桿</span>`),
+        leverageKpi('Equity L/S beta 代理', `${num(betaProxy, 2)}<small>β</small>`, `<b>0.5 + z / 6</b><span>S&amp;P + Nasdaq + Dow 公開期貨代理</span>`),
+    ].join('');
+    const r2Chart = leverageComboSvg(finraRows, {
+        topLines: [{ key: 'r2', color: 'var(--ink-2)', width: 1.8 }],
+        bottomLines: [{ key: 'p10', color: 'var(--red)', width: 1.4 }],
+        bottomThresholds: [80, 95],
+        topLabel: '倍數 ×',
+        bottomLabel: '10年分位 %',
+        thresholdSuffix: '',
+        aria: '美國融資與自由貸方餘額比及十年分位',
+    });
+    const balanceChart = leverageComboSvg(finraRows, {
+        topLines: [
+            { key: 'debit', color: 'var(--red)', width: 1.8 },
+            { key: 'freeTotal', color: 'var(--green)', width: 1.8 },
+            { key: 'netDebit', color: 'var(--blue)', width: 1.3 },
+        ],
+        bottomLines: [
+            { key: 'debtChange', color: 'var(--red)' },
+            { key: 'creditChange', color: 'var(--green)' },
+        ],
+        topLabel: '$bn',
+        bottomLabel: '月變動 %',
+        aria: 'FINRA 客戶融資與自由貸方餘額',
+    });
+    const cftcChart = leverageComboSvg(cftcRows, {
+        topLines: [
+            { key: 'assetNet', color: 'var(--blue)', width: 1.7 },
+            { key: 'leveragedNet', color: 'var(--red)', width: 1.7 },
+            { key: 'combinedNet', color: 'var(--ink-2)', width: 1.2 },
+        ],
+        bottomLines: [
+            { key: 'assetGross', color: 'var(--blue)' },
+            { key: 'leveragedGross', color: 'var(--amber)' },
+        ],
+        topLabel: '淨倉 / OI %',
+        bottomLabel: 'Gross / OI %',
+        aria: 'CFTC 資產管理人與槓桿基金倉位',
+    });
+    const stressChart = leverageComboSvg(finraRows, {
+        topBars: [{ key: 'debtChange', colorBySign: true, opacity: 0.65 }],
+        bottomLines: [{ key: 'drawdown12m', color: 'var(--amber)', width: 1.8 }],
+        topLabel: '融資月變動 %',
+        bottomLabel: '距12月峰值 %',
+        aria: '美國融資收縮與峰值回撤代理',
+    });
+    const marginUnwindChart = leverageComboSvg(finraRows, {
+        topLines: [
+            { key: 'r2', color: 'var(--red)', width: 1.8 },
+            { key: 'r2Peak10y', color: 'var(--ink-2)', width: 1.1 },
+            { key: 'r2Baseline10y', color: 'var(--green)', width: 1.3 },
+        ],
+        bottomLines: [{ key: 'r2UnwindProgress10y', color: 'var(--blue)', width: 1.8 }],
+        bottomThresholds: [50, 80, 100],
+        topLabel: '融資／自由貸方 ×',
+        bottomLabel: '進度 %',
+        aria: 'FINRA 融資壓力峰值基準與去槓桿進度',
+    });
+    const futuresBetaChart = leverageComboSvg(cftcRows, {
+        topLines: [{ key: 'combinedNet', color: 'var(--ink-2)', width: 1.6 }],
+        bottomLines: [{ key: 'equityLsBetaProxy', color: 'var(--blue)', width: 1.8 }],
+        bottomThresholds: [0.5],
+        topLabel: 'AM + LF net/OI %',
+        bottomLabel: 'L/S beta 代理',
+        aria: 'CFTC Equity Long Short beta 公開代理',
+    });
+    const channelRows = rows(jpm.channels || [], [
+        { label: 'JPM 分析渠道', key: 'channel' },
+        {
+            label: '本項目狀態',
+            render: (row) => `<span class="pill ${String(row.status || '').includes('已接') ? 'good' : String(row.status || '').includes('私有') ? 'unavailable' : ''}">${esc(row.status)}</span>`,
+        },
+        { label: '原數據源', key: 'source' },
+        { label: '用途／口徑', key: 'use' },
+    ]);
+    return /* HTML */ `<div class="leverage-scope">
       <div>
         <strong>美國市場口徑 · 客戶融資 + 機構期貨</strong
         >借鑑韓國的「分子／分母、歷史分位、壓力實現、參與者拆分」，但資料改用 FINRA 月度客戶餘額與 CFTC 週度
@@ -196,7 +118,7 @@ function renderUsLeverage(payload) {
       ${leverageLegend([
         { label: '融資／自由貸方', tone: 'ink' },
         { label: '10年分位', tone: 'red' },
-      ])}${r2Chart}
+    ])}${r2Chart}
       <details class="leverage-method">
         <summary>來源、公式與限制</summary>
         <div>
@@ -343,5 +265,4 @@ function renderUsLeverage(payload) {
       </p>
     </article>`;
 }
-
 export { renderUsLeverage };

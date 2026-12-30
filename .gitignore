@@ -45,3 +45,6 @@ _[Ss][Pp][Xx]*.[Cc][Ss][Vv]
 /DIX.csv
 
 /docs/series.json
+
+# Local Rust builds
+/rust/*/target/

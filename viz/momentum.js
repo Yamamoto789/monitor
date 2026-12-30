@@ -2,24 +2,13 @@ import { htmlNodes, $, esc, indicatorTitle, num, pct } from './elements.js';
 import { dashboard } from './state.js';
 import { flowCopy } from './language.js';
 import { mechanicalMethodologyDrawer } from './mechanical.js';
-
 function renderMomentumDetail(row, forward, rotation, agent) {
-  const diagnostics = forward?.diagnostics || {},
-    delta = forward?.opening_directional_delta || {},
-    vega = forward?.opening_directional_vega || {},
-    directional =
-      forward?.data_mode === 'DIRECTIONAL_OPEN_CLOSE_MODE' &&
-      delta.status === 'AVAILABLE' &&
-      vega.status === 'AVAILABLE',
-    participants = directional ? Object.keys({ ...delta.by_participant, ...vega.by_participant }) : [],
-    participantRows = participants
-      .map(
-        (name) =>
-          `<tr><td>${esc(name)}</td><td>${num(delta.by_participant?.[name], 0)}</td><td>${num(vega.by_participant?.[name], 2)}</td></tr>`,
-      )
-      .join(''),
-    filtered = diagnostics.filtered_reasons || {};
-  return /* HTML */ `<div class="section-kicker">
+    const diagnostics = forward?.diagnostics || {}, delta = forward?.opening_directional_delta || {}, vega = forward?.opening_directional_vega || {}, directional = forward?.data_mode === 'DIRECTIONAL_OPEN_CLOSE_MODE' &&
+        delta.status === 'AVAILABLE' &&
+        vega.status === 'AVAILABLE', participants = directional ? Object.keys({ ...delta.by_participant, ...vega.by_participant }) : [], participantRows = participants
+        .map((name) => `<tr><td>${esc(name)}</td><td>${num(delta.by_participant?.[name], 0)}</td><td>${num(vega.by_participant?.[name], 2)}</td></tr>`)
+        .join(''), filtered = diagnostics.filtered_reasons || {};
+    return /* HTML */ `<div class="section-kicker">
       ${esc(row?.symbol || dashboard.momentumSelected || '—')} · Forward Options Detail
     </div>
     <div class="grid">
@@ -41,9 +30,8 @@ function renderMomentumDetail(row, forward, rotation, agent) {
       </article>
       <article class="card">
         <h3>C. Directional Opening Activity</h3>
-        ${
-          directional
-            ? /* HTML */ `<div class="principal-metrics">
+        ${directional
+        ? /* HTML */ `<div class="principal-metrics">
                   <span>Opening Directional Delta <strong>${num(delta.value, 0)}</strong></span
                   ><span>Opening Directional Vega <strong>${num(vega.value, 2)}</strong></span
                   ><span
@@ -54,8 +42,7 @@ function renderMomentumDetail(row, forward, rotation, agent) {
                   >
                 </div>
                 ${participantRows ? `<div class="scroll-table"><table><thead><tr><th>Participant</th><th>Delta</th><th>Vega / vol point</th></tr></thead><tbody>${participantRows}</tbody></table></div>` : ''}`
-            : `<div class="empty">UNAVAILABLE · ${esc(delta.reason || vega.reason || 'valid provider Open-Close and Greek coverage required')}</div>`
-        }
+        : `<div class="empty">UNAVAILABLE · ${esc(delta.reason || vega.reason || 'valid provider Open-Close and Greek coverage required')}</div>`}
       </article>
       <article class="card">
         <h3>D. Leadership</h3>
@@ -114,10 +101,9 @@ function renderMomentumDetail(row, forward, rotation, agent) {
       </article>
     </div>`;
 }
-
 function momentumRow(row, forward, summary, rotation, selection) {
-  const coverage = forward.diagnostics?.coverage ?? summary.coverage;
-  return /* HTML */ `<tr
+    const coverage = forward.diagnostics?.coverage ?? summary.coverage;
+    return /* HTML */ `<tr
     data-momentum-symbol="${esc(row.symbol)}"
     ${row.symbol === selection ? ' aria-selected="true"' : ''}
   >
@@ -133,44 +119,37 @@ function momentumRow(row, forward, summary, rotation, selection) {
     <td>${coverage == null ? '—' : pct(coverage)}</td>
   </tr>`;
 }
-
 function momentumFocus() {
-  const active = document.activeElement;
-  return active?.matches('.momentum-select') ? active.closest('tr')?.dataset.momentumSymbol : undefined;
+    const active = document.activeElement;
+    return active?.matches('.momentum-select') ? active.closest('tr')?.dataset.momentumSymbol : undefined;
 }
-
 function renderMomentumRoot(focusSymbol = momentumFocus()) {
-  const host = $('momentum-leadership');
-  if (!host) return;
-  const rotation = dashboard.mechanicalFlow?.momentum_rotation || {},
-    securities = rotation.securities || {},
-    rowsData = Object.values(securities),
-    currentForward = dashboard.options?.options_intelligence?.forward_options || {},
-    batch = dashboard.momentumForwardSummaries?.symbols || {};
-  if (rotation.membership_scope === 'NO_EFFECTIVE_SAMPLE') {
-    host.innerHTML = `<div class="empty">${esc(rotation.as_of)} · ${flowCopy('當日沒有已生效的研究名單，暫不提供排名。', 'No effective research sample for this session. Rankings unavailable.')}</div>`;
-    return;
-  }
-  if (!rowsData.length) {
-    host.innerHTML = `<div class="section-kicker">Momentum</div><div class="empty">${esc(flowCopy('Momentum 歷史資料暫時不可用；Price Momentum、Forward Options 與 Mechanical Flow 仍是獨立概念。', 'Momentum history is unavailable; Price Momentum, Forward Options and Mechanical Flow remain independent concepts.'))}</div>`;
-    return;
-  }
-  const benchmark = rotation.market_benchmark || '—';
-  const optionSymbol = dashboard.options?.symbol;
-  const preferred = dashboard.momentumSelected || optionSymbol;
-  const selected = rowsData.find((row) => row.symbol === preferred) || rowsData[0];
-  dashboard.momentumSelected = selected.symbol;
-  const forwardFor = (row) =>
-    batch[row.symbol]?.forward_options || (row.symbol === optionSymbol ? currentForward : {});
-  const body = rowsData
-    .map((row) => momentumRow(row, forwardFor(row), batch[row.symbol] || {}, rotation, selected.symbol))
-    .join('');
-  const selectedForward = forwardFor(selected);
-  const agent =
-    selected.symbol === optionSymbol
-      ? dashboard.options?.options_intelligence?.momentum_cross_strategy?.agent_event
-      : batch[selected.symbol]?.agent_event;
-  host.innerHTML = /* HTML */ `<div class="section-kicker">Momentum</div>
+    const host = $('momentum-leadership');
+    if (!host)
+        return;
+    const rotation = dashboard.mechanicalFlow?.momentum_rotation || {}, securities = rotation.securities || {}, rowsData = Object.values(securities), currentForward = dashboard.options?.options_intelligence?.forward_options || {}, batch = dashboard.momentumForwardSummaries?.symbols || {};
+    if (rotation.membership_scope === 'NO_EFFECTIVE_SAMPLE') {
+        host.innerHTML = `<div class="empty">${esc(rotation.as_of)} · ${flowCopy('當日沒有已生效的研究名單，暫不提供排名。', 'No effective research sample for this session. Rankings unavailable.')}</div>`;
+        return;
+    }
+    if (!rowsData.length) {
+        host.innerHTML = `<div class="section-kicker">Momentum</div><div class="empty">${esc(flowCopy('Momentum 歷史資料暫時不可用；Price Momentum、Forward Options 與 Mechanical Flow 仍是獨立概念。', 'Momentum history is unavailable; Price Momentum, Forward Options and Mechanical Flow remain independent concepts.'))}</div>`;
+        return;
+    }
+    const benchmark = rotation.market_benchmark || '—';
+    const optionSymbol = dashboard.options?.symbol;
+    const preferred = dashboard.momentumSelected || optionSymbol;
+    const selected = rowsData.find((row) => row.symbol === preferred) || rowsData[0];
+    dashboard.momentumSelected = selected.symbol;
+    const forwardFor = (row) => batch[row.symbol]?.forward_options || (row.symbol === optionSymbol ? currentForward : {});
+    const body = rowsData
+        .map((row) => momentumRow(row, forwardFor(row), batch[row.symbol] || {}, rotation, selected.symbol))
+        .join('');
+    const selectedForward = forwardFor(selected);
+    const agent = selected.symbol === optionSymbol
+        ? dashboard.options?.options_intelligence?.momentum_cross_strategy?.agent_event
+        : batch[selected.symbol]?.agent_event;
+    host.innerHTML = /* HTML */ `<div class="section-kicker">Momentum</div>
     <article class="card full" data-momentum-summary>
       <div class="card-head">
         <div>
@@ -206,19 +185,13 @@ function renderMomentumRoot(focusSymbol = momentumFocus()) {
       ${mechanicalMethodologyDrawer('momentum2', rotation.methodology || rotation.methodology_details || {}, { source: flowCopy('每日價格、相對強弱與期權前瞻摘要', 'Daily prices, relative strength and forward-options summaries'), asOf: rotation.as_of })}
     </article>
     ${renderMomentumDetail(selected, selectedForward, rotation, agent ?? {})}`;
-  htmlNodes('[data-momentum-symbol]', host).forEach(
-    (tr) =>
-      (tr.onclick = () => {
+    htmlNodes('[data-momentum-symbol]', host).forEach((tr) => (tr.onclick = () => {
         dashboard.momentumSelected = tr.dataset.momentumSymbol ?? null;
         renderMomentumRoot(tr.dataset.momentumSymbol);
-      }),
-  );
-  if (focusSymbol) {
-    const target = Array.from(htmlNodes('[data-momentum-symbol]', host)).find(
-      (tr) => tr.dataset.momentumSymbol === focusSymbol,
-    );
-    target?.querySelector('button')?.focus();
-  }
+    }));
+    if (focusSymbol) {
+        const target = Array.from(htmlNodes('[data-momentum-symbol]', host)).find((tr) => tr.dataset.momentumSymbol === focusSymbol);
+        target?.querySelector('button')?.focus();
+    }
 }
-
 export { momentumFocus, renderMomentumRoot };

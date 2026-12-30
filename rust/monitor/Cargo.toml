@@ -1,0 +1,27 @@
+[package]
+name = "macro-monitor"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+chrono = "0.4"
+chrono-tz = "0.10"
+csv = "1"
+url = "2"
+tempfile = "3"
+anyhow = "1"
+monitor-collector = { path = "../collector" }
+monitor-models = { path = "../models" }
+monitor-leverage = { path = "../leverage" }
+monitor-macro = { path = "../macro" }
+monitor-exposure = { path = "../exposure" }
+monitor-structure = { path = "../structure" }
+monitor-sources = { path = "../sources" }
+monitor-records = { path = "../records" }
+monitor-providers = { path = "../providers" }
+monitor-analytics = { path = "../analytics" }
+sha2 = "0.10"

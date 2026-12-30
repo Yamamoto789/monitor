@@ -1,0 +1,175 @@
+{
+  "cta": {
+    "methodology": "Public CTA proxy: weighted 21/63/252-day volatility-normalized time-series momentum",
+    "methodology_details": {
+      "formulae": [
+        {
+          "id": "log_return",
+          "expression": "r_t = ln(P_t / P_(t-1))",
+          "units": "log return"
+        },
+        {
+          "id": "realized_volatility",
+          "expression": "RV_h = std(r_t over h sessions) * sqrt(252)",
+          "units": "annualized volatility"
+        },
+        {
+          "id": "trigger",
+          "expression": "Trigger_h = P_(t-h)",
+          "units": "index points"
+        },
+        {
+          "id": "trend",
+          "expression": "Trend_h = ln(P_t / Trigger_h) / max(RV_h, VolFloor)",
+          "units": "normalized trend"
+        },
+        {
+          "id": "horizon_signal",
+          "expression": "Signal_h = tanh(k * Trend_h)",
+          "units": "-1 to +1"
+        },
+        {
+          "id": "aggregate_signal",
+          "expression": "CTA Signal = sum(ConfigWeight_h * Signal_h)",
+          "units": "-1 to +1"
+        },
+        {
+          "id": "sell_pressure",
+          "expression": "CTA Sell Pressure = (1 - CTA Signal) * 50",
+          "units": "0-100"
+        },
+        {
+          "id": "trigger_distance",
+          "expression": "Distance to Trigger = (Trigger / Spot - 1) * 100",
+          "units": "%"
+        }
+      ],
+      "calibration_status": "HEURISTIC_UNCALIBRATED"
+    }
+  },
+  "momentum": {
+    "methodology": "Cross-sectional 12-1 momentum; equal-weight winner-minus-loser quintiles",
+    "methodology_details": {
+      "formulae": [
+        {
+          "id": "momentum_rank",
+          "expression": "Momentum_i = P_i(t-skip) / P_i(t-lookback) - 1",
+          "units": "return"
+        },
+        {
+          "id": "factor_return",
+          "expression": "FactorReturn = Return(Winners) - Return(Losers)",
+          "units": "return"
+        },
+        {
+          "id": "unwind_score",
+          "expression": "UnwindScore = sum(ConfigWeight_j * ComponentScore_j)",
+          "units": "0-100"
+        }
+      ],
+      "score_components": [
+        "negative_factor",
+        "winner_drawdown",
+        "loser_rebound",
+        "breadth_deterioration",
+        "dispersion"
+      ],
+      "calibration_status": "HEURISTIC_UNCALIBRATED"
+    }
+  },
+  "rotation": {
+    "methodology": {
+      "formulae": [
+        {
+          "id": "raw_3m",
+          "expression": "Raw3M = P_t / P_(t-63) - 1",
+          "units": "return"
+        },
+        {
+          "id": "vol_3m",
+          "expression": "Vol3M = std(log returns over 63 sessions) * sqrt(252)",
+          "units": "annualized volatility"
+        },
+        {
+          "id": "risk_adjusted_3m",
+          "expression": "RiskAdjusted3M = Raw3M / Vol3M",
+          "units": "risk-adjusted return"
+        },
+        {
+          "id": "m3_z",
+          "expression": "M3M_Z = Z(RiskAdjusted3M, historical RiskAdjusted3M)",
+          "units": "z-score"
+        },
+        {
+          "id": "raw_12_1",
+          "expression": "Raw12-1 = P_(t-21) / P_(t-252) - 1",
+          "units": "return"
+        },
+        {
+          "id": "risk_adjusted_12_1",
+          "expression": "RiskAdjusted12-1 = Raw12-1 / annualized volatility over the same 231-session return window",
+          "units": "risk-adjusted return"
+        },
+        {
+          "id": "m12_z",
+          "expression": "M12_Z = Z(RiskAdjusted12-1, historical RiskAdjusted12-1)",
+          "units": "z-score"
+        },
+        {
+          "id": "acceleration",
+          "expression": "Momentum Acceleration = M3M_Z - M12_Z",
+          "units": "z-score difference"
+        },
+        {
+          "id": "relative_strength",
+          "expression": "RS_sector_3M = Raw3M_stock - Raw3M_sector; RS_market_3M = Raw3M_stock - Raw3M_market_benchmark",
+          "units": "return spread"
+        },
+        {
+          "id": "volume_expansion",
+          "expression": "VolumeExpansion = Avg20D(Close * Volume) / Avg60D(Close * Volume)",
+          "units": "ratio"
+        },
+        {
+          "id": "breadth",
+          "expression": "Breadth = 100 * mean(Raw3M > 0 and RS_market_3M > 0)",
+          "units": "%"
+        }
+      ],
+      "parameters": {
+        "lookback_3m_sessions": 63,
+        "lookback_12m_sessions": 231,
+        "skip_12m_sessions": 21
+      },
+      "lifecycle_order": [
+        "Early",
+        "Accelerating",
+        "Mature",
+        "Decelerating",
+        "Exhaustion Candidate",
+        "Unwind",
+        "Recovery"
+      ],
+      "calibration_status": "HEURISTIC_UNCALIBRATED"
+    },
+    "earnings_revision_breadth": {
+      "status": "UNAVAILABLE",
+      "reason": "Licensed point-in-time analyst-estimate revisions are not configured"
+    },
+    "fundamental_momentum": {
+      "status": "UNAVAILABLE",
+      "reason": "Low-frequency SEC/XBRL confirmation pipeline is reserved and remains separate from price momentum"
+    }
+  },
+  "backtest": {
+    "next_1d_5d_20d_return_pct": "close-to-close forward total return from the model-date close",
+    "next_day_realized_volatility": "absolute close-to-close log return, annualized",
+    "next_5d_realized_volatility": "stdev of next five close-to-close log returns, annualized",
+    "next_20d_realized_volatility": "stdev of next 20 close-to-close log returns, annualized",
+    "next_day_downside_pct": "negative part of next close-to-close return",
+    "next_5d_max_drawdown_pct": "worst future low from running high including model-date close",
+    "next_20d_max_drawdown_pct": "worst future low over 20 sessions from running high including model-date close",
+    "next_day_intraday_range_pct": "next high-low divided by model-date close",
+    "tail_event_frequency": "share with any next-5d close return <= -2%"
+  }
+}

@@ -1,9 +1,37 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+// Source for the standalone collector script. Regenerate with
+// node_modules/.bin/tsc --module nodenext --target es2022 --strict --erasableSyntaxOnly scripts/price_chain.cts
+// The browser modules own input validation, quote filters, rates and pricing.
+// Keep the Node boundary limited to the fields used by the collector.
+const { readFileSync } = require('node:fs');
 const { jsonChain } = require('../docs/options.js');
 const { analyze } = require('../docs/greeks.js');
-const { snapshot, rates } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-const chain = jsonChain(snapshot);
-if (!chain.dx || chain.count !== chain.priced) throw Error('Incomplete delayed chain');
-const { summary } = analyze(chain, rates);
-const { call, put } = summary.curves[3];
-const curve = rates?.find((r) => r[0] === summary.rateDate);
-process.stdout.write(JSON.stringify({ ...summary, curve, net: call - put, method: 'forward-v2' }));
+function price(input) {
+    if (!input || typeof input !== 'object' || !('snapshot' in input))
+        throw Error('Expected a chain snapshot');
+    const chain = jsonChain(input.snapshot);
+    if (!chain.dx || chain.count !== chain.priced)
+        throw Error('Incomplete delayed chain');
+    const rates = 'rates' in input ? input.rates : undefined;
+    if (rates != null && !Array.isArray(rates))
+        throw Error('Expected rate rows');
+    const { summary } = analyze(chain, rates);
+    const { call, put } = summary.curves[3];
+    const curve = rates?.find((row) => Array.isArray(row) && row[0] === summary.rateDate);
+    return { ...summary, curve, net: call - put, method: 'forward-v2' };
+}
+function main() {
+    try {
+        process.stdout.write(JSON.stringify(price(JSON.parse(readFileSync(0, 'utf8')))));
+    }
+    catch (error) {
+        // Malformed JSON can include raw input in the parser message. Keep it out of logs.
+        console.error(error instanceof Error && error.message === 'Incomplete delayed chain'
+            ? error.message : 'Invalid chain input');
+        process.exitCode = 1;
+    }
+}
+if (require.main === module)
+    main();
+module.exports = { main, price };

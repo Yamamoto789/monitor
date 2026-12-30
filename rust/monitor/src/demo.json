@@ -1,0 +1,1142 @@
+[
+  {
+    "options_intelligence": {
+      "schema_version": "options-intelligence/3.1",
+      "as_of": "2026-07-16T15:00:00Z",
+      "fetched_at": "2026-07-16T15:00:00Z",
+      "data_mode": "PUBLIC_ACTIVITY_MODE",
+      "provider_roles": {
+        "chain": {
+          "provider": "FIXTURE / REPLAY",
+          "status": "AVAILABLE",
+          "mode": "FIXTURE / REPLAY"
+        },
+        "quotes": {
+          "provider": "FIXTURE / REPLAY",
+          "status": "AVAILABLE",
+          "mode": "FIXTURE / REPLAY"
+        },
+        "trades": {
+          "provider": null,
+          "status": "UNAVAILABLE",
+          "mode": null
+        },
+        "open_interest": {
+          "provider": "FIXTURE / REPLAY",
+          "status": "AVAILABLE",
+          "mode": "FIXTURE / REPLAY"
+        },
+        "underlying": {
+          "provider": "FIXTURE / REPLAY",
+          "status": "AVAILABLE",
+          "mode": "FIXTURE / REPLAY"
+        },
+        "open_close": {
+          "provider": null,
+          "status": "UNAVAILABLE",
+          "mode": null
+        },
+        "corporate_actions": {
+          "provider": null,
+          "status": "UNAVAILABLE",
+          "mode": null
+        },
+        "earnings_calendar": {
+          "provider": null,
+          "status": "UNAVAILABLE",
+          "mode": null
+        },
+        "consensus": {
+          "provider": null,
+          "status": "UNAVAILABLE",
+          "mode": null
+        },
+        "peer": {
+          "provider": null,
+          "status": "UNAVAILABLE",
+          "mode": null
+        }
+      },
+      "contract_coverage": {
+        "input_contract_count": 0,
+        "eligible_contract_count": 0,
+        "excluded_contract_count": 0,
+        "exclusions": {}
+      },
+      "capabilities": {
+        "volatility_surface": {
+          "status": "AVAILABLE",
+          "reason": null,
+          "provider": "FIXTURE / REPLAY",
+          "coverage": 1.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": "2026-07-16T15:00:00Z"
+        },
+        "listed_term_structure": {
+          "status": "AVAILABLE",
+          "reason": null,
+          "provider": "FIXTURE / REPLAY",
+          "coverage": 1.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": "2026-07-16T15:00:00Z"
+        },
+        "constant_maturity_volatility": {
+          "status": "NOT_IMPLEMENTED",
+          "reason": "Replay has listed expiries only.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "skew_surface": {
+          "status": "AVAILABLE",
+          "reason": null,
+          "provider": "FIXTURE / REPLAY",
+          "coverage": 1.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": "2026-07-16T15:00:00Z"
+        },
+        "rr25_history": {
+          "status": "INSUFFICIENT_HISTORY",
+          "reason": "Replay is one PIT session.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "oi_profile": {
+          "status": "AVAILABLE",
+          "reason": null,
+          "provider": "FIXTURE / REPLAY",
+          "coverage": 1.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": "2026-07-16T15:00:00Z"
+        },
+        "oi_wall": {
+          "status": "AVAILABLE",
+          "reason": null,
+          "provider": "FIXTURE / REPLAY",
+          "coverage": 1.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": "2026-07-16T15:00:00Z"
+        },
+        "oi_history": {
+          "status": "INSUFFICIENT_HISTORY",
+          "reason": "Replay is one OI session.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "oi_gex": {
+          "status": "AVAILABLE",
+          "reason": null,
+          "provider": "FIXTURE / REPLAY",
+          "coverage": 1.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": "2026-07-16T15:00:00Z"
+        },
+        "volume_gex": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires Trade + prior NBBO feed.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "dealer_directionalized_gex": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires classified trade side.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "premium_flow": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires Trade + prior NBBO feed.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "classified_aggressor_flow": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires an options trade tape.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "trade_intent": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires an options trade tape.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "open_close": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires Buy/Sell + Open/Close feed.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "earnings_calendar": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Scheduled earnings provider unavailable.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "earnings_event_pricing": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Scheduled earnings provider unavailable.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "historical_earnings": {
+          "status": "UNAVAILABLE",
+          "reason": "Replay has no earnings history.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "consensus": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Consensus provider unavailable.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "guidance": {
+          "status": "UNAVAILABLE",
+          "reason": "Guidance unavailable.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "peer_confirmation": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "PIT-aligned peer provider unavailable.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "forward_options_iv": {
+          "status": "UNAVAILABLE",
+          "reason": "Replay has no long-dated chain.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "forward_options_oi": {
+          "status": "UNAVAILABLE",
+          "reason": "Replay has no long-dated chain.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "forward_options_directional": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires Buy/Sell + Open/Close feed.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "options_breadth": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Eligible sector options universe unavailable.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "options_lead_days": {
+          "status": "NOT_IMPLEMENTED",
+          "reason": "No persisted PIT episode store.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "chain_structure": {
+          "status": "AVAILABLE",
+          "reason": null,
+          "provider": "FIXTURE / REPLAY",
+          "coverage": 1.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": "2026-07-16T15:00:00Z"
+        },
+        "incremental_flow": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires Trade + prior NBBO feed.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "directional_open_close": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Requires Buy/Sell + Open/Close feed.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        },
+        "scheduled_event": {
+          "status": "PROVIDER_REQUIRED",
+          "reason": "Scheduled earnings provider unavailable.",
+          "provider": null,
+          "coverage": 0.0,
+          "as_of": "2026-07-16T15:00:00Z",
+          "available_at": null
+        }
+      },
+      "provider_health": {
+        "chain": {
+          "configured": true,
+          "connected": true,
+          "licensed": null,
+          "last_successful_fetch": "2026-07-16T15:00:00Z",
+          "last_error": null,
+          "latest_data_as_of": "2026-07-16T15:00:00Z",
+          "received_at": "2026-07-16T15:00:00Z",
+          "latency": 0,
+          "coverage": 1.0,
+          "provider": "FIXTURE / REPLAY",
+          "status": "AVAILABLE"
+        },
+        "trade": {
+          "configured": false,
+          "connected": false,
+          "licensed": null,
+          "last_successful_fetch": null,
+          "last_error": "Provider not configured for replay.",
+          "latest_data_as_of": null,
+          "received_at": null,
+          "latency": 0,
+          "coverage": 0.0,
+          "provider": null,
+          "status": "UNAVAILABLE"
+        },
+        "underlying": {
+          "configured": true,
+          "connected": true,
+          "licensed": null,
+          "last_successful_fetch": "2026-07-16T15:00:00Z",
+          "last_error": null,
+          "latest_data_as_of": "2026-07-16T15:00:00Z",
+          "received_at": "2026-07-16T15:00:00Z",
+          "latency": 0,
+          "coverage": 1.0,
+          "provider": "FIXTURE / REPLAY",
+          "status": "AVAILABLE"
+        },
+        "daily_oi": {
+          "configured": false,
+          "connected": false,
+          "licensed": null,
+          "last_successful_fetch": null,
+          "last_error": "Provider not configured for replay.",
+          "latest_data_as_of": null,
+          "received_at": null,
+          "latency": 0,
+          "coverage": 0.0,
+          "provider": null,
+          "status": "UNAVAILABLE"
+        },
+        "open_close": {
+          "configured": false,
+          "connected": false,
+          "licensed": null,
+          "last_successful_fetch": null,
+          "last_error": "Provider not configured for replay.",
+          "latest_data_as_of": null,
+          "received_at": null,
+          "latency": 0,
+          "coverage": 0.0,
+          "provider": null,
+          "status": "UNAVAILABLE"
+        },
+        "event": {
+          "configured": false,
+          "connected": false,
+          "licensed": null,
+          "last_successful_fetch": null,
+          "last_error": "Provider not configured for replay.",
+          "latest_data_as_of": null,
+          "received_at": null,
+          "latency": 0,
+          "coverage": 0.0,
+          "provider": null,
+          "status": "UNAVAILABLE"
+        },
+        "consensus": {
+          "configured": false,
+          "connected": false,
+          "licensed": null,
+          "last_successful_fetch": null,
+          "last_error": "Provider not configured for replay.",
+          "latest_data_as_of": null,
+          "received_at": null,
+          "latency": 0,
+          "coverage": 0.0,
+          "provider": null,
+          "status": "UNAVAILABLE"
+        },
+        "peer": {
+          "configured": false,
+          "connected": false,
+          "licensed": null,
+          "last_successful_fetch": null,
+          "last_error": "Provider not configured for replay.",
+          "latest_data_as_of": null,
+          "received_at": null,
+          "latency": 0,
+          "coverage": 0.0,
+          "provider": null,
+          "status": "UNAVAILABLE"
+        }
+      },
+      "skew": {
+        "status": "AVAILABLE",
+        "expiry_nodes": [
+          {
+            "expiration": "2026-07-16",
+            "dte": 1,
+            "atm_iv": 0.184,
+            "rr25": -0.029,
+            "bf25": 0.006500000000000001
+          },
+          {
+            "expiration": "2026-07-17",
+            "dte": 2,
+            "atm_iv": 0.19,
+            "rr25": -0.011,
+            "bf25": 0.0085
+          }
+        ],
+        "constant_maturity": {},
+        "rr25_history": {},
+        "relative_contexts": {}
+      },
+      "premium_flow": {
+        "status": "UNAVAILABLE"
+      },
+      "trade_intent": {
+        "status": "UNAVAILABLE",
+        "groups": []
+      },
+      "positioning": {
+        "oi_gex": {
+          "status": "AVAILABLE",
+          "dealer_position_model": "heuristic_dealer_long_call_short_put",
+          "by_strike": [
+            {
+              "strike": 6200,
+              "gex_usd_per_pct": -42000000
+            },
+            {
+              "strike": 6250,
+              "gex_usd_per_pct": -68000000
+            },
+            {
+              "strike": 6275,
+              "gex_usd_per_pct": -31000000
+            },
+            {
+              "strike": 6300,
+              "gex_usd_per_pct": 22000000
+            },
+            {
+              "strike": 6325,
+              "gex_usd_per_pct": 59000000
+            },
+            {
+              "strike": 6350,
+              "gex_usd_per_pct": 88000000
+            },
+            {
+              "strike": 6400,
+              "gex_usd_per_pct": 112000000
+            }
+          ]
+        },
+        "volume_gex": {
+          "status": "PROVIDER_REQUIRED",
+          "by_strike": []
+        },
+        "dealer_directionalized_gex": {
+          "status": "PROVIDER_REQUIRED",
+          "by_strike": []
+        },
+        "walls_and_magnets": {
+          "put_wall": 6250,
+          "call_wall": 6400,
+          "gamma_magnet": 6400,
+          "formal_calculation_strike_count": 7
+        },
+        "sensitivity": {
+          "gamma_flip_level": 6295
+        }
+      },
+      "forward_options": {
+        "status": "UNAVAILABLE",
+        "regime": "UNAVAILABLE"
+      },
+      "earnings": {
+        "status": "UNAVAILABLE",
+        "consensus": {
+          "status": "UNAVAILABLE"
+        }
+      },
+      "methodology": {
+        "rr10": "10-delta Call IV minus 10-delta Put IV.",
+        "rr25": "25-delta Call IV minus 25-delta Put IV; negative means the put wing is richer.",
+        "bf25": "Average of 25-delta Call/Put IV minus ATM IV.",
+        "constant_maturity": "Interpolate total variance between eligible expiries, then convert to IV.",
+        "ncp": "Deprecated short label for NCP_quote.",
+        "npp": "Deprecated short label for NPP_quote.",
+        "ncp_quote": "Call premium executed at ask minus call premium executed at bid; midpoint and unknown trades are excluded.",
+        "npp_quote": "Put premium executed at ask minus put premium executed at bid; midpoint and unknown trades are excluded.",
+        "gross_taker_net_premium": "NCP_quote plus NPP_quote; algebraic option-taker premium, not price-directional premium.",
+        "directional_net_premium": "NCP_quote minus NPP_quote: call buying and put selling contribute positively.",
+        "classified_call_net_premium": "Classifier-inferred call buy premium minus call sell premium, with method and coverage disclosed.",
+        "classified_put_net_premium": "Classifier-inferred put buy premium minus put sell premium, with method and coverage disclosed.",
+        "classified_premium": "Gross premium whose aggressor side was classifiable; unknown premium is retained separately.",
+        "oi_gex": "Gamma exposure footprint from open interest under the configured dealer-sign model.",
+        "volume_gex": "Unsigned current-session option-volume gamma activity; not inventory.",
+        "taker_gamma_flow": "Classified taker buys are positive and taker sells negative; incremental flow, not inventory.",
+        "dealer_directionalized_gex": "Opposite of inferred taker gamma flow; dealer-perspective model inference, not observed inventory.",
+        "directionalized_gex": "Deprecated alias for dealer_directionalized_gex.",
+        "call_wall": "Largest positive modeled net-GEX strike at or above spot.",
+        "put_wall": "Largest positive modeled net-GEX strike at or below spot.",
+        "gamma_flip": "Aggregate configured dealer-GEX recomputed across hypothetical spot levels; zero crossing.",
+        "gamma_magnet": "Strike with the largest absolute modeled net GEX.",
+        "long_dated_oi": "Open-interest footprint in contracts at or beyond the configured long-dated DTE threshold.",
+        "long_dated_delta_oi": "OI × multiplier × spot × absolute delta; exposure footprint, not directional delta.",
+        "delta_equivalent_oi": "OI × multiplier × historical-or-current spot × absolute observed Delta; missing Delta is excluded.",
+        "long_dated_vega_oi": "OI × multiplier × Vega normalized to one volatility point only when PER_1_VOL_POINT or PER_1_IV_UNIT is explicit.",
+        "vega_oi": "Vega OI excludes contracts whose Vega value or unit is missing; coverage is reported separately.",
+        "oi_expansion": "Current long-dated OI minus a PIT-eligible prior observation.",
+        "delta_oi_expansion": "Change in long-dated delta-equivalent notional footprint.",
+        "vega_expansion": "Change in long-dated Vega OI in normalized units.",
+        "iv_momentum": "Change in constant one-year ATM IV over a fixed comparison window.",
+        "relative_iv_momentum": "Stock fixed-tenor IV change minus the named benchmark's same-window change.",
+        "opening_directional_delta": "Buy/Sell sign × option delta × opening contracts × multiplier; requires open/close data.",
+        "forward_options_contract_eligibility": "Long-dated contracts are evaluated separately for OI, Delta, Vega, and IV. Every exclusion reason and metric-specific coverage ratio is retained.",
+        "opening_directional_vega": "Buy/Sell sign × opening contracts × multiplier × Vega normalized to USD per one volatility point. Call/Put type does not set the sign.",
+        "participant_directional_delta": "Opening directional Delta grouped only by participant classifications supplied by the licensed source; missing classifications are never manufactured.",
+        "participant_directional_vega": "Opening directional Vega grouped only by participant classifications supplied by the licensed source; missing classifications are retained as unclassified coverage.",
+        "forward_positioning_quality": "Coverage and economic regime are separate. Partial coverage is disclosed and does not rewrite a valid economic state to neutral.",
+        "hedging_dominated_regime": "Elevated IV/Vega demand without clean confirming directional opening accumulation; indicates risk transfer or protection, not an automatically bearish forecast.",
+        "momentum_cross_strategy_contract": "Versioned independent Price Momentum, Forward Options, Leadership, Breadth, and Quality states; no combined numeric score.",
+        "agent_event_confidence": "Evidence completeness, data quality, persistence, and independent confirmation; not probability that price rises.",
+        "rr25_interpolation_status": "EXACT, NEAR_EXACT, INTERPOLATED, UNAVAILABLE, or explicitly enabled EXTRAPOLATED for each Delta wing.",
+        "post_trade_oi_validation": "Compares the latest economic OI observation before a trade with the first PIT-available economic OI observation after it; it never changes the live signal retroactively.",
+        "options_lead_days": "Trading days from a PIT options regime transition to the later price-momentum transition.",
+        "forward_options_breadth": "Eligible stocks in positioning-building/confirmed-accumulation divided by stocks with sufficient options coverage.",
+        "event_implied_move": "ATM straddle mid divided by spot for the first expiry that contains the event; unsigned magnitude.",
+        "historical_event_move": "PIT-safe realized earnings move recorded only after its outcome became available."
+      },
+      "oi_structure": {
+        "scope": "near_expiry_strike_side",
+        "near_days": 60,
+        "near_spot_pct": 0.05,
+        "as_of_date": "2026-07-16",
+        "expirations": [
+          "2026-07-16",
+          "2026-07-17"
+        ],
+        "expiration_count": 2,
+        "total_call_open_interest": 88500,
+        "total_put_open_interest": 55500,
+        "primary_put_wall": {
+          "strike": 6250,
+          "open_interest": 15000,
+          "share_of_side_open_interest": 0.2703,
+          "distance_from_spot": -0.011154
+        },
+        "primary_call_wall": {
+          "strike": 6400,
+          "open_interest": 26000,
+          "share_of_side_open_interest": 0.2938,
+          "distance_from_spot": 0.012578
+        },
+        "actionable_put_wall": {
+          "strike": 6250,
+          "open_interest": 15000,
+          "share_of_side_open_interest": 0.2703,
+          "distance_from_spot": -0.011154
+        },
+        "actionable_call_wall": {
+          "strike": 6400,
+          "open_interest": 26000,
+          "share_of_side_open_interest": 0.2938,
+          "distance_from_spot": 0.012578
+        },
+        "structural_put_wall": {
+          "strike": 6250,
+          "open_interest": 15000,
+          "share_of_side_open_interest": 0.2703,
+          "distance_from_spot": -0.011154
+        },
+        "structural_call_wall": {
+          "strike": 6400,
+          "open_interest": 26000,
+          "share_of_side_open_interest": 0.2938,
+          "distance_from_spot": 0.012578
+        },
+        "freshness_limit": "OI 是持倉存量；更新頻率取決於資料源，不應視為逐筆即時資金流。",
+        "strikes": [
+          {
+            "strike": 6200,
+            "call_open_interest": 4500,
+            "put_open_interest": 10000,
+            "open_interest": 14500
+          },
+          {
+            "strike": 6250,
+            "call_open_interest": 7000,
+            "put_open_interest": 15000,
+            "open_interest": 22000
+          },
+          {
+            "strike": 6275,
+            "call_open_interest": 5000,
+            "put_open_interest": 7500,
+            "open_interest": 12500
+          },
+          {
+            "strike": 6300,
+            "call_open_interest": 11000,
+            "put_open_interest": 7000,
+            "open_interest": 18000
+          },
+          {
+            "strike": 6325,
+            "call_open_interest": 15000,
+            "put_open_interest": 6000,
+            "open_interest": 21000
+          },
+          {
+            "strike": 6350,
+            "call_open_interest": 20000,
+            "put_open_interest": 6000,
+            "open_interest": 26000
+          },
+          {
+            "strike": 6400,
+            "call_open_interest": 26000,
+            "put_open_interest": 4000,
+            "open_interest": 30000
+          }
+        ],
+        "horizons": {
+          "TACTICAL": {
+            "scope": "near_expiry_strike_side",
+            "near_days": 60,
+            "near_spot_pct": 0.05,
+            "as_of_date": "2026-07-16",
+            "expirations": [
+              "2026-07-16",
+              "2026-07-17"
+            ],
+            "expiration_count": 2,
+            "total_call_open_interest": 88500,
+            "total_put_open_interest": 55500,
+            "primary_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "primary_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "actionable_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "actionable_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "structural_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "structural_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "freshness_limit": "OI 是持倉存量；更新頻率取決於資料源，不應視為逐筆即時資金流。",
+            "strikes": [
+              {
+                "strike": 6200,
+                "call_open_interest": 4500,
+                "put_open_interest": 10000,
+                "open_interest": 14500
+              },
+              {
+                "strike": 6250,
+                "call_open_interest": 7000,
+                "put_open_interest": 15000,
+                "open_interest": 22000
+              },
+              {
+                "strike": 6275,
+                "call_open_interest": 5000,
+                "put_open_interest": 7500,
+                "open_interest": 12500
+              },
+              {
+                "strike": 6300,
+                "call_open_interest": 11000,
+                "put_open_interest": 7000,
+                "open_interest": 18000
+              },
+              {
+                "strike": 6325,
+                "call_open_interest": 15000,
+                "put_open_interest": 6000,
+                "open_interest": 21000
+              },
+              {
+                "strike": 6350,
+                "call_open_interest": 20000,
+                "put_open_interest": 6000,
+                "open_interest": 26000
+              },
+              {
+                "strike": 6400,
+                "call_open_interest": 26000,
+                "put_open_interest": 4000,
+                "open_interest": 30000
+              }
+            ],
+            "horizon": "TACTICAL",
+            "status": "AVAILABLE",
+            "minimum_dte": 0,
+            "maximum_dte": 7,
+            "expiry_scope": "FIXTURE_REPLAY_SCOPE",
+            "reachability": {
+              "method": "FIXTURE_REPLAY_BAND",
+              "low": 6130.885,
+              "high": 6510.115,
+              "move_pct": 0.03,
+              "is_predictive_probability": false
+            },
+            "put_zones": [],
+            "call_zones": [],
+            "secondary_put_zones": [],
+            "secondary_call_zones": [],
+            "oi_observation_date": "2026-07-16",
+            "oi_available_at": "2026-07-16T15:00:00Z",
+            "pit_status": "FIXTURE_REPLAY",
+            "limitation": "FIXTURE / REPLAY only; OI is inventory, not current flow."
+          },
+          "SWING": {
+            "scope": "near_expiry_strike_side",
+            "near_days": 60,
+            "near_spot_pct": 0.05,
+            "as_of_date": "2026-07-16",
+            "expirations": [
+              "2026-07-16",
+              "2026-07-17"
+            ],
+            "expiration_count": 2,
+            "total_call_open_interest": 88500,
+            "total_put_open_interest": 55500,
+            "primary_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "primary_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "actionable_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "actionable_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "structural_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "structural_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "freshness_limit": "OI 是持倉存量；更新頻率取決於資料源，不應視為逐筆即時資金流。",
+            "strikes": [
+              {
+                "strike": 6200,
+                "call_open_interest": 4500,
+                "put_open_interest": 10000,
+                "open_interest": 14500
+              },
+              {
+                "strike": 6250,
+                "call_open_interest": 7000,
+                "put_open_interest": 15000,
+                "open_interest": 22000
+              },
+              {
+                "strike": 6275,
+                "call_open_interest": 5000,
+                "put_open_interest": 7500,
+                "open_interest": 12500
+              },
+              {
+                "strike": 6300,
+                "call_open_interest": 11000,
+                "put_open_interest": 7000,
+                "open_interest": 18000
+              },
+              {
+                "strike": 6325,
+                "call_open_interest": 15000,
+                "put_open_interest": 6000,
+                "open_interest": 21000
+              },
+              {
+                "strike": 6350,
+                "call_open_interest": 20000,
+                "put_open_interest": 6000,
+                "open_interest": 26000
+              },
+              {
+                "strike": 6400,
+                "call_open_interest": 26000,
+                "put_open_interest": 4000,
+                "open_interest": 30000
+              }
+            ],
+            "horizon": "SWING",
+            "status": "AVAILABLE",
+            "minimum_dte": 8,
+            "maximum_dte": 45,
+            "expiry_scope": "FIXTURE_REPLAY_SCOPE",
+            "reachability": {
+              "method": "FIXTURE_REPLAY_BAND",
+              "low": 5688.45,
+              "high": 6952.55,
+              "move_pct": 0.1,
+              "is_predictive_probability": false
+            },
+            "put_zones": [],
+            "call_zones": [],
+            "secondary_put_zones": [],
+            "secondary_call_zones": [],
+            "oi_observation_date": "2026-07-16",
+            "oi_available_at": "2026-07-16T15:00:00Z",
+            "pit_status": "FIXTURE_REPLAY",
+            "limitation": "FIXTURE / REPLAY only; OI is inventory, not current flow."
+          },
+          "STRUCTURAL": {
+            "scope": "near_expiry_strike_side",
+            "near_days": 60,
+            "near_spot_pct": 0.05,
+            "as_of_date": "2026-07-16",
+            "expirations": [
+              "2026-07-16",
+              "2026-07-17"
+            ],
+            "expiration_count": 2,
+            "total_call_open_interest": 88500,
+            "total_put_open_interest": 55500,
+            "primary_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "primary_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "actionable_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "actionable_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "structural_put_wall": {
+              "strike": 6250,
+              "open_interest": 15000,
+              "share_of_side_open_interest": 0.2703,
+              "distance_from_spot": -0.011154
+            },
+            "structural_call_wall": {
+              "strike": 6400,
+              "open_interest": 26000,
+              "share_of_side_open_interest": 0.2938,
+              "distance_from_spot": 0.012578
+            },
+            "freshness_limit": "OI 是持倉存量；更新頻率取決於資料源，不應視為逐筆即時資金流。",
+            "strikes": [
+              {
+                "strike": 6200,
+                "call_open_interest": 4500,
+                "put_open_interest": 10000,
+                "open_interest": 14500
+              },
+              {
+                "strike": 6250,
+                "call_open_interest": 7000,
+                "put_open_interest": 15000,
+                "open_interest": 22000
+              },
+              {
+                "strike": 6275,
+                "call_open_interest": 5000,
+                "put_open_interest": 7500,
+                "open_interest": 12500
+              },
+              {
+                "strike": 6300,
+                "call_open_interest": 11000,
+                "put_open_interest": 7000,
+                "open_interest": 18000
+              },
+              {
+                "strike": 6325,
+                "call_open_interest": 15000,
+                "put_open_interest": 6000,
+                "open_interest": 21000
+              },
+              {
+                "strike": 6350,
+                "call_open_interest": 20000,
+                "put_open_interest": 6000,
+                "open_interest": 26000
+              },
+              {
+                "strike": 6400,
+                "call_open_interest": 26000,
+                "put_open_interest": 4000,
+                "open_interest": 30000
+              }
+            ],
+            "horizon": "STRUCTURAL",
+            "status": "AVAILABLE",
+            "minimum_dte": 0,
+            "maximum_dte": 365,
+            "expiry_scope": "FIXTURE_REPLAY_SCOPE",
+            "reachability": {
+              "method": "FIXTURE_REPLAY_BAND",
+              "low": 4740.375,
+              "high": 7900.625,
+              "move_pct": 0.25,
+              "is_predictive_probability": false
+            },
+            "put_zones": [],
+            "call_zones": [],
+            "secondary_put_zones": [],
+            "secondary_call_zones": [],
+            "oi_observation_date": "2026-07-16",
+            "oi_available_at": "2026-07-16T15:00:00Z",
+            "pit_status": "FIXTURE_REPLAY",
+            "limitation": "FIXTURE / REPLAY only; OI is inventory, not current flow."
+          }
+        },
+        "default_horizon": "TACTICAL"
+      },
+      "demo_limit": "FIXTURE / REPLAY only; no live production signal is implied."
+    }
+  },
+  {
+    "symbol": "SPX-CLOSED-DEMO",
+    "instrument_id": "SPX-CLOSED-DEMO",
+    "underlying_price": 6338.4,
+    "timestamp": "2026-07-16T21:00:00Z",
+    "provenance": {
+      "source": "synthetic_demo",
+      "source_timestamp": "2026-07-16T15:00:00Z",
+      "computed_at": "2026-07-16T15:01:00Z",
+      "analysis_mode": "FIXTURE / REPLAY",
+      "engine": "options-intelligence",
+      "analysis_price": {
+        "value": 6338.4,
+        "source_field": "demo.synthetic_close",
+        "kind": "synthetic_post_close_demo",
+        "timestamp": "2026-07-16T21:00:00Z",
+        "is_fallback": false,
+        "intraday_eligible": false,
+        "label": "合成實際收盤"
+      }
+    },
+    "data_quality": {
+      "status": "demo",
+      "source": "synthetic_demo",
+      "delay_seconds": 60,
+      "stale": false,
+      "stale_after_seconds": 1200,
+      "contract_count": 1280,
+      "valid_iv_count": 1210,
+      "missing_iv_ratio": 0.055,
+      "missing_oi_ratio": 0.01,
+      "missing_bid_ask_ratio": 0.04,
+      "analysis_price": {
+        "value": 6338.4,
+        "source_field": "demo.synthetic_close",
+        "kind": "synthetic_post_close_demo",
+        "timestamp": "2026-07-16T21:00:00Z",
+        "is_fallback": false,
+        "intraday_eligible": false,
+        "label": "合成實際收盤"
+      },
+      "warnings": [
+        "FIXTURE / REPLAY - Synthetic demonstration only; values are not market data"
+      ]
+    },
+    "intraday_outlook": {
+      "status": "unavailable",
+      "reason": "此示範快照所屬交易日已結束；改以快照日終回顧呈現實際結果與模型結算。",
+      "session": {
+        "state": "closed",
+        "timezone": "America/New_York",
+        "minutes_to_close": 0,
+        "wall_clock_minutes_to_close": 0,
+        "scheduled_close_at": "2026-07-16T20:00:00Z",
+        "high": 6352.0,
+        "low": 6288.1,
+        "previous_close": 6315.4,
+        "session_date": "2026-07-16"
+      },
+      "pivots": {
+        "traditional": [
+          {
+            "label": "S1",
+            "price": 6278
+          },
+          {
+            "label": "Pivot",
+            "price": 6325
+          },
+          {
+            "label": "R1",
+            "price": 6372
+          }
+        ],
+        "intraday_dynamic": [
+          {
+            "label": "Intraday S1",
+            "price": 6292
+          },
+          {
+            "label": "Intraday Pivot",
+            "price": 6321
+          },
+          {
+            "label": "Intraday R1",
+            "price": 6348
+          }
+        ],
+        "option_derived": [
+          {
+            "label": "Gamma Flip",
+            "type": "gamma_flip",
+            "price": 6295
+          }
+        ]
+      },
+      "model_validation": {
+        "status": "not_run",
+        "errors": []
+      },
+      "post_close_review": {
+        "status": "settled",
+        "session_date": "2026-07-16",
+        "snapshot_timestamp": "2026-07-16T21:00:00Z",
+        "actual": {
+          "close": 6338.4,
+          "high": 6352.0,
+          "low": 6288.1,
+          "previous_close": 6315.4,
+          "change_points": 23.0,
+          "change_percent": 0.00364189,
+          "source": "synthetic_post_close_demo",
+          "label": "合成實際收盤"
+        },
+        "forecast": {
+          "available": true,
+          "status": "settled",
+          "timestamp": "2026-07-16T15:00:00Z",
+          "spot_at_forecast": 6320.5,
+          "range_90": [
+            6233.2,
+            6406.8
+          ],
+          "range_50": [
+            6287.4,
+            6354.1
+          ],
+          "most_likely_close": 6331.7,
+          "inside_range_90": true,
+          "inside_range_50": true,
+          "error_points": 6.7,
+          "absolute_error_points": 6.7,
+          "error_percent": 0.00105705,
+          "post_forecast_high": 6352.0,
+          "post_forecast_low": 6288.1,
+          "touch_evaluated": 3,
+          "touch_hit_count": 1,
+          "touch_brier_score": 0.1294,
+          "settled_at": "2026-07-16T21:00:00Z",
+          "message": "已以實際收盤與收盤後高低價結算最後一次盤中預測。"
+        },
+        "message": "今日交易已結束；以收盤前最後預測與實際收盤進行日終回顧。"
+      }
+    }
+  }
+]

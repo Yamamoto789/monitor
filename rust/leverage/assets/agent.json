@@ -1,0 +1,333 @@
+{
+  "schema_version": "leverage-agent/1.0",
+  "name": "US Leveraged ETF Stock, Deleveraging and Mechanical Flow Monitor",
+  "language_default": "zh-Hant",
+  "endpoints": [
+    "/api/v1/leverage/summary",
+    "/api/v1/leverage/single-stock-etf",
+    "/api/v1/leverage/single-stock-etf/series",
+    "/api/v1/leverage/health",
+    "/api/v1/leverage/events",
+    "/api/v1/leverage/state",
+    "/api/v1/leverage/normalization",
+    "/api/v1/leverage/agent.json",
+    "/api/v1/leverage/agent.md",
+    "/api/v1/leverage/openapi.json"
+  ],
+  "methodology": {
+    "methodology_version": "us-letf-leverage/3.0",
+    "formulae": [
+      {
+        "id": "estimated_net_capital_flow",
+        "expression": "Flow_t = ReportedNetCreationRedemption_t; otherwise DeltaShares_adjusted * NAV_t",
+        "units": "USD",
+        "explanation_zh": "estimated_net_capital_flow 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for estimated_net_capital_flow.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "capital_flow",
+        "expression": "Flow_t = ReportedNetCreationRedemption_t; otherwise (Shares_t - Shares_(t-1) * SplitAdjustmentFactor_t) * NAV_t",
+        "units": "USD",
+        "explanation_zh": "capital_flow 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for capital_flow.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "historical_cost_capital_stock",
+        "expression": "CapitalStock_t = CapitalStock_anchor + sum(Flow_tau)",
+        "units": "USD",
+        "explanation_zh": "historical_cost_capital_stock 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for historical_cost_capital_stock.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "gross_leveraged_exposure",
+        "expression": "GrossExposure_u = sum(AUM_i * abs(L_i))",
+        "units": "USD",
+        "explanation_zh": "gross_leveraged_exposure 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for gross_leveraged_exposure.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "gross_target_exposure",
+        "expression": "GrossExposure_u = sum(AUM_i * abs(L_i))",
+        "units": "USD",
+        "explanation_zh": "gross_target_exposure 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for gross_target_exposure.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "net_directional_exposure",
+        "expression": "NetExposure_u = sum(AUM_i * L_i)",
+        "units": "USD",
+        "explanation_zh": "net_directional_exposure 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for net_directional_exposure.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "structural_progress",
+        "expression": "StructuralProgress = 100 * (Peak - Current) / (Peak - Baseline), when Peak > Baseline",
+        "units": "%",
+        "explanation_zh": "structural_progress 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for structural_progress.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "deleveraging_progress",
+        "expression": "StructuralProgress = 100 * (Peak - Current) / (Peak - Baseline), when Peak > Baseline",
+        "units": "%",
+        "explanation_zh": "deleveraging_progress 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for deleveraging_progress.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "leverage_footprint",
+        "expression": "CapitalFootprint = GrossCapitalStock / FreeFloatMarketCap",
+        "units": "ratio",
+        "explanation_zh": "leverage_footprint 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for leverage_footprint.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "exposure_footprint",
+        "expression": "ExposureFootprint = GrossTargetExposure / FreeFloatMarketCap",
+        "units": "ratio",
+        "explanation_zh": "exposure_footprint 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for exposure_footprint.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "peak_reduction",
+        "expression": "PeakReduction_h = 100 * (max(CapitalStock over PIT window h) - Current) / max(CapitalStock over PIT window h)",
+        "units": "%",
+        "explanation_zh": "peak_reduction 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for peak_reduction.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "progress_velocity",
+        "expression": "ProgressVelocity_h = StructuralProgress_t - StructuralProgress_(t-h)",
+        "units": "percentage_points",
+        "explanation_zh": "progress_velocity 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for progress_velocity.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "redemption_intensity",
+        "expression": "RedemptionIntensity_h = max(-CapitalFlow_h, 0) / BeginningOfWindowCapitalStock",
+        "units": "ratio",
+        "explanation_zh": "redemption_intensity 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for redemption_intensity.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "flow_acceleration",
+        "expression": "FlowAcceleration = CapitalFlow_5D / 5 - CapitalFlow_20D / 20",
+        "units": "USD_per_session",
+        "explanation_zh": "flow_acceleration 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for flow_acceleration.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "remaining_overhang",
+        "expression": "RemainingOverhang = max(Current - Baseline, 0)",
+        "units": "USD",
+        "explanation_zh": "remaining_overhang 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for remaining_overhang.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "mechanical_beta",
+        "expression": "MechanicalBeta_u = sum(AUM_i * (L_i^2 - L_i))",
+        "units": "USD",
+        "explanation_zh": "mechanical_beta 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for mechanical_beta.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "mechanical_rebalance",
+        "expression": "Rebalance_i = AUM_i * (L_i^2 - L_i) * r_underlying",
+        "units": "USD",
+        "explanation_zh": "mechanical_rebalance 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for mechanical_rebalance.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "sigma_scenario",
+        "expression": "r_sigma = sigma_multiple * DailySigma20; ExpectedRebalance = MechanicalBeta * r_sigma",
+        "units": "USD",
+        "explanation_zh": "sigma_scenario 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for sigma_scenario.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "mechanical_pressure",
+        "expression": "MechanicalPressure = abs(MechanicalBeta * r_underlying) / SameUnderlyingLiquidityCapacity",
+        "units": "ratio",
+        "explanation_zh": "mechanical_pressure 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for mechanical_pressure.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "mechanical_stress_distance",
+        "expression": "abs(r*_q) = q * SameUnderlyingLiquidityCapacity / abs(MechanicalBeta)",
+        "units": "return_ratio",
+        "explanation_zh": "mechanical_stress_distance 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for mechanical_stress_distance.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "stress_distance_sigma",
+        "expression": "StressDistanceSigma_q = abs(r*_q) / DailySigma",
+        "units": "sigma",
+        "explanation_zh": "stress_distance_sigma 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for stress_distance_sigma.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "rebalance_pressure",
+        "expression": "Pressure = abs(ExpectedRebalance_u) / LiquidityCapacity_u",
+        "units": "ratio",
+        "explanation_zh": "rebalance_pressure 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for rebalance_pressure.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "liquidity_pressure",
+        "expression": "Pressure = abs(ExpectedRebalance_u) / LiquidityCapacity_u",
+        "units": "ratio",
+        "explanation_zh": "liquidity_pressure 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for liquidity_pressure.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "current_day_pressure_percentile",
+        "expression": "Percentile of abs(Rebalance_t) / LiquidityCapacity_t among observed sessions; sell-side variant uses max(-Rebalance_t, 0) and is 0 on BUY or FLAT days",
+        "units": "%",
+        "explanation_zh": "current_day_pressure_percentile 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for current_day_pressure_percentile.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      },
+      {
+        "id": "aum_identity",
+        "expression": "DeltaAUM = MarketReturnEffect + CapitalCreationRedemption",
+        "units": "USD",
+        "explanation_zh": "aum_identity 的後端實際計算式。",
+        "explanation_en": "Backend runtime calculation for aum_identity.",
+        "assumptions": [],
+        "limitations": [],
+        "source_fields": [],
+        "methodology_version": "us-letf-leverage/3.0"
+      }
+    ],
+    "sign_convention": "positive rebalance is BUY; negative rebalance is SELL",
+    "liquidity_priority": [
+      "closing_auction_volume",
+      "last_30_minutes_turnover",
+      "last_60_minutes_turnover",
+      "20_session_ADV_fallback"
+    ],
+    "semantic_warnings": [
+      "ETF investor redemption is not broker forced liquidation.",
+      "Leveraged-ETF daily rebalancing is not investor redemption.",
+      "An AUM decline does not prove capital withdrawal.",
+      "High deleveraging progress does not imply low remaining mechanical selling.",
+      "Historical-Cost Capital Proxy uses first observed AUM when no true capital-stock anchor exists; that AUM already contains market-price effects.",
+      "High leverage footprint is not the same as high current mechanical pressure.",
+      "Mechanical Stress Distance is not a broker margin-call or liquidation price.",
+      "Public hedge-fund proxies are not prime-broker gross leverage."
+    ]
+  },
+  "polling": {
+    "recommended_cadence": "15 minutes after scheduled collection windows",
+    "no_notification": "No event is emitted when state_hash is unchanged.",
+    "deduplication": "Deduplicate by event_id/state_hash."
+  },
+  "events": {
+    "LEVERAGE_CROWDING_BUILDING": "Leverage stock became historically crowded.",
+    "MECHANICAL_DELEVERAGING_STARTED": "Capital flow and mechanical pressure entered deleveraging together.",
+    "DELEVERAGING_ACCELERATING": "PIT progress velocity and redemption evidence accelerated.",
+    "CROSS_STRATEGY_UNWIND_CONFIRMED": "Multiple independent strategy proxies confirmed transmission.",
+    "FLOW_CESSATION_DETECTED": "Previously elevated redemptions returned to a persistent historical-normal range.",
+    "DELEVERAGING_NORMALIZATION_CONFIRMED": "Stock, flow and mechanical evidence jointly normalized.",
+    "RELEVERAGING_DETECTED": "Net inflow returned while leverage stock rose.",
+    "DATA_COVERAGE_DEGRADED": "Observed product coverage declined; economic stress is not reduced.",
+    "DATA_RECOVERED": "Previously missing product coverage recovered."
+  },
+  "confidence_semantics": "Coverage x freshness x source quality; it is not an economic stress score.",
+  "coverage_semantics": "Known active products observed at the PIT timestamp; partial coverage lowers confidence only.",
+  "missing_data": "Missing is UNAVAILABLE, never neutral or zero."
+}

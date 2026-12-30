@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "none",
+    "lib": ["ES2022", "DOM"],
+    "rootDir": "."
+  },
+  "files": ["page.ts", "globals.d.ts", "../../web/risk.d.ts", "../../web/snapshot.d.ts"]
+}

@@ -1,0 +1,114 @@
+{
+  "raw": {
+    "request": {
+      "symbol": "TEST",
+      "expiration": "*",
+      "strike": "*",
+      "right": "both",
+      "date": "20260701",
+      "exclusive_quote_match": true
+    },
+    "fetched_at": "2026-07-01T14:00:01.123456Z",
+    "payload": {
+      "response": [
+        {
+          "contract": {
+            "symbol": "TEST",
+            "expiration": 20260731,
+            "right": "C",
+            "strike": 100
+          },
+          "data": [
+            {
+              "trade_timestamp": "2026-07-01T10:00:01.010",
+              "quote_timestamp": "2026-07-01T10:00:00.800",
+              "size": 2,
+              "price": 3.1,
+              "bid": 3.0,
+              "ask": 3.1,
+              "condition": 131,
+              "ext_condition1": 126,
+              "ext_condition2": 255,
+              "ext_condition3": 19,
+              "bid_size": 5,
+              "ask_size": 8,
+              "underlying_price": 101.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expected": [
+    {
+      "underlying": "TEST",
+      "expiration": "2026-07-31",
+      "strike": 100.0,
+      "option_type": "call",
+      "trade_timestamp_utc": "2026-07-01T14:00:01.010000Z",
+      "source_timestamp_raw": "2026-07-01T10:00:01.010",
+      "source_timezone": "America/New_York",
+      "source_timestamp_utc": "2026-07-01T14:00:01.010000Z",
+      "received_at_utc": "2026-07-01T14:00:01.123456Z",
+      "observed_latency_seconds": 0.113456,
+      "trade_price": 3.1,
+      "contracts": 2.0,
+      "bid": 3.0,
+      "ask": 3.1,
+      "bid_size": 5,
+      "ask_size": 8,
+      "exchange": null,
+      "condition": 131,
+      "provider_condition_code": 131,
+      "provider_condition_name": "MULTI_LEG_AUCTION",
+      "provider_conditions": [
+        {
+          "code": 131,
+          "name": "MULTI_LEG_AUCTION",
+          "mapped": true
+        },
+        {
+          "code": 126,
+          "name": "SINGLE_LEG_AUCTION_ISO",
+          "mapped": true
+        },
+        {
+          "code": 19,
+          "name": null,
+          "mapped": false
+        }
+      ],
+      "canonical_conditions": [
+        "MULTI_LEG",
+        "AUCTION",
+        "ISO",
+        "INTERMARKET_SWEEP"
+      ],
+      "quote_timestamp_utc": "2026-07-01T14:00:00.800000Z",
+      "quote_source_timestamp_raw": "2026-07-01T10:00:00.800",
+      "quote_source_timezone": "America/New_York",
+      "quote_age_ms": 210,
+      "provider": "thetadata",
+      "multi_leg_candidate": true,
+      "multi_leg_candidate_confidence": 0.75,
+      "type": "call",
+      "price": 3.1,
+      "size": 2.0,
+      "timestamp": 1782914401010,
+      "conditions": [
+        "MULTI_LEG",
+        "AUCTION",
+        "ISO",
+        "INTERMARKET_SWEEP"
+      ],
+      "underlying_price": 101.0,
+      "iv": null,
+      "delta": null,
+      "gamma": null,
+      "vega": null,
+      "vega_unit": null,
+      "side_source": "OPRA_QUOTE_INFERENCE_REQUIRED",
+      "quote_match": "exclusive_prior_nbbo"
+    }
+  ]
+}

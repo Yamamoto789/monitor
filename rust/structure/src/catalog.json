@@ -1,0 +1,313 @@
+{
+  "US_EQUITY": {
+    "us_margin": {
+      "channel_id": "us_margin",
+      "channel_name": "FINRA margin accounts",
+      "participant": "Retail / customer margin",
+      "transmission_channel": "margin_accounts",
+      "source_name": "FINRA",
+      "source_type": "public",
+      "change_semantics": "leverage_stock",
+      "higher_means": "more_leverage",
+      "evidence": [
+        {
+          "label": "JPM Flows & Liquidity, 15 Jul 2026, Figures 9-10",
+          "use": "net debit formula and market-cap normalization context"
+        }
+      ]
+    },
+    "us_cftc_equity_futures": {
+      "channel_id": "us_cftc_equity_futures",
+      "channel_name": "CFTC equity-index futures aggregate",
+      "participant": "Asset Managers / Leveraged Funds",
+      "transmission_channel": "futures",
+      "source_name": "CFTC",
+      "source_type": "public",
+      "change_semantics": "two_sided_positioning",
+      "higher_means": "two_sided",
+      "evidence": [
+        {
+          "label": "JPM Flows & Liquidity, 15 Jul 2026, Figure 10",
+          "use": "AM + leveraged-fund net/OI z-score and beta mapping"
+        }
+      ]
+    },
+    "us_leveraged_etfs": {
+      "channel_id": "us_leveraged_etfs",
+      "channel_name": "US leveraged equity ETFs",
+      "participant": "Leveraged ETF investors",
+      "transmission_channel": "leveraged_etfs",
+      "source_name": "Issuer / licensed ETF data",
+      "source_type": "unavailable",
+      "change_semantics": "leverage_stock",
+      "higher_means": "more_leverage",
+      "evidence": [
+        {
+          "label": "JPM Flows & Liquidity, 15 Jul 2026, Figures 3-6",
+          "use": "AUM, market-cap intensity, capital flow and rebalancing separation"
+        }
+      ]
+    },
+    "us_occ_retail_options": {
+      "channel_id": "us_occ_retail_options",
+      "channel_name": "OCC <10-lot opening-call imbalance",
+      "participant": "Retail",
+      "transmission_channel": "options",
+      "source_name": "OCC licensed granular data",
+      "source_type": "proprietary",
+      "change_semantics": "capital_flow",
+      "higher_means": "more_call_demand",
+      "evidence": [
+        {
+          "label": "JPM Flows & Liquidity, 15 Jul 2026, Figure 8",
+          "use": "<10-contract opening call buys minus opening sells"
+        }
+      ]
+    },
+    "us_cta": {
+      "channel_id": "us_cta",
+      "channel_name": "CTA / trend following",
+      "participant": "CTA",
+      "transmission_channel": "mechanical_rebalancing",
+      "source_name": "Market-price model",
+      "source_type": "proxy",
+      "change_semantics": "two_sided_positioning",
+      "higher_means": "directional",
+      "evidence": [
+        {
+          "label": "JPM Flows & Liquidity, 15 Jul 2026, Figure 11",
+          "use": "five-index short/long momentum composite"
+        }
+      ]
+    },
+    "us_risk_parity": {
+      "channel_id": "us_risk_parity",
+      "channel_name": "Risk parity",
+      "participant": "Risk Parity",
+      "transmission_channel": "fund_leverage",
+      "source_name": "Licensed fund returns",
+      "source_type": "proprietary",
+      "change_semantics": "leverage_stock",
+      "higher_means": "more_leverage",
+      "evidence": [
+        {
+          "label": "JPM Flows & Liquidity, 15 Jul 2026, Figures 7 and 12",
+          "use": "implied leverage and 42-day bivariate beta"
+        }
+      ]
+    },
+    "us_balanced_funds": {
+      "channel_id": "us_balanced_funds",
+      "channel_name": "Balanced mutual funds",
+      "participant": "Balanced Funds",
+      "transmission_channel": "fund_flows",
+      "source_name": "Licensed fund returns",
+      "source_type": "proprietary",
+      "change_semantics": "two_sided_positioning",
+      "higher_means": "higher_equity_beta",
+      "evidence": []
+    },
+    "us_fund_flows": {
+      "channel_id": "us_fund_flows",
+      "channel_name": "Mutual fund and ETF flows",
+      "participant": "Long-only / Retail",
+      "transmission_channel": "fund_flows",
+      "source_name": "ICI / Lipper",
+      "source_type": "proprietary",
+      "change_semantics": "capital_flow",
+      "higher_means": "more_inflow",
+      "evidence": []
+    },
+    "us_short_interest": {
+      "channel_id": "us_short_interest",
+      "channel_name": "Short interest and crowding",
+      "participant": "Equity L/S",
+      "transmission_channel": "short_interest",
+      "source_name": "FINRA / S3",
+      "source_type": "proprietary",
+      "change_semantics": "leverage_stock",
+      "higher_means": "more_short_crowding",
+      "evidence": []
+    },
+    "us_long_term_ledger": {
+      "channel_id": "us_long_term_ledger",
+      "channel_name": "Long-term equity demand / supply",
+      "participant": "Pension / Insurance / SWF",
+      "transmission_channel": "demand_supply",
+      "source_name": "FoF / issuance datasets",
+      "source_type": "unavailable",
+      "change_semantics": "capital_flow",
+      "higher_means": "more_net_demand",
+      "evidence": []
+    }
+  },
+  "KR_EQUITY": {
+    "kr_margin": {
+      "channel_id": "kr_margin",
+      "channel_name": "Korea retail margin stock",
+      "participant": "Retail",
+      "transmission_channel": "margin_accounts",
+      "source_name": "KimPremium public API",
+      "source_type": "public",
+      "change_semantics": "leverage_stock",
+      "higher_means": "more_leverage",
+      "evidence": [
+        {
+          "label": "JPM Korea Equity Strategy, 29 Jul 2026, Figures 18-19",
+          "use": "margin stock and margin/market-cap capacity"
+        }
+      ]
+    },
+    "kr_leveraged_etfs": {
+      "channel_id": "kr_leveraged_etfs",
+      "channel_name": "Korea leveraged ETF stock and flow",
+      "participant": "Leveraged ETF investors",
+      "transmission_channel": "leveraged_etfs",
+      "source_name": "KimPremium public API",
+      "source_type": "public",
+      "change_semantics": "leverage_stock",
+      "higher_means": "more_leverage",
+      "evidence": [
+        {
+          "label": "JPM Korea Equity Strategy, 29 Jul 2026, Figures 12-15",
+          "use": "ETF AUM/flows, VKOSPI/VIX and SSF monitoring sequence"
+        }
+      ]
+    },
+    "kr_stress_events": {
+      "channel_id": "kr_stress_events",
+      "channel_name": "Korea forced-liquidation stress",
+      "participant": "Retail",
+      "transmission_channel": "forced_selling",
+      "source_name": "KimPremium public API",
+      "source_type": "public",
+      "change_semantics": "forced_deleveraging",
+      "higher_means": "more_forced_deleveraging_pressure",
+      "evidence": [
+        {
+          "label": "JPM Korea Equity Strategy, 29 Jul 2026, pp.1, 6",
+          "use": "deleveraging stress and retail buffer context"
+        }
+      ]
+    },
+    "kr_capacity": {
+      "channel_id": "kr_capacity",
+      "channel_name": "Korea broker and deposit capacity",
+      "participant": "Retail / Brokers",
+      "transmission_channel": "capacity",
+      "source_name": "KimPremium public API",
+      "source_type": "public",
+      "change_semantics": "capacity",
+      "higher_means": "capacity_improves",
+      "evidence": [
+        {
+          "label": "JPM Korea Equity Strategy, 29 Jul 2026, p.1",
+          "use": "cash, gains and assets as margin-call buffers"
+        }
+      ]
+    },
+    "kr_single_stock_futures": {
+      "channel_id": "kr_single_stock_futures",
+      "channel_name": "Korean single-stock futures OI",
+      "participant": "Foreign / Hedge Funds",
+      "transmission_channel": "single_stock_futures",
+      "source_name": "KRX / KOSCOM",
+      "source_type": "unavailable",
+      "change_semantics": "leverage_stock",
+      "higher_means": "more_open_interest",
+      "evidence": [
+        {
+          "label": "JPM Korea Equity Strategy, 29 Jul 2026, Figure 15",
+          "use": "single-stock futures open-interest confirmation"
+        }
+      ]
+    },
+    "kr_vkospi_vix": {
+      "channel_id": "kr_vkospi_vix",
+      "channel_name": "VKOSPI / VIX confirmation",
+      "participant": "Market",
+      "transmission_channel": "volatility_confirmation",
+      "source_name": "KRX / Cboe",
+      "source_type": "unavailable",
+      "change_semantics": "stress_confirmation",
+      "higher_means": "stress_worsens",
+      "evidence": [
+        {
+          "label": "JPM Korea Equity Strategy, 29 Jul 2026, Figures 13-14",
+          "use": "Korea-specific volatility stress confirmation"
+        }
+      ]
+    },
+    "kr_prime_book": {
+      "channel_id": "kr_prime_book",
+      "channel_name": "JPM Prime L/S book",
+      "participant": "Equity L/S",
+      "transmission_channel": "prime_brokerage",
+      "source_name": "JPM Prime Brokerage",
+      "source_type": "proprietary",
+      "change_semantics": "stock",
+      "higher_means": "context_dependent",
+      "evidence": []
+    },
+    "kr_hf_public_proxy": {
+      "channel_id": "kr_hf_public_proxy",
+      "channel_name": "Public hedge-fund / factor unwind proxy",
+      "participant": "Equity L/S",
+      "transmission_channel": "factor_unwind",
+      "source_name": "User-supplied factor series",
+      "source_type": "unavailable",
+      "change_semantics": "two_sided_positioning",
+      "higher_means": "context_dependent",
+      "evidence": []
+    },
+    "kr_foreign_flows": {
+      "channel_id": "kr_foreign_flows",
+      "channel_name": "Korea foreign cash and futures flows",
+      "participant": "Foreign Investors",
+      "transmission_channel": "fund_flows",
+      "source_name": "KRX / KOSCOM",
+      "source_type": "unavailable",
+      "change_semantics": "capital_flow",
+      "higher_means": "more_inflow",
+      "evidence": [
+        {
+          "label": "JPM Korea Equity Strategy, 29 Jul 2026, Figures 20-22",
+          "use": "foreign cash/futures flows and concentration"
+        }
+      ]
+    },
+    "kr_breadth": {
+      "channel_id": "kr_breadth",
+      "channel_name": "Korea breadth and concentration",
+      "participant": "Market",
+      "transmission_channel": "market_structure",
+      "source_name": "KRX constituents",
+      "source_type": "unavailable",
+      "change_semantics": "stress_confirmation",
+      "higher_means": "broader_participation",
+      "evidence": []
+    },
+    "kr_fundamentals": {
+      "channel_id": "kr_fundamentals",
+      "channel_name": "Korea fundamentals and valuation",
+      "participant": "Long-only",
+      "transmission_channel": "confirmation",
+      "source_name": "Consensus / market data",
+      "source_type": "proprietary",
+      "change_semantics": "stress_confirmation",
+      "higher_means": "fundamentals_improve",
+      "evidence": []
+    }
+  },
+  "INDEX_SYMBOLS": [
+    "DIA",
+    "DJIA",
+    "ES",
+    "NDX",
+    "NQ",
+    "QQQ",
+    "SPX",
+    "SPY",
+    "YM"
+  ]
+}

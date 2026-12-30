@@ -1,16 +1,4 @@
 {
-  "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
-    "noEmit": true,
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "strict": true,
-    "noImplicitAny": false,
-    "noUnusedLocals": true,
-    "noFallthroughCasesInSwitch": true,
-    "allowUnreachableCode": false
-  },
-  "include": ["*.js"]
+  "extends": "../dashboard/viz/tsconfig.json",
+  "include": ["../dashboard/viz/*.ts"]
 }

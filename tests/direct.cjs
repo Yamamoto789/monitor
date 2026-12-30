@@ -42,6 +42,7 @@ const data = { date: '2026-12-28', count: 10204, series };
       requests = 0;
     await page.route('**/*', (route) => {
       const r = route.request();
+      if (r.url() === base + 'market.json') return route.abort(); // baseline is injected below
       if (r.url() === base + 'series.json') {
         round++;
         return route.fulfill({ json: round === 3 ? { ...data, date: '2026-12-01' } : data });
@@ -80,7 +81,7 @@ const data = { date: '2026-12-28', count: 10204, series };
             "Date.now = () => Date.parse('2026-12-28T15:30Z');\n" +
             require('node:fs').readFileSync('docs/pricing.js', 'utf8'),
         });
-      assert.match(file, /^[a-z]+\.(html|js|css|json|svg)$/);
+      assert.match(file, /^[a-z]+\.(html|js|css|json|svg|wasm)$/);
       return route.fulfill({ path: 'docs/' + file });
     });
     const status = (s) => page.locator('#file-status').filter({ hasText: s }).waitFor();
@@ -88,6 +89,8 @@ const data = { date: '2026-12-28', count: 10204, series };
     await status('有買賣價 10,202 / 10,202');
     assert.equal(requests, 3);
     assert.equal(page.workers().length, fallback ? 0 : 1);
+    if (!fallback)
+      assert.ok(await page.workers()[0].evaluate(async () => Boolean((await pricingReady)?.active)));
     await page.clock.runFor(500);
     const push = (bid, clock) =>
       page.evaluate(

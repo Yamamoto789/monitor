@@ -23,17 +23,8 @@ const chain = (time, bid = 12) =>
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(5000);
     await page.clock.install({ time: new Date('2026-12-28T10:00:00Z') });
-    const html = require('node:child_process').execFileSync(
-      'python3',
-      [
-        '-B',
-        '-c',
-        "from scripts.configure_chain import configure;print(configure(open('docs/index.html').read(),'" +
-          feed +
-          "','5'))",
-      ],
-      { encoding: 'utf8' },
-    );
+    const { configure } = require('../scripts/configure_chain.cts');
+    const html = configure(require('node:fs').readFileSync('docs/index.html', 'utf8'), feed, '5');
     let reads = 0,
       payload = chain('09:50:00');
     await page.route('**/*', (route) => {
@@ -51,7 +42,7 @@ const chain = (time, bid = 12) =>
       if (!url.startsWith(base)) return route.abort();
       if (url === base) return route.fulfill({ contentType: 'text/html', body: html });
       const file = new URL(url).pathname.slice(1);
-      assert.match(file, /^[a-z]+\.(js|css|svg|json)$/);
+      assert.match(file, /^[a-z]+\.(js|css|svg|json|wasm)$/);
       return route.fulfill({ path: 'docs/' + file });
     });
     await page.goto(base + '#options');

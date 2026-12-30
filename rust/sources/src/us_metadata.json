@@ -1,0 +1,86 @@
+{
+  "jpm_translation": {
+    "report_method": "將槓桿 ETF、零售期權、margin accounts、Equity L/S、CTA、risk parity 與長線資金供需分渠道判讀。",
+    "implemented_now": [
+      "FINRA margin debit / free-credit capacity and historical percentile",
+      "CFTC asset-manager and leveraged-fund net/gross participation",
+      "public peak/current/median deleveraging progress",
+      "multi-index CFTC Equity L/S beta public proxy"
+    ],
+    "beta_proxy_method": "0.5 + z-score / 6, clipped to 0..1; mirrors the report's mapping of zero z-score to beta 0.5 and +/-3 standard deviations to +/-0.5 beta.",
+    "beta_proxy_limit": "本端點聚合 S&P 500、NASDAQ-100 與 DJIA consolidated families；仍只是公開期貨倉位代理，不是 JPM Prime Book。",
+    "channels": [
+      {
+        "channel": "Margin accounts",
+        "status": "已接公開資料",
+        "source": "FINRA",
+        "use": "存量、承載力、分位與退潮進度"
+      },
+      {
+        "channel": "Equity L/S futures overlay",
+        "status": "已接公開代理",
+        "source": "CFTC TFF",
+        "use": "net/gross、z-score 與 beta proxy"
+      },
+      {
+        "channel": "Leveraged equity ETFs",
+        "status": "待授權／自有 CSV",
+        "source": "Issuer / Bloomberg / ETF dataset",
+        "use": "AUM、市值分母、capital flow 與 mechanical rebalance"
+      },
+      {
+        "channel": "Retail opening calls <10",
+        "status": "待顆粒度授權",
+        "source": "OCC granular transactions",
+        "use": "opening buy minus opening sell"
+      },
+      {
+        "channel": "Risk parity / balanced funds",
+        "status": "待基金回報序列",
+        "source": "Licensed fund indices",
+        "use": "42日雙變量 beta；3月實現波動率／基準波動率"
+      },
+      {
+        "channel": "CTA momentum",
+        "status": "可由價格歷史另建",
+        "source": "Market prices",
+        "use": "短／長 lookback return z-score 與中性濾網"
+      },
+      {
+        "channel": "Long-term demand / supply",
+        "status": "公開與商業混合",
+        "source": "ICI / Lipper / FoF / issuance",
+        "use": "參與者年度資金供需帳"
+      },
+      {
+        "channel": "Prime Book L/S",
+        "status": "JPM 私有",
+        "source": "JPM Positioning Intelligence",
+        "use": "gross/net leverage 與客戶 L/S ratio"
+      }
+    ]
+  },
+  "provenance": {
+    "publishers": [
+      "FINRA",
+      "U.S. Commodity Futures Trading Commission"
+    ],
+    "finra_url": "https://www.finra.org/sites/default/files/2021-03/margin-statistics.xlsx",
+    "cftc_url": "https://www.cftc.gov/MarketReports/CommitmentsofTraders/HistoricalCompressed/index.htm",
+    "access": "official_public_no_key",
+    "publication_date_policy": {
+      "cftc": "official release-schedule/special-announcement exceptions; otherwise scheduled Wednesday/Friday from 2026-12-14, Friday previously",
+      "finra": "FINRA says third week but provides no historical release archive; month-end + 30 days or actual workbook receipt if earlier, unless published_at is supplied"
+    }
+  },
+  "market_scope": {
+    "primary_participants": [
+      "FINRA customer margin accounts",
+      "CFTC asset managers",
+      "CFTC leveraged funds"
+    ],
+    "thresholds_are_market_specific": true,
+    "warning": "80／95 是本專案對美國自身歷史分位的研究標記，不是 FINRA 或 CFTC 官方警報。",
+    "forced_liquidation_gap": "美國沒有與韓國每日強平同口徑的公開彙總；月度融資收縮只能作代理，不得標成 margin call 或 forced liquidation。"
+  }
+}

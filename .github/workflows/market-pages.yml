@@ -16,20 +16,21 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: python3 -B -m unittest discover -s tests -p 'test_market_pages.py'
-      - run: python3 -B -m unittest discover -s tests -p 'test_research*.py'
-      - run: python3 -B -m unittest discover -s tests -p 'test_weight_study.py'
-      - run: python3 -B -m unittest discover -s tests -p 'test_dxfeed*.py'
-      - run: node tests/greeks.cjs
-      - run: python3 -B -m unittest discover -s tests -p 'test_series.py'
-      - run: python3 -B scripts/build_series.py
-      - run: python3 -B scripts/build_market.py
-      - run: python3 -B scripts/configure_chain.py
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - run: rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
+      - run: rustup default 1.91.1
+      - run: npm ci --ignore-scripts
+      - run: npm run verify
+      - run: npm run build:native
+      - run: npm run test:server
+      - run: npm run build:pages
         env:
           SPX_PUBLIC_FEED_SECONDS: ${{ vars.SPX_PUBLIC_FEED_SECONDS }}
           SPX_PUBLIC_FEED_URL: ${{ vars.SPX_PUBLIC_FEED_URL }}
