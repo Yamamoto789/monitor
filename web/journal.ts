@@ -1,0 +1,255 @@
+// Research workspace. The archive is read as data only, including when opened offline.
+namespace Journal {
+  export type Obj = Record<string, unknown>;
+  export type Row = { series: string; observed: string; archived: string; metrics: Obj; engine: string };
+  export type Frame = Row & {
+    metrics: RiskSummary & { net: number; curve?: unknown };
+    fixture: { name: string; sha256: string };
+  };
+  export type Book = {
+    frames: Frame[];
+    daily: Row[];
+    forecasts: Row[];
+    extended: Row[];
+    report: Obj;
+    status: Obj;
+  };
+  export type Calendar = { years_covered: number[]; closed: string[]; early_close: Record<string, string> };
+  export function obj(value: unknown): Obj {
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Obj) : {};
+  }
+  export function valid(ok: unknown): asserts ok {
+    if (!ok) throw Error('Invalid archive');
+  }
+  export const day = (v: unknown): v is string =>
+    typeof v === 'string' &&
+    /^\d{4}-\d\d-\d\d$/.test(v) &&
+    Number.isFinite(Date.parse(v)) &&
+    new Date(v).toISOString().slice(0, 10) === v;
+  export const stamp = (v: unknown): v is string =>
+    typeof v === 'string' &&
+    day(v.slice(0, 10)) &&
+    /^.{10}T\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(v) &&
+    Number.isFinite(Date.parse(v));
+  const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  const score = (v: unknown) => finite(v) && v >= 0 && v <= 100;
+  export function read(files: Record<string, string>): Book {
+    const data: Book = { frames: [], daily: [], forecasts: [], extended: [], status: {}, report: {} };
+    const seen = new Set<string>();
+    for (const name of Object.keys(files).sort()) {
+      const body = files[name];
+      if (name === 'status.json' || name === 'model-study.json') {
+        const doc = obj(JSON.parse(body));
+        valid(name === 'status.json' ? 'spx' in doc || 'daily' in doc : day(doc.baselineEnd));
+        if (name === 'status.json') data.status = doc;
+        else data.report = doc;
+        continue;
+      }
+      valid(/^\d{4}-(?:0[1-9]|1[012])\.jsonl$/.test(name) && body.trim());
+      for (const line of body.trim().split(/\r?\n/)) {
+        const row: Row = JSON.parse(line),
+          m = row.metrics;
+        valid(
+          stamp(row.archived) &&
+            name === row.archived.slice(0, 7) + '.jsonl' &&
+            /^[0-9a-f]{40}$/.test(row.engine) &&
+            Object.keys(obj(m)).length,
+        );
+        if (row.series === 'spx') {
+          const f = row as Frame,
+            p = f.metrics;
+          valid(
+            stamp(row.observed) &&
+              Date.parse(row.observed) === p.time &&
+              !seen.has(row.observed) &&
+              p.time <= Date.parse(row.archived) + 5000 &&
+              finite(p.net) &&
+              finite(p.coverage) &&
+              p.coverage >= 0 &&
+              p.coverage <= 1 &&
+              typeof p.eligible === 'boolean' &&
+              Number.isSafeInteger(p.used) &&
+              Number.isSafeInteger(p.count) &&
+              p.used >= 0 &&
+              p.count >= p.used &&
+              p.count > 0 &&
+              Array.isArray(p.curves) &&
+              p.curves.length === 7 &&
+              p.curves.every(
+                (x, i) => x.shock === i - 3 && finite(x.call) && finite(x.put) && x.call >= 0 && x.put >= 0,
+              ) &&
+              Math.abs(p.net - (p.curves[3].call - p.curves[3].put)) < 0.01 &&
+              Array.isArray(p.surface) &&
+              p.surface.every(
+                (x) =>
+                  Array.isArray(x) &&
+                  x.length === 7 &&
+                  /^\d{4}-\d\d-\d\d SPXW?$/.test(x[0]) &&
+                  finite(x[1]) &&
+                  x.slice(2).every((y) => y === null || finite(y)),
+              ) &&
+              (p.rateDate == null || day(p.rateDate)) &&
+              /^\d{4}-\d\d-\d\d-[0-9Z+-]{6,16}\.json\.gz$/.test(f.fixture.name) &&
+              /^[a-f0-9]{64}$/.test(f.fixture.sha256),
+          );
+          seen.add(row.observed);
+          data.frames.push(f);
+        } else if (row.series === 'seven') {
+          valid(
+            day(row.observed) && m.day === row.observed && finite(m.close) && m.close > 0 && score(m.score),
+          );
+          data.daily.push(row);
+        } else if (row.series === 'forecast') {
+          valid(day(row.observed) && score(m.base) && score(m.candidate));
+          data.forecasts.push(row);
+        } else if (row.series === 'extended') {
+          valid(typeof row.observed === 'string' && day(row.observed.slice(0, 10)) && score(m.score));
+          data.extended.push(row);
+        } else valid(row.series === 'study');
+      }
+    }
+    for (const rows of [data.daily, data.forecasts, data.extended, data.frames])
+      rows.sort((a, b) => Date.parse(a.archived) - Date.parse(b.archived));
+    valid(data.frames.every((r, i) => !i || r.metrics.time > data.frames[i - 1].metrics.time));
+    return data;
+  }
+  // External end-of-day records have no trustworthy per-side clock. Never upgrade to live.
+  export function eod(body: string) {
+    const sessions = new Map<
+      string,
+      { calls: number; puts: number; legs: number; gamma: number; usable: number }
+    >();
+    const seen = new Set<string>();
+    for (const line of body.trim().split(/\r?\n/)) {
+      const {
+        date,
+        option_symbol: code,
+        open_interest: oi,
+        gamma,
+        underlying_symbol: root,
+      } = obj(JSON.parse(line));
+      valid(
+        day(date) &&
+          typeof code === 'string' &&
+          typeof root === 'string' &&
+          ['SPX', 'SPXW', '_SPX'].includes(root),
+      );
+      const match = /^SPXW?(\d{6})([CP])\d{8}$/.exec(code);
+      valid(match && !seen.has(date + code) && finite(oi) && Number.isSafeInteger(oi) && oi >= 0);
+      const expiry = '20' + match[1].slice(0, 2) + '-' + match[1].slice(2, 4) + '-' + match[1].slice(4);
+      valid(day(expiry) && date <= expiry);
+      seen.add(date + code);
+      const row = sessions.get(date) ?? { calls: 0, puts: 0, legs: 0, gamma: 0, usable: 0 };
+      const call = match[2] === 'C';
+      row.legs++;
+      if (call) row.calls += oi;
+      else row.puts += oi;
+      if (gamma != null) {
+        valid(finite(gamma) && gamma >= 0);
+        row.usable++;
+        row.gamma += (call ? 1 : -1) * gamma * oi * 100;
+      }
+      valid(Number.isFinite(row.gamma) && Number.isSafeInteger(row.calls) && Number.isSafeInteger(row.puts));
+      sessions.set(date, row);
+    }
+    return [...sessions].sort(([a], [b]) => a.localeCompare(b));
+  }
+  export function asOf(rows: Row[], time: number) {
+    let latest: Row | undefined;
+    for (const r of rows) {
+      if (Date.parse(r.archived) > time) break;
+      if (!latest || r.observed >= latest.observed) latest = r;
+    }
+    return latest;
+  }
+  export function flip(curves: Shock[]) {
+    const roots: number[] = [];
+    curves.forEach((c, i) => {
+      const v = c.call - c.put;
+      if (v === 0) roots.push(c.shock);
+      if (i) {
+        const prev = curves[i - 1].call - curves[i - 1].put;
+        if (prev * v < 0) roots.push(c.shock - prev / (prev - v));
+      }
+    });
+    return roots;
+  }
+  // Use the same day ordering and first logged forecast as rust/models/src/study.rs.
+  export function outcomes(book: Book, n: number) {
+    const prices = new Map(book.daily.map((r) => [r.observed, Number(r.metrics.close)]));
+    const dates = [...prices.keys()].sort(),
+      seen = new Set<string>(),
+      anchors = new Map<number, Row>();
+    for (const r of book.forecasts) {
+      if (seen.has(r.observed)) continue;
+      seen.add(r.observed);
+      const cutoff = [r.observed, new Date(r.archived).toISOString().slice(0, 10)].sort()[1];
+      const i = dates.findIndex((d) => d > cutoff);
+      if (i >= 0 && i + n < dates.length) anchors.set(i, r);
+    }
+    return [...anchors].map(([i, r]) => {
+      const p = dates.slice(i, i + n + 1).map((d) => prices.get(d)!);
+      let sum = 0,
+        peak = p[0],
+        loss = 0;
+      for (let j = 1; j < p.length; j++) {
+        sum += Math.log(p[j] / p[j - 1]) ** 2;
+        peak = Math.max(peak, p[j]);
+        loss = Math.max(loss, 100 * (1 - p[j] / peak));
+      }
+      return {
+        r,
+        start: dates[i],
+        end: dates[i + n],
+        vol: 100 * Math.sqrt((sum * 252) / n),
+        ret: 100 * (p[n] / p[0] - 1),
+        loss,
+      };
+    });
+  }
+  const ny = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  export const eastern = (time: number) => ny.format(time);
+  // Count only fully elapsed, scheduled slots within the archive's observed span.
+  export function slots(frames: Frame[], calendar: Calendar) {
+    const stamps = frames.map((f) => eastern(Date.parse(f.archived)));
+    const result: { day: string; expected: number; observed: number; missing: string[] }[] = [];
+    if (!stamps.length) return result;
+    const end = stamps.at(-1)!;
+    for (let d = Date.parse(stamps[0].slice(0, 10)); d <= Date.parse(end.slice(0, 10)); d += 86400000) {
+      const dt = new Date(d),
+        date = dt.toISOString().slice(0, 10);
+      if (
+        !calendar.years_covered.includes(dt.getUTCFullYear()) ||
+        ![1, 2, 3, 4, 5].includes(dt.getUTCDay()) ||
+        calendar.closed.includes(date)
+      )
+        continue;
+      const close = calendar.early_close[date] === '13:00' ? 780 : 960;
+      const time = (m: number) =>
+        date + ' ' + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+      const missing: string[] = [];
+      let expected = 0,
+        observed = 0;
+      for (let t = 585; t < close; t = Math.min(t + 15, t < close - 5 ? close - 5 : close)) {
+        const stop = time(Math.min(t + 15, t < close - 5 ? close - 5 : close));
+        if (stop <= stamps[0] || time(t) > end) continue;
+        const got = stamps.some((s) => s >= time(t) && s < stop);
+        if (!got && stop > end) continue;
+        expected++;
+        if (got) observed++;
+        else missing.push(time(t).slice(-5));
+      }
+      result.push({ day: date, expected, observed, missing });
+    }
+    return result;
+  }
+}
+if (typeof module !== 'undefined') module.exports = Journal;

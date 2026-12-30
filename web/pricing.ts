@@ -2,7 +2,7 @@
 
 // Dedicated worker. Only the anonymous feed enters here. One cache per foreground connection.
 declare function importScripts(...urls: string[]): void;
-importScripts('./greeks.js?v=spx3', './delayed.js?v=spx3', './options.js?v=spx3');
+importScripts('./greeks.js?v=spx3', './delayed.js?v=spx3', './options.js?v=lab1');
 
 async function loadPricing(): Promise<PricingBatch | undefined> {
   if (typeof WebAssembly === 'undefined') return;

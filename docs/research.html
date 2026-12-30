@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>研究中心 · Macro Monitor</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./research.css">
+  <link rel="icon" href="./mark.svg">
+  <script defer src="./greeks.js"></script>
+  <script defer src="./options.js"></script>
+  <script defer src="./app.js"></script>
+  <script defer src="./journal.js"></script>
+  <script defer src="./research.js"></script>
+</head>
+<body>
+<header><div class="wrap head">
+  <a class="brand" href="./index.html"><img src="./mark.svg" width="31" alt="">Macro Monitor</a>
+  <nav><a href="./index.html#market">市場行情</a><a href="./index.html?connections=1#options">行情連線</a><a href="#health" aria-current="page">研究中心</a></nav>
+  <span id="scope" class="badge">本機分析</span>
+</div></header>
+<main class="wrap" id="lab">
+  <div class="title"><div><div class="mono" id="eyebrow">RESEARCH / SPX</div><h1>研究中心</h1></div>
+  <div class="actions"><label class="upload">載入歷史檔<input id="files" type="file" multiple accept=".json,.jsonl"></label>
+    <button id="clear" hidden>清除</button></div></div>
+  <div class="row lab-row"><div class="switch" id="tabs">
+    <a href="#health">資料健康</a><a href="#gamma">Gamma 歷史</a><a href="#performance">模型驗證</a><a href="#replay">盤面重播</a>
+  </div><span id="source" class="sub" role="status">讀取中…</span></div>
+  <details class="help"><summary>如何載入私有紀錄？</summary>
+    <p>一次選取一個或多個 YYYY-MM.jsonl 月誌，可同時選取同一份資料夾的 status.json 和 model-study.json。每次載入取代上一次選取。資料只在本分頁處理，不上傳。完整觀測日須保留所有相關月份。</p>
+    <p>盤面重播可另選對應的 .json.gz 重播檔，核對 SHA-256 後重算逐約資料。若使用專案本機副本，可執行 npm run research 產生離線頁。</p>
+  </details>
+  <div id="view"></div>
+  <footer>Macro Monitor · 研究資料依觀測及入庫時間呈現。GEX 採 Call 正、Put 負的假設，無法推斷真實做市商持倉。</footer>
+</main>
+<script type="application/json" id="seed">{}</script>
+</body></html>

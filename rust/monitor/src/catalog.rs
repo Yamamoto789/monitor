@@ -30,6 +30,31 @@ pub const ASSETS: &[(&str, &str)] = &[
     ("/viz/yen_carry.js", "viz/yen_carry.js"),
 ];
 
+// Explicit Pages mirror only. Never expose runtime/ or local archive reports.
+pub const LAB_ASSETS: &[(&str, &str)] = &[
+    ("/lab/index.html", "docs/index.html"),
+    ("/lab/research.html", "docs/research.html"),
+    ("/lab/mark.svg", "docs/mark.svg"),
+    ("/lab/style.css", "docs/style.css"),
+    ("/lab/research.css", "docs/research.css"),
+    ("/lab/connections.css", "docs/connections.css"),
+    ("/lab/app.js", "docs/app.js"),
+    ("/lab/options.js", "docs/options.js"),
+    ("/lab/connections.js", "docs/connections.js"),
+    ("/lab/journal.js", "docs/journal.js"),
+    ("/lab/research.js", "docs/research.js"),
+    ("/lab/greeks.js", "docs/greeks.js"),
+    ("/lab/pricing.js", "docs/pricing.js"),
+    ("/lab/focus.js", "docs/focus.js"),
+    ("/lab/delayed.js", "docs/delayed.js"),
+    ("/lab/market.js", "docs/market.js"),
+    ("/lab/pricing.wasm", "docs/pricing.wasm"),
+    ("/lab/calendar.json", "docs/calendar.json"),
+    ("/lab/series.json", "docs/series.json"),
+    ("/lab/market.json", "docs/market.json"),
+    ("/lab/occ-monitor.zip", "docs/occ-monitor.zip"),
+];
+
 pub const ENDPOINTS: &[(&str, bool)] = &[
     ("/api/market-structure/channels", false),
     ("/api/market-structure/data-health", false),

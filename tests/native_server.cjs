@@ -81,6 +81,13 @@ test('standalone release without provider executables', {timeout:45000}, async t
     const page=await get('/monitor');
     for(const token of ['data-app="monitor"','type="module" src="/viz/app_boot.js"','/spx-test','127.0.0.1:8787/options'])
       assert.ok(page.includes(token),token);
+    assert.match(await get('/lab/research.html'),/研究中心/);
+    assert.match(await get('/lab/index.html'),/connections.js/);
+    for(const file of ['journal.js','research.js','connections.js','research.css','connections.css'])
+      assert.equal(await get('/lab/'+file),fs.readFileSync('docs/'+file,'utf8'));
+    assert.deepEqual(await get('/lab/calendar.json'),calendar);
+    for(const path of ['/lab/runtime/research.html','/lab/records/status.json','/lab/history.cts','/lab/market.json'])
+      await get(path,404);
     for(const [path,file] of Object.entries(assets)) assert.equal(await get(path),fs.readFileSync(file,'utf8'));
     for(const [path,required] of Object.entries(routes)) if(required) await get(path,400);
     for(const path of ['/config/server_params.json','/runtime/private','/viz/../server.py','/options','/api/options/spx-test'])

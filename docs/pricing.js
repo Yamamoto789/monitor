@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./greeks.js?v=spx3', './delayed.js?v=spx3', './options.js?v=spx3');
+importScripts('./greeks.js?v=spx3', './delayed.js?v=spx3', './options.js?v=lab1');
 async function loadPricing() {
     if (typeof WebAssembly === 'undefined')
         return;

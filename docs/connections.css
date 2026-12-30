@@ -1,0 +1,207 @@
+/* Data connection settings on the options page. Colors come from style.css. */
+#connections {
+  margin-bottom: 18px;
+  scroll-margin-top: 16px;
+}
+#connections [hidden] {
+  display: none !important;
+}
+#connections .row {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+#connections button {
+  padding: 9px 14px;
+  border-radius: 6px;
+  background: #193933;
+  color: var(--mint);
+  font-size: 14px;
+}
+#connections button.plain {
+  background: none;
+  color: var(--dim);
+}
+#connections button:disabled {
+  cursor: progress;
+  opacity: 0.55;
+}
+#connections summary {
+  width: fit-content;
+  color: var(--mint);
+  cursor: pointer;
+}
+#connections :is(summary, select, input):focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+#connections select {
+  max-width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+#connections fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#connections legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+.connection-chip {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: #1d2937;
+  color: var(--dim);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.connection-chip[data-tone='demo'] {
+  background: #30291f;
+  color: var(--gold);
+}
+.connection-chip[data-tone='file'] {
+  background: #182a42;
+  color: var(--sky);
+}
+.connection-chip[data-tone='live'] {
+  background: #143b32;
+  color: var(--mint);
+}
+.connection-chip[data-tone='bad'] {
+  background: #3a1f25;
+  color: var(--rose);
+}
+.connection-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 10px;
+}
+#connections .connection-sources,
+.connection-options {
+  margin-top: 16px;
+}
+.connection-source {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  cursor: pointer;
+}
+.connection-source:has(:checked) {
+  border-color: var(--mint);
+}
+.connection-source:has(:disabled) {
+  color: var(--dim);
+  cursor: not-allowed;
+}
+.connection-source input,
+.connection-auto input {
+  margin: 4px 0 0;
+  accent-color: var(--mint);
+}
+.connection-source .connection-chip {
+  margin-left: 8px;
+}
+.connection-source small {
+  display: block;
+  margin-top: 5px;
+  color: var(--dim);
+  font-size: 13px;
+}
+.connection-options ol {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+.connection-options code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+.connection-options input[type='file'] {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+}
+#connections .connection-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.connection-fields > label {
+  color: var(--dim);
+  font-size: 13px;
+}
+.connection-fields select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.connection-fields p {
+  grid-column: 1 / -1;
+}
+.connection-auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 16px;
+}
+.connection-checks {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.connection-checks li {
+  display: grid;
+  grid-template-columns: 52px 108px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.connection-checks b {
+  color: var(--mint);
+  font-weight: 600;
+}
+.connection-checks [data-level='warn'] b {
+  color: var(--gold);
+}
+.connection-checks [data-level='bad'] b {
+  color: var(--rose);
+}
+.connection-checks strong {
+  font-weight: 550;
+}
+.connection-checks span {
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .connection-checks li {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .connection-checks span {
+    grid-column: 2;
+  }
+}

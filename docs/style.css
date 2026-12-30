@@ -873,3 +873,5 @@ summary:hover {
 #focus b { color: var(--mint); }
 #focus small { color: var(--dim); font-size: 12px; }
 #focus span { display: inline-block; margin: 7px 18px 0 0; }
+
+@media(max-width:1120px){.head{flex-wrap:wrap;column-gap:16px}nav{max-width:100%;overflow-x:auto;gap:14px}.head .tools{flex-shrink:0}}

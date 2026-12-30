@@ -30,6 +30,9 @@ try {
   execFileSync('cargo', ['build', '--locked', '--release', '--target', target, '--target-dir', 'target'],
     { cwd: crate, stdio: 'inherit' });
   publish('pricing.wasm', join(crate, 'target', target, 'release', 'spx_pricing.wasm'));
+  const calendar = JSON.parse(readFileSync(join(root, 'config/market_holidays.json'), 'utf8')).US_EQUITY;
+  writeFileSync(join(output, 'calendar.json'), JSON.stringify(calendar) + '\n');
+  publish('calendar.json', join(output, 'calendar.json'));
   const scripts = readdirSync(output).filter((file) => file.endsWith('.js'));
   for (const file of scripts) publish(file, join(output, file));
   console.log(check ? 'Verified' : 'Built', scripts.length, 'scripts and pricing.wasm');

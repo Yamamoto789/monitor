@@ -87,7 +87,11 @@ fn asset(path: &str) -> Option<&'static str> {
     if matches!(path, "/" | "/monitor" | "/leverage") {
         return Some("viz/monitor.html");
     }
-    catalog::ASSETS.iter().find(|a| a.0 == path).map(|a| a.1)
+    catalog::ASSETS
+        .iter()
+        .chain(catalog::LAB_ASSETS)
+        .find(|a| a.0 == path)
+        .map(|a| a.1)
 }
 async fn serve_asset(root: &Path, name: &str) -> Response {
     let file = root.join(name);
@@ -103,6 +107,10 @@ async fn serve_asset(root: &Path, name: &str) -> Response {
     let mime = match file.extension().and_then(|x| x.to_str()) {
         Some("html") => "text/html; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("wasm") => "application/wasm",
+        Some("json") => "application/json",
+        Some("zip") => "application/zip",
         Some("js") => "application/javascript; charset=utf-8",
         _ => return missing(),
     };

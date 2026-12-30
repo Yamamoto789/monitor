@@ -6,14 +6,14 @@
     "build:web": "tsc -p tsconfig.json",
     "build:wasm": "node scripts/build_web.cjs --wasm-only",
     "check:web": "tsc -p tsconfig.json --noEmit",
-    "test": "node tests/greeks.cjs && node tests/feed.cjs && node tests/pricing.cjs && node tests/macro.cjs && node --test tests/dashboard.cjs tests/chain_tools.cjs tests/research_agent.cjs tests/monitor_cli.cjs && node tests/monitor_ui.js",
+    "test": "node tests/greeks.cjs && node tests/feed.cjs && node tests/pricing.cjs && node tests/macro.cjs && node --test tests/dashboard.cjs tests/chain_tools.cjs tests/research_agent.cjs tests/monitor_cli.cjs && node tests/monitor_ui.js && node --test tests/journal.cjs tests/connections.cjs",
     "check:assets": "node scripts/build_web.cjs --check && node scripts/build_dashboard.cjs --check && npm run check:tools",
     "test:rust": "node scripts/build_native.cjs test",
     "verify": "npm run check:assets && npm run test:rust && npm test",
     "build:dashboard": "node scripts/build_dashboard.cjs",
     "build:tools": "tsc --module nodenext --target es2022 --strict --erasableSyntaxOnly scripts/price_chain.cts",
     "build:native": "node scripts/build_native.cjs",
-    "check:tools": "tsc --noEmit --module nodenext --target es2022 --strict --erasableSyntaxOnly scripts/configure_chain.cts scripts/price_chain.cts scripts/research_agent.cts scripts/monitor.cts",
+    "check:tools": "tsc --noEmit --module nodenext --target es2022 --strict --erasableSyntaxOnly scripts/configure_chain.cts scripts/price_chain.cts scripts/research_agent.cts scripts/monitor.cts scripts/research_report.cts",
     "lint:rust": "node scripts/build_native.cjs lint",
     "test:server": "node tests/native_server.cjs",
     "start": "rust/monitor/target/release/macro-monitor serve",
@@ -22,7 +22,8 @@
     "build:pages": "rust/monitor/target/release/macro-monitor pages series && rust/monitor/target/release/macro-monitor pages market && node scripts/configure_chain.cts",
     "monitor": "node scripts/monitor.cts",
     "test:legacy": "node tests/reference.cjs legacy",
-    "test:server:parity": "node tests/reference.cjs server"
+    "test:server:parity": "node tests/reference.cjs server",
+    "research": "node scripts/research_report.cts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

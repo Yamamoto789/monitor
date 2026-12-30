@@ -278,6 +278,7 @@ function paintAnalysis(snapshot: MarketSnapshot | undefined, dateLabel: DateLabe
   draw();
 }
 function render() {
+  if (document.querySelector('#lab')) return;
   releaseChain?.();
   releaseChain = undefined;
   const key = page();
@@ -400,4 +401,6 @@ window.addEventListener('hashchange', () => {
   window.scrollTo(0, 0);
 });
 window.addEventListener('resize', draw);
+if (page() === 'options' && new URLSearchParams(location.search).get('connections') === '1')
+  window.dispatchEvent(new Event('monitor-connections'));
 render();

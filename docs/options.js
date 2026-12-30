@@ -109,6 +109,7 @@ function mountOptions() {
       <a href="https://www.cftc.gov/dea/newcot/FinFutWk.txt">純期貨報告</a>。差額不等同於 SPX 指數期權的合約口數。</p>
       <p class="note compact">切換上方標的只影響 0DTE 元件。</p></article>
     </div>
+    <article id="connections"></article>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
       <p class="note compact" id="auto-note">瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>查詢延遲買賣價與未平倉量。優先核對 Cboe C1，缺報價時可切換至完整的 OCC 清單範圍。行情約延遲 15 分鐘。每 30 秒更新（省流量或 2G／3G 連線為 5 分鐘），每 15 分鐘重查 C1 全目錄及 OI，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
@@ -456,15 +457,45 @@ function readChain(text) {
         throw Error();
     return { groups, count: [...groups.values()].reduce((n, group) => n + 2 * group.size, 0), priced: 0, time: Date.parse(stamp.replace(/ EDT$/i, ' -0400').replace(/ EST$/i, ' -0500')) };
 }
+// The live connection and the connection test accept a chain by the same rules.
+function chainFacts({ groups }) {
+    let total = 0, valid = 0;
+    for (const group of groups.values())
+        for (const pair of group.values())
+            for (const k of [0, 5]) {
+                total++;
+                const bid = pair[k], ask = pair[k + 1];
+                if (bid != null && ask != null && bid > 0 && ask >= bid)
+                    valid++;
+            }
+    const roots = [...new Set([...groups.keys()].map((key) => key.split(' ')[1]))].sort();
+    return { total, valid, roots };
+}
+function chainProblem(chain, { valid, roots }, publicFeed, now = Date.now()) {
+    const { time, inventory, theta, dx, licensed } = chain;
+    if (publicFeed && (inventory || theta || (dx && !licensed) || (licensed && chain.priced !== chain.count)))
+        return '網站授權來源不接受個人檔案格式或不完整的報價鏈';
+    if (!Number.isFinite(time) || time > now + 300000 || (licensed && chain.indices && time > now))
+        return '資料時間無效或晚於現在';
+    if (!inventory && !valid)
+        return '沒有任何有效雙向報價';
+    if ((theta || inventory || dx) && roots.length !== 2)
+        return '缺少 SPX 或 SPXW 其中一個系列';
+}
+// connections.js is loaded only by the Pages site. The worker, CLI and local test page run without it.
+const connectionPanel = typeof ConnectionSettings === 'undefined' ? undefined : ConnectionSettings;
 let releaseChain, directPaused = false;
 function connectChain(localSource) {
     const input = $('#contracts'), watch = $('#watch'), clear = $('#clear-chain');
     const zone = $('#chain-view'), status = $('#file-status');
     const feed = $('meta[name="spx-public-feed"]');
     const url = feed?.content;
-    let controller, timer, resume, version = 0, lastTime = 0, caption = '', reading = false;
+    let controller, timer, resume, version = 0, lastTime = 0, caption = '', reading = false, kind, restart;
     function reset() {
         controller?.abort();
+        if (kind)
+            connectionPanel?.report({ kind, phase: 'stopped', seconds: 0 });
+        kind = undefined;
         version++;
         clearInterval(timer);
         if (resume)
@@ -476,12 +507,17 @@ function connectChain(localSource) {
         clear.hidden = true;
         status.textContent = '';
     }
-    function connect(label, source, delay, publicFeed = false) {
+    function connect(label, source, delay, type, choice) {
         reset();
         setSummary(null);
         controller = new AbortController();
         const current = version;
-        const direct = source === directSource;
+        const direct = type === 'demo';
+        const seconds = delay / 1000;
+        let accepted;
+        kind = type;
+        if (type)
+            connectionPanel?.report({ kind: type, phase: 'connecting', seconds, choice });
         const choose = direct ? watchStrike(controller.signal, $('#focus')) : null;
         const age = $('#quote-age');
         let clocks;
@@ -520,6 +556,8 @@ function connectChain(localSource) {
                     return;
                 if (lastFile && file instanceof File && lastFile.lastModified === file.lastModified && lastFile.size === file.size) {
                     status.textContent = caption;
+                    if (accepted)
+                        connectionPanel?.report(accepted);
                     return;
                 }
                 let chain;
@@ -532,42 +570,24 @@ function connectChain(localSource) {
                     const text = await file.text();
                     if (current !== version || !zone.isConnected)
                         return;
-                    chain = readChain(text);
+                    chain = choice?.convert ? choice.convert(text) : readChain(text);
                 }
                 const { groups, time, inventory, theta, origin, verified } = chain;
                 if (localSource && (!chain.dx || chain.licensed || chain.priced !== chain.count))
                     throw Error();
-                if (publicFeed &&
-                    (inventory ||
-                        theta ||
-                        (chain.dx && !chain.licensed) ||
-                        (chain.licensed && chain.priced !== chain.count)))
-                    throw Error();
-                if (!Number.isFinite(time) || time < lastTime || time > Date.now() + 300000)
-                    throw Error();
-                let total = 0, valid = 0;
-                for (const group of groups.values())
-                    for (const pair of group.values())
-                        for (const k of [0, 5]) {
-                            total++;
-                            const bid = pair[k], ask = pair[k + 1];
-                            if (bid != null && ask != null && bid > 0 && ask >= bid)
-                                valid++;
-                        }
-                if (!inventory && !valid)
-                    throw Error();
-                if (chain.licensed && chain.indices && time > Date.now())
-                    throw Error();
+                const facts = chainFacts(chain);
+                const { total, valid, roots } = facts;
+                const problem = chainProblem(chain, facts, type === 'feed') ??
+                    (time < lastTime ? '資料時間早於前次，未採用倒退的快照' : undefined);
+                if (problem)
+                    throw Error('', { cause: problem });
                 const elapsed = Date.now() - time;
                 const stale = elapsed > 86400000
                     ? '超過一天，僅供歷史檢視'
                     : (chain.intraday || chain.dx) && elapsed > 1800000
                         ? '最新報價已超過 30 分鐘'
                         : '';
-                const roots = [...new Set([...groups.keys()].map((key) => key.split(' ')[1]))].sort();
                 const scope = roots.length === 1 ? '僅 ' + roots[0] + '，缺另一系列' : 'SPX + SPXW';
-                if ((theta || inventory || chain.dx) && roots.length !== 2)
-                    throw Error();
                 if (direct && (!chain.directoryDate || chain.directoryDate < lastDirectory))
                     throw Error('C1');
                 const directory = direct && chain.c1Count
@@ -610,10 +630,23 @@ function connectChain(localSource) {
                     lastFile = file;
                 if (direct)
                     lastDirectory = chain.directoryDate;
+                if (type) {
+                    const { dx, licensed, intraday } = chain;
+                    accepted = {
+                        kind: type, phase: 'connected', seconds, time,
+                        chain: { dx, licensed, theta, intraday, inventory }, summary: result?.summary,
+                    };
+                    connectionPanel?.report(accepted);
+                }
             }
             catch (error) {
                 if (current !== version)
                     return;
+                if (type)
+                    connectionPanel?.report({
+                        kind: type, phase: delay ? 'retrying' : 'failed', seconds,
+                        time: lastTime || undefined, detail: connectionPanel.reason(error, type),
+                    });
                 if (riskSummary?.synchronized) {
                     // Keep the timestamped table, but withdraw the live score on a known disconnect.
                     lastFile = null;
@@ -678,31 +711,41 @@ function connectChain(localSource) {
         }
         catch { }
     };
-    clear.onclick = () => {
+    function stop() {
         cancelAuto();
         reset();
         setSummary(null);
         input.value = '';
-    };
+    }
+    clear.onclick = stop;
+    function startFile(choice) {
+        cancelAuto();
+        restart = () => startFile(choice);
+        if (choice.tracked)
+            connect('本機追蹤 · 每 2 秒檢查修改時間', choice.read, 2000, 'file', choice);
+        else
+            connect('單次快照', choice.read, 0, 'file', choice);
+    }
     input.onchange = () => {
         const file = input.files?.[0];
         if (file)
-            cancelAuto();
-        if (file)
-            connect('單次快照', () => file, 0);
+            startFile({ name: file.name, tracked: false, read: async () => file });
     };
+    async function pickFile() {
+        const [handle] = await window.showOpenFilePicker({
+            multiple: false,
+            types: [{ description: 'SPX', accept: { 'text/csv': ['.csv'], 'application/json': ['.json'] } }],
+        });
+        return { name: handle.name, tracked: true, read: () => handle.getFile() };
+    }
     watch.hidden = !window.showOpenFilePicker;
     watch.onclick = async () => {
         try {
-            const [handle] = await window.showOpenFilePicker({
-                multiple: false,
-                types: [{ description: 'SPX', accept: { 'text/csv': ['.csv'], 'application/json': ['.json'] } }],
-            });
+            const choice = await pickFile();
             if (!zone.isConnected)
                 return;
             input.value = '';
-            cancelAuto();
-            connect('本機追蹤 · 每 2 秒檢查修改時間', () => handle.getFile(), 2000);
+            startFile(choice);
         }
         catch (e) {
             if (!(e instanceof Error) || e.name !== 'AbortError')
@@ -726,7 +769,7 @@ function connectChain(localSource) {
         if (!cache) {
             cache = {};
             try {
-                worker = new Worker('./pricing.js?v=spx3');
+                worker = new Worker('./pricing.js?v=lab1');
             }
             catch {
                 worker = null;
@@ -769,22 +812,24 @@ function connectChain(localSource) {
     }
     function startDirect() {
         cancelAuto();
+        restart = startDirect;
         directPaused = false;
         input.value = '';
         if (feed)
             $('#auto-note').textContent = defaultNote;
         const seconds = Number(pace.value);
-        connect('自動同步 · 每 ' + seconds + ' 秒檢查', directSource, seconds * 1000);
+        connect('自動同步 · 每 ' + seconds + ' 秒檢查', directSource, seconds * 1000, 'demo');
         status.textContent = '正在核對 C1 合約目錄與延遲報價，請稍候…';
     }
     pace.onchange = $('#start-direct').onclick = startDirect;
     function startTest(file) {
         input.value = '';
         directPaused = true;
+        restart = () => startTest(file);
         connect(file ? '個人連線測試 · OI 來自所選檔案' : '個人連線測試 · OCC 自動同步', async (signal) => {
             const batch = file ?? (await DelayedTest.fromExtension(signal));
             return DelayedTest.request(batch, signal, progress(signal));
-        }, 900000);
+        }, 900000, 'occ');
         status.textContent = '正在檢查 OCC 合約清單…';
     }
     occInput.onchange = () => {
@@ -796,37 +841,15 @@ function connectChain(localSource) {
         startTest(file);
     };
     document.dispatchEvent(new Event('monitor-occ-probe'));
-    if (document.documentElement.dataset.monitorOcc === '1') {
-        $('#occ-extension').hidden = false;
-        $('#occ-install').hidden = true;
-        auto.onclick = () => {
-            try {
-                sessionStorage.setItem('auto-occ', '1');
-            }
-            catch { }
-            startTest(null);
-        };
-        let resumeAuto = false;
+    const extension = document.documentElement.dataset.monitorOcc === '1';
+    function startExtension() {
         try {
-            resumeAuto = sessionStorage.getItem('auto-occ') === '1';
+            sessionStorage.setItem('auto-occ', '1');
         }
         catch { }
-        if (resumeAuto) {
-            startTest(null);
-            return;
-        }
+        startTest(null);
     }
-    if (!url) {
-        if (directPaused)
-            status.textContent = '自動更新已暫停。按「重新同步全鏈」恢復。';
-        else
-            startDirect();
-        return;
-    }
-    const seconds = Number(feed.dataset.seconds || 900);
-    const feedLabel = '授權公開來源 · 每 ' + seconds + ' 秒檢查';
-    $('#auto-note').textContent = feedLabel + '。按「重新同步全鏈」切換為 C1 與 dxFeed 延遲測試。';
-    connect(feedLabel, async (signal) => {
+    async function readFeed(signal) {
         const response = await fetch(url, {
             cache: 'no-store',
             credentials: 'omit',
@@ -837,7 +860,65 @@ function connectChain(localSource) {
         if (!response.ok)
             throw Error();
         return response.blob();
-    }, seconds * 1000, true);
+    }
+    function startFeed() {
+        cancelAuto();
+        restart = startFeed;
+        directPaused = false;
+        input.value = '';
+        const seconds = Number(feed.dataset.seconds || 900);
+        const feedLabel = '授權公開來源 · 每 ' + seconds + ' 秒檢查';
+        $('#auto-note').textContent = feedLabel + '。按「重新同步全鏈」切換為 C1 與 dxFeed 延遲測試。';
+        connect(feedLabel, readFeed, seconds * 1000, 'feed');
+    }
+    const first = connectionPanel?.mount($('#connections'), {
+        demo(seconds) {
+            pace.value = String(seconds);
+            startDirect();
+        },
+        feed: url ? startFeed : undefined,
+        readFeed,
+        occ: extension ? startExtension : undefined,
+        file(choice) {
+            input.value = '';
+            startFile(choice);
+        },
+        pick: window.showOpenFilePicker ? pickFile : undefined,
+        stop,
+        reconnect() {
+            restart?.();
+            return Boolean(restart);
+        },
+        pace: Number(pace.value),
+    }) ?? { start: url ? 'feed' : 'demo', message: '' };
+    if (first.pace)
+        pace.value = String(first.pace);
+    if (extension) {
+        $('#occ-extension').hidden = false;
+        $('#occ-install').hidden = true;
+        auto.onclick = startExtension;
+        let resumeAuto = false;
+        try {
+            resumeAuto = sessionStorage.getItem('auto-occ') === '1';
+        }
+        catch { }
+        if (resumeAuto) {
+            startTest(null);
+            return;
+        }
+    }
+    if (directPaused)
+        status.textContent = url
+            ? '自動更新已暫停。可在「資料連線設定」重新連線。'
+            : '自動更新已暫停。按「重新同步全鏈」恢復。';
+    else if (first.start === 'demo')
+        startDirect();
+    else if (first.start === 'feed')
+        startFeed();
+    else if (first.start === 'occ')
+        startExtension();
+    else
+        status.textContent = first.message;
 }
 if (typeof module !== 'undefined')
     module.exports = { jsonChain };
