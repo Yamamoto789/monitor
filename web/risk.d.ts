@@ -81,6 +81,7 @@ interface ChainSnapshot {
   verified?: boolean;
 }
 interface Chain extends PricingInput {
+  c1Count?: number;
   inventory?: boolean;
   theta?: boolean;
   intraday?: boolean;

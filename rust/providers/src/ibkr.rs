@@ -50,7 +50,9 @@ pub(super) fn fetch(symbol: &str) -> Result<Value> {
 }
 
 pub(super) fn convert(symbol: &str, rows: &[Value]) -> Result<Value> {
-    let first = rows.first().ok_or("IB_BAO has no option metrics")?;
+    if rows.is_empty() {
+        return Err("IB_BAO has no option metrics".into());
+    }
     if rows.iter().any(|r| {
         !r["symbol"]
             .as_str()
@@ -58,18 +60,22 @@ pub(super) fn convert(symbol: &str, rows: &[Value]) -> Result<Value> {
     }) {
         return Err("IB_BAO metrics belong to a different symbol".into());
     }
-    let fresh = |row: &Value| row["is_stale"] != true;
-    let current = rows
-        .iter()
-        .find(|r| fresh(r) && !r["underlying_price"].is_null());
+    let fresh = |row: &Value| row["is_stale"].as_bool() == Some(false);
+    let has_price = |row: &Value| {
+        row["underlying_price"]
+            .as_f64()
+            .is_some_and(|price| price > 0.)
+    };
+    let current = rows.iter().find(|r| fresh(r) && has_price(r));
     let reference = current
-        .or_else(|| rows.iter().find(|r| !r["underlying_price"].is_null()))
-        .unwrap_or(first);
+        .or_else(|| rows.iter().find(|r| has_price(r)))
+        .ok_or("IB_BAO has no positive underlying price")?;
     let mut price = json!({"value":reference["underlying_price"],"source_field":"underlying_price","kind":"live_quote",
         "timestamp":reference["timestamp"],"is_fallback":current.is_none(),"intraday_eligible":current.is_some(),
         "label":if current.is_some() {"IB_BAO 即時報價"} else {"IB_BAO 過期報價（無新鮮資料可用）"}});
     if current.is_none() {
-        price["fallback_reason"] = json!("no non-stale contract available for this symbol");
+        price["fallback_reason"] =
+            json!("no valid underlying price with confirmed freshness for this symbol");
     }
     let mut options = Vec::new();
     for row in rows.iter().filter(|r| fresh(r)) {

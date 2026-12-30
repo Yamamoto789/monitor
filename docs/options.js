@@ -111,7 +111,7 @@ function mountOptions() {
     </div>
     <article id="quotes"><div class="row"><h2>SPX / SPXW · 逐履約價報價</h2>
       <a class="accent" href="https://www.cboe.com/delayed_quotes/spx/quote_table">開啟 Cboe 報價鏈 ↗</a></div>
-      <p class="note compact" id="auto-note">免安裝 · 依 Cboe C1 合約目錄，瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>分批查詢延遲買賣價與未平倉量。行情約延遲 15 分鐘。全鏈預設每 30 秒檢查（省流量或 2G／3G 連線為 5 分鐘），OI 每 15 分鐘重查，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
+      <p class="note compact" id="auto-note">瀏覽器直接向 <a href="https://demo.dxfeed.com/webservice/rest-demo.jsp">dxFeed 測試服務</a>查詢延遲買賣價與未平倉量。優先核對 Cboe C1，缺報價時可切換至完整的 OCC 清單範圍。行情約延遲 15 分鐘。每 30 秒更新（省流量或 2G／3G 連線為 5 分鐘），每 15 分鐘重查 C1 全目錄及 OI，離頁暫停。當日新掛牌合約可能尚未收錄。</p>
       <label class="note">全鏈更新 <select id="pace"><option value="30">每 30 秒</option><option value="60">每分鐘</option><option value="300">每 5 分鐘</option><option value="900">每 15 分鐘</option></select></label>
       <button class="accent" id="start-direct">重新同步全鏈</button>
       <button id="clear-chain" class="accent" hidden>停止並清除</button>
@@ -440,6 +440,7 @@ function jsonChain(snapshot) {
 async function calculateChain(signal, progress, cache, rates, pricing) {
     const snapshot = await DelayedTest.automatic(signal, progress, cache);
     const chain = jsonChain(snapshot);
+    chain.c1Count = snapshot.c1Count;
     // WebAssembly loads concurrently with the catalog and quotes, once per worker.
     return { chain, result: SpxRisk.analyze(chain, rates, await pricing) };
 }
@@ -569,11 +570,13 @@ function connectChain(localSource) {
                     throw Error();
                 if (direct && (!chain.directoryDate || chain.directoryDate < lastDirectory))
                     throw Error('C1');
-                const directory = direct
-                    ? 'C1 目錄 ' +
-                        chain.directoryDate +
-                        (chain.directoryDate < DelayedTest.nyDay(Date.now()) ? '（沿用較早目錄）' : ' ')
-                    : 'OCC 清單';
+                const directory = direct && chain.c1Count
+                    ? `C1 目錄 ${chain.directoryDate} 共 ${fmt(chain.c1Count, 0)} 份，行情未齊 · 改用 OCC 核對範圍（少 ${fmt(chain.c1Count - chain.count, 0)} 份）`
+                    : direct
+                        ? 'C1 目錄 ' +
+                            chain.directoryDate +
+                            (chain.directoryDate < DelayedTest.nyDay(Date.now()) ? '（沿用較早目錄）' : ' ')
+                        : 'OCC 清單';
                 const quality = chain.dx
                     ? `${chain.licensed ? '來源清單' : directory}中有買賣價 ${fmt(chain.priced, 0)} / ${fmt(chain.count, 0)} · 有效雙向報價 ${fmt(valid, 0)} · 零買價 ${fmt(chain.zeroBid, 0)} · 至少一側超過 30 分鐘 ${fmt(chain.old, 0)}（*）`
                     : inventory

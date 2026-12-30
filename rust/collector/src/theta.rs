@@ -147,7 +147,10 @@ fn assemble(
             let csv = fetch(&format!("list/contracts/quote?symbol={root}&date={date}"))?;
             let mut expected = HashSet::new();
             for row in csv_rows(&csv) {
-                expected.insert(contract(&row?, root, day)?.0);
+                ensure!(
+                    expected.insert(contract(&row?, root, day)?.0),
+                    "Duplicate Theta reference contract"
+                );
             }
             ensure!(
                 expected == keys,
@@ -174,7 +177,7 @@ mod tests {
         let now = crate::calendar::timestamp("2026-12-28T16:00:00Z")?;
         let day = now.date_naive();
         for live in [false, true] {
-            for missing in [false, true] {
+            for reference_defect in [None, Some("missing"), Some("duplicate")] {
                 let fetch = |path: &str| -> Result<String> {
                     let root = if path.contains("symbol=SPXW") {
                         "SPXW"
@@ -202,16 +205,31 @@ mod tests {
                         ("P", 110, 0, 1),
                         ("C", 120, 4, 2),
                     ] {
-                        if list && missing && root == "SPXW" && strike == 110 {
+                        if list
+                            && reference_defect == Some("missing")
+                            && root == "SPXW"
+                            && strike == 110
+                        {
                             continue;
                         }
-                        out.push_str(&format!("{root},2027-01-15,{side},{strike},{bid},{ask},2026-12-28T10:01:02.345,2026-12-28T10:03:04.001\n"));
+                        let row = format!(
+                            "{root},2027-01-15,{side},{strike},{bid},{ask},2026-12-28T10:01:02.345,2026-12-28T10:03:04.001\n"
+                        );
+                        out.push_str(&row);
+                        if list && reference_defect == Some("duplicate") && strike == 110 {
+                            out.push_str(&row);
+                        }
                     }
                     Ok(out)
                 };
                 let result = assemble(day, live, true, fetch, || now);
-                if missing {
-                    assert!(result.is_err());
+                if let Some(defect) = reference_defect {
+                    let expected = if defect == "duplicate" {
+                        "Duplicate Theta reference contract"
+                    } else {
+                        "Theta quote contract list mismatch for SPXW"
+                    };
+                    assert_eq!(result.unwrap_err().to_string(), expected);
                     continue;
                 }
                 let s = result?;

@@ -12,19 +12,19 @@ fn security(code: &str) -> Value {
 fn entries<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v[key].as_array().map(Vec::as_slice).unwrap_or_default()
 }
-fn timestamp(value: &Value, fallback: &str) -> String {
+fn timestamp(value: &Value) -> Option<String> {
     if let Some(text) = value.as_str() {
         if let Ok(date) = DateTime::parse_from_rfc3339(text) {
-            return date.to_rfc3339_opts(SecondsFormat::AutoSi, false);
+            return Some(date.to_rfc3339_opts(SecondsFormat::AutoSi, false));
         }
         if let Ok(date) =
             NaiveDateTime::parse_from_str(&text.replace('T', " "), "%Y-%m-%d %H:%M:%S%.f")
             && let Some(local) = Hong_Kong.from_local_datetime(&date).single()
         {
-            return local.to_rfc3339_opts(SecondsFormat::AutoSi, false);
+            return Some(local.to_rfc3339_opts(SecondsFormat::AutoSi, false));
         }
     }
-    fallback.into()
+    None
 }
 
 fn stock_code(symbol: &str) -> Result<u32> {
@@ -41,12 +41,10 @@ fn stock_code(symbol: &str) -> Result<u32> {
 
 pub(super) fn fetch(root: &Path, symbol: &str) -> Result<Value> {
     let mut client = wire::Client::connect()?;
-    let now = Utc::now();
     acquire(
         root,
         symbol,
-        now.with_timezone(&Hong_Kong).date_naive(),
-        &now.to_rfc3339(),
+        Utc::now().with_timezone(&Hong_Kong).date_naive(),
         |p, v| client.call(p, v),
     )
 }
@@ -55,7 +53,6 @@ pub(super) fn acquire(
     root: &Path,
     symbol: &str,
     start: NaiveDate,
-    fetched: &str,
     mut request: impl FnMut(u32, Value) -> Result<Value>,
 ) -> Result<Value> {
     let code = stock_code(symbol)?;
@@ -120,8 +117,9 @@ pub(super) fn acquire(
     let spot = number(&underlying["curPrice"])
         .filter(|x| *x > 0.0)
         .ok_or("Missing Futu underlying last price")?;
-    let time = timestamp(&underlying["updateTime"], fetched);
-    let quote_day = time.get(..10).ok_or("Invalid Futu fetch time")?;
+    let time = timestamp(&underlying["updateTime"])
+        .ok_or("Missing or invalid Futu underlying quote time")?;
+    let quote_day = time.get(..10).ok_or("Invalid Futu underlying quote time")?;
     let mut options = Vec::new();
     let mut snapshot_count = 0;
     for codes in contracts.chunks(batch) {
@@ -175,7 +173,7 @@ pub(super) fn acquire(
                 "volume":integer(&basic["volume"]),"open_interest":integer(&ex["openInterest"]),"contract_multiplier":multiplier,
                 "greeks":{"delta":number(&ex["delta"]),"gamma":number(&ex["gamma"]),"vega":number(&ex["vega"]),
                           "theta":number(&ex["theta"]),"rho":number(&ex["rho"])},
-                "quote_timestamp":timestamp(&basic["updateTime"],&time)}));
+                "quote_timestamp":timestamp(&basic["updateTime"])}));
         }
     }
     if options.is_empty() {

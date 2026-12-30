@@ -70,7 +70,7 @@ fn parse(input: impl Read, day: Day) -> Result<V> {
         .collect();
     Ok(json!({"date":day,"count":count,"series":series}))
 }
-pub(super) fn validate(v: &V, today: Day) -> Result<V> {
+fn directory(v: &V, today: Day) -> Result<V> {
     let day = date(&v["date"])?;
     let groups = v["series"].as_object().context("Missing series")?;
     ensure!(
@@ -109,6 +109,77 @@ pub(super) fn validate(v: &V, today: Day) -> Result<V> {
     );
     Ok(json!({"date":day,"count":count,"series":groups}))
 }
+
+// An independent universe, never a subset chosen by quote availability.
+// Expose C1 identifiers only. OCC open interest stays out of Pages artifacts.
+fn check_scope(c1: &V, occ: &V) -> Result<()> {
+    ensure!(occ["date"] == c1["date"], "Directory dates differ");
+    let count = occ["count"].as_u64().context("Missing OCC count")?;
+    let listed = c1["count"].as_u64().context("Missing C1 count")?;
+    ensure!(
+        count < listed && count * 10 >= listed * 9,
+        "Unexpected OCC coverage"
+    );
+    for (key, strikes) in occ["series"].as_object().context("Missing OCC series")? {
+        let values = c1["series"][key].as_array().context("Unknown OCC expiry")?;
+        for strike in strikes.as_array().context("Missing OCC strikes")? {
+            ensure!(
+                values
+                    .binary_search_by_key(&strike.as_u64(), V::as_u64)
+                    .is_ok(),
+                "Unknown OCC strike"
+            );
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate(v: &V, today: Day) -> Result<V> {
+    let mut c1 = directory(v, today)?;
+    if let Some(scope) = v.get("occ") {
+        let occ = directory(scope, today)?;
+        check_scope(&c1, &occ)?;
+        if date(&occ["date"])? == today {
+            c1["occ"] = occ;
+        }
+    }
+    Ok(c1)
+}
+
+fn occ_directory(report: &V, today: Day) -> Result<V> {
+    let mut groups: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+    let rows = report["series"].as_array().context("Missing OCC rows")?;
+    for row in rows {
+        ensure!(row["rights"] == "CP", "Unpaired OCC strike");
+        let day = date(&row["expiration"])?;
+        let root = row["root"].as_str().context("Missing OCC root")?;
+        let strike = (row["strike"].as_f64().context("Missing strike")? * 1000.).round() as u32;
+        ensure!(
+            groups
+                .entry(format!("{root}{}", day.format("%y%m%d")))
+                .or_default()
+                .insert(strike),
+            "Duplicate OCC strike"
+        );
+    }
+    directory(
+        &json!({"date":today,"count":rows.len()*2,"series":groups}),
+        today,
+    )
+}
+
+pub(super) fn add_scope(c1: &mut V, root: &Path, today: Day) -> Result<()> {
+    if date(&c1["date"])? != today {
+        return Ok(());
+    }
+    let occ = occ_directory(&monitor_collector::quotes::fetch_series(root)?, today)?;
+    if occ == *c1 {
+        return Ok(());
+    }
+    check_scope(c1, &occ)?;
+    c1["occ"] = occ;
+    Ok(())
+}
 pub(super) fn download(now: DateTime<Utc>) -> Result<V> {
     let tmp = tempfile::tempdir()?;
     let body = tmp.path().join("series.csv");
@@ -142,6 +213,41 @@ pub(super) fn download(now: DateTime<Utc>) -> Result<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn occ_scope_is_a_same_day_subset_without_positions() {
+        let today: Day = "2026-12-30".parse().unwrap();
+        let mut rows = vec![];
+        for day in 1..=30 {
+            for strike in 7000..7170 {
+                rows.push(json!({"root":if day==15 {"SPX"} else {"SPXW"},
+                    "expiration":format!("2027-01-{day:02}"),"strike":strike,"rights":"CP",
+                    "call_oi":123,"put_oi":456}));
+            }
+        }
+        let mut report = json!({"series":rows});
+        let occ = occ_directory(&report, today).unwrap();
+        assert_eq!(occ.as_object().unwrap().len(), 3);
+        assert_eq!(occ["count"], 10200);
+        let mut c1 = occ.clone();
+        c1["series"]["SPXW270101"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(8000000));
+        c1["count"] = json!(10202);
+        c1["occ"] = occ;
+        assert_eq!(validate(&c1, today).unwrap(), c1);
+        assert!(
+            validate(&c1, today.succ_opt().unwrap())
+                .unwrap()
+                .get("occ")
+                .is_none()
+        );
+        c1["occ"]["series"]["SPXW270101"][0] = json!(6999000);
+        assert!(validate(&c1, today).is_err());
+        report["series"][0]["rights"] = json!("C");
+        assert!(occ_directory(&report, today).is_err());
+    }
+
     #[test]
     fn verify_rights() {
         let day = "2026-11-17".parse().unwrap();

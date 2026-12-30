@@ -337,12 +337,13 @@ fn malformed_upstream_is_an_error_not_a_source_switch() {
 #[test]
 fn ibkr_filters_stale_quotes_and_preserves_observed_delta() {
     let valid = json!({"symbol":"TEST","right":"P","strike":95,"expiry":"2026-07-31","bid":1.0,"ask":1.4,
-        "underlying_price":100.0,"timestamp":"2026-07-01T12:00:00Z","delta":-0.3,"iv":null});
+        "underlying_price":100.0,"timestamp":"2026-07-01T12:00:00Z","delta":-0.3,"iv":null,"is_stale":false});
     let mut stale = valid.clone();
     stale["is_stale"] = json!(true);
     stale["underlying_price"] = json!(80);
     let mut crossed = valid.clone();
     crossed["ask"] = json!(0.9);
+    crossed["underlying_price"] = json!(0);
     let mut missing = valid.clone();
     missing["delta"] = Value::Null;
     let mut different = valid.clone();
@@ -353,7 +354,16 @@ fn ibkr_filters_stale_quotes_and_preserves_observed_delta() {
         old["source_metadata"]["analysis_price"]["intraday_eligible"],
         false
     );
-    let chain = ibkr::convert("TEST", &[stale, crossed, valid, missing]).unwrap();
+    let mut unknown = valid.clone();
+    unknown.as_object_mut().unwrap().remove("is_stale");
+    unknown["underlying_price"] = json!(90);
+    let fallback = ibkr::convert("TEST", std::slice::from_ref(&unknown)).unwrap();
+    assert_eq!(
+        fallback["source_metadata"]["analysis_price"]["intraday_eligible"],
+        false
+    );
+    assert_eq!(fallback["options"], json!([]));
+    let chain = ibkr::convert("TEST", &[stale, crossed, unknown, valid, missing]).unwrap();
     assert_eq!(chain["underlying_price"], 100.0);
     assert_eq!(chain["options"].as_array().unwrap().len(), 1);
     assert_eq!(chain["options"][0]["mid"], 1.2);
@@ -370,41 +380,59 @@ fn futu_replays_windowed_chain_and_hk_snapshots() {
     let start = NaiveDate::from_ymd_opt(2026, 7, 1).unwrap();
     let owner = json!({"market":1,"code":"09988"});
     let contract = json!({"market":1,"code":"TESTCALL"});
-    let mut next = start;
-    let mut snapshots = 0;
-    let chain=futu::acquire(root(),"9988.HK",start,"2026-07-01T00:00:00Z",|protocol,params| {
-        match protocol {
-            3209=>{
-                assert_eq!(params["owner"], owner);
-                assert_eq!(params["beginTime"],next.to_string());
-                next=next.checked_add_days(Days::new(30)).unwrap();
-                assert_eq!(params["endTime"],next.pred_opt().unwrap().to_string());
-                Ok(json!({"optionChain":[{"option":[{"call":{"basic":{"security":contract}}}]}]}))
-            }
-            3203=>{
-                snapshots+=1;
-                let quote=if snapshots==1{
-                    assert_eq!(params["securityList"],json!([owner]));
-                    json!({"basic":{"security":owner,"curPrice":101.0,"lastClosePrice":94,"updateTime":"2026-07-01 10:00:00"}})
-                }else{
-                    assert_eq!(params["securityList"],json!([contract]));
-                    json!({"basic":{"security":contract,"bidPrice":2.0,"askPrice":4.0,"volume":"12"},
+    let replay = |underlying_time: Value| {
+        let mut next = start;
+        let mut snapshots = 0;
+        let result = futu::acquire(
+            root(),
+            "9988.HK",
+            start,
+            |protocol, params| match protocol {
+                3209 => {
+                    assert_eq!(params["owner"], owner);
+                    assert_eq!(params["beginTime"], next.to_string());
+                    next = next.checked_add_days(Days::new(30)).unwrap();
+                    assert_eq!(params["endTime"], next.pred_opt().unwrap().to_string());
+                    Ok(
+                        json!({"optionChain":[{"option":[{"call":{"basic":{"security":contract}}}]}]}),
+                    )
+                }
+                3203 => {
+                    snapshots += 1;
+                    let quote = if snapshots == 1 {
+                        assert_eq!(params["securityList"], json!([owner]));
+                        json!({"basic":{"security":owner,"curPrice":101.0,"lastClosePrice":94,"updateTime":underlying_time}})
+                    } else {
+                        assert_eq!(params["securityList"], json!([contract]));
+                        json!({"basic":{"security":contract,"bidPrice":2.0,"askPrice":4.0,"volume":"12"},
                         "optionExData":{"owner":owner,"type":1,"strikeTime":"2026-07-31","strikePrice":100.0,"contractSize":500,
                                         "openInterest":18,"impliedVolatility":42.0,"delta":0.55,"gamma":0.06}})
-                };
-                Ok(json!({"snapshotList":[quote]}))
-            }
-            _=>panic!("unexpected protocol"),
-        }
-    }).unwrap();
-    assert_eq!(next, start.checked_add_days(Days::new(270)).unwrap());
+                    };
+                    Ok(json!({"snapshotList":[quote]}))
+                }
+                _ => panic!("unexpected protocol"),
+            },
+        );
+        assert_eq!(next, start.checked_add_days(Days::new(270)).unwrap());
+        (result, snapshots)
+    };
+    let (chain, snapshots) = replay(json!("2026-07-01 10:00:00"));
     assert_eq!(snapshots, 2);
+    let chain = chain.unwrap();
     assert_eq!(chain["timestamp"], "2026-07-01T10:00:00+08:00");
     assert_eq!(chain["source_metadata"]["chain_contracts"], 1);
     let option = &chain["options"][0];
     assert_eq!(option["contract_multiplier"], 500.0);
     assert_eq!(option["volume"], 12);
     assert_eq!(option["iv"], 0.42);
-    assert_eq!(option["quote_timestamp"], chain["timestamp"]);
+    assert!(option["quote_timestamp"].is_null());
     assert_eq!(normalize(root(), &chain).unwrap()["symbol"], "9988.HK");
+    for value in [Value::Null, json!("invalid")] {
+        let (result, snapshots) = replay(value);
+        assert_eq!(snapshots, 1);
+        assert_eq!(
+            result.unwrap_err(),
+            "Missing or invalid Futu underlying quote time"
+        );
+    }
 }

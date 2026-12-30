@@ -19,6 +19,7 @@
 - **打開即自動查詢 SPX／SPXW**　進入[期權結構](https://yamamoto789.github.io/monitor/#options)，往下看「逐履約價報價」。無需安裝、帳號、金鑰或選檔。**來源約延遲 15 分鐘。** 網頁在前景時預設每 30 秒檢查全鏈，可選 1、5 或 15 分鐘節省流量。畫面分列期權最新一側、SPX 和 VIX 距今多久。縮短檢查間隔只能減少網頁等待時間。瀏覽器啟用省流量提示，或回報 2G、3G 等慢速連線時，預設每 5 分鐘檢查。支援 Web Worker 時，在背景執行緒解析全鏈及定價。離開期權頁會停止，返回後重新查詢。按「停止並清除」會暫停至按下「重新同步全鏈」或重新載入網站。
 - **追蹤單一履約價**　選到期日並輸入履約價，離開輸入框後自動訂閱最接近的 Call／Put。留空時優先選最接近隱含遠期的履約價。表格上方的延遲串流每秒顯示最新收到的買賣價，時間取各合約較早一側。全鏈距今時間取最新一側。兩者都保留來源時間，流動性低或休市時報價可能更舊。串流不改寫整鏈及 IV、Gamma、GEX 試算。
 - **看懂覆蓋率**　合約範圍依畫面標示日期的 [Cboe C1 系列目錄](https://cdn.cboe.com/resources/release_notes/2024/Cboe-Updates-Options-Symbol-Reference-and-Equities-Symbols-Traded-File-URLs.pdf)，排除已結算系列。瀏覽器直接向 [dxFeed REST 測試服務](https://demo.dxfeed.com/webservice/rest-demo.jsp)分批查詢延遲 Bid、Ask 和 OI。報價時間為全鏈最新一側，星號標出超過 30 分鐘的報價。零買價、有效雙向報價與 IV 可解數量分列。目錄可能尚未收錄盤中新掛牌合約。
+- **自動切換**　C1 合約重試後仍缺資料時，若同日 OCC 清單內每份合約都取得買賣價、時間及 OI，頁面會標出兩個範圍的差額，僅用完整的 OCC 範圍計算。這裡的 OI 仍由瀏覽器向 dxFeed 查詢。每 15 分鐘或目錄更動時重新核對完整 C1。兩個範圍都不完整時保留前次時間，沒有前次結果則顯示重試提示。
 - **備用方式**　展開「其他資料來源與本機檔案」，可改用 [OCC 原始清單](https://marketdata.theocc.com/series-search?symbolType=U&symbol=SPX)、[選用擴充功能](#occ-auto)或[本機同步](#spx-sync)。選擇 OCC 清單時只更新買賣價，OI 沿用該檔，跨紐約日期須重選。
 - **比較七因子與歷史結果**　[資金總覽](https://yamamoto789.github.io/monitor/#overview)下方顯示歷史檢驗。展開本機監控台的「七因子共同基準」可直接讀取同一份公開分數。面板優先匹配同日，無法匹配時列出各自日期並隱藏差額。本機擴充版另用 SPY 成交、更多證券、FINRA 與 CFTC，缺項會重分配權重。
 

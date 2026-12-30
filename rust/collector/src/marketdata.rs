@@ -55,10 +55,10 @@ pub fn parse_symbol(root: &Path, raw: &Value, received: Stamp, symbol: &str) -> 
         .context("Invalid Market Data time")?;
     let observed = Stamp::from_timestamp(updated, 0).context("Invalid Market Data time")?;
     let calendar = Calendar::load(root)?;
+    let day = observed.with_timezone(&New_York).date_naive();
     ensure!(
-        observed <= received
-            && observed.with_timezone(&New_York).date_naive() >= calendar.completed(received)?,
-        "Market Data quote is stale or future dated"
+        observed <= received && calendar.session(day) && day >= calendar.completed(received)?,
+        "Market Data quote is stale, future dated or outside a trading date"
     );
     let spot = raw["underlyingPrice"][0]
         .as_f64()
@@ -150,4 +150,39 @@ pub fn load_symbol(root: &Path, symbol: &str) -> Result<Value> {
     let data =
         serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("Invalid cached response"))?;
     parse_symbol(root, &data, Utc::now(), symbol)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calendar::timestamp;
+
+    #[test]
+    fn cached_chain_requires_a_trading_date() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        std::fs::create_dir(root.path().join("config"))?;
+        std::fs::write(
+            root.path().join("config/market_holidays.json"),
+            br#"{"US_EQUITY":{"closed":["2026-12-25"]}}"#,
+        )?;
+        let received = timestamp("2026-12-27T18:00:00Z")?;
+        for (date, accepted) in [
+            ("23", false),
+            ("24", true),
+            ("25", false),
+            ("26", false),
+            ("28", false),
+        ] {
+            let updated = timestamp(&format!("2026-12-{date}T17:00:00Z"))?.timestamp();
+            let raw = json!({"s":"ok","optionSymbol":["SPXW270115C07000000","SPXW270115P07000000"],
+                "underlying":["SPX","SPX"],"updated":[updated,updated],"underlyingPrice":[7000,7000],
+                "bid":[10,10],"ask":[11,11],"iv":[0.2,0.3],"volume":[5,5],"openInterest":[42,42]});
+            assert_eq!(
+                parse(root.path(), &raw, received).is_ok(),
+                accepted,
+                "December {date}"
+            );
+        }
+        Ok(())
+    }
 }

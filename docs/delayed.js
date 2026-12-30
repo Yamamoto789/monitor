@@ -105,6 +105,7 @@ const DelayedTest = (() => {
     // Keep OI only for this connection. Any directory change requires another full Summary.
     async function automatic(signal, progress, cache) {
         let listing;
+        let occ, fallbackKey;
         try {
             const response = await fetch('./series.json', {
                 cache: 'no-cache',
@@ -116,32 +117,62 @@ const DelayedTest = (() => {
                 throw Error();
             const data = await response.json();
             listing = catalog(data, Date.now());
+            if (data.occ && listing.date === nyDay(Date.now())) {
+                // The second list is fixed before any quotes arrive. Never infer a
+                // tradable universe by removing individual symbols that fail to load.
+                try {
+                    const scope = catalog(data.occ, Date.now());
+                    if (scope.date === listing.date && scope.rows.size < listing.rows.size &&
+                        scope.rows.size * 10 >= listing.rows.size * 9 &&
+                        [...scope.rows.keys()].every(name => listing.rows.has(name))) {
+                        occ = scope.rows;
+                        fallbackKey = JSON.stringify(data);
+                    }
+                }
+                catch {
+                    // An invalid optional list cannot authorize a smaller chain.
+                }
+            }
         }
         catch {
             throw Error('C1');
         }
-        const { date, rows } = listing;
+        const { date } = listing;
         const now = Date.now();
         const loaded = cache?.loaded, oi = cache?.oi;
+        const previous = cache?.fallbackKey && cache.fallbackKey === fallbackKey && occ ? occ : listing.rows;
         const reuse = cache?.date === date &&
             cache.day === nyDay(now) &&
             loaded !== undefined &&
             now >= loaded &&
             now - loaded < 900000 &&
             oi !== undefined &&
-            oi.size === rows.size &&
-            [...rows.keys()].every((name) => oi.has(name));
+            oi.size === previous.size &&
+            [...previous.keys()].every((name) => oi.has(name));
+        const rows = reuse ? previous : listing.rows;
         if (reuse) {
             for (const [name, row] of rows)
                 row.open_interest = oi.get(name);
         }
-        const snapshot = await price(rows, signal, progress, date, !reuse);
+        const snapshot = await price(rows, signal, progress, date, !reuse, occ);
+        const fallback = rows.size < listing.rows.size || snapshot.coverage.priced < listing.rows.size;
+        if (fallback) {
+            if (!occ || snapshot.coverage.priced !== occ.size || nyDay(Date.now()) !== date)
+                throw Error('DX');
+            snapshot.c1Count = listing.rows.size;
+        }
         if (cache && !reuse && !signal.aborted) {
             cache.date = date;
             cache.day = nyDay(now);
             cache.loaded = now;
-            cache.oi = new Map([...rows].map(([name, row]) => [name, row.open_interest]));
+            cache.fallbackKey = fallback ? fallbackKey : undefined;
+            const selected = fallback ? occ : rows;
+            cache.oi = new Map([...selected.keys()].map(name => [name, rows.get(name).open_interest]));
         }
+        // A quote-only round may have switched from C1 to OCC. Recheck the
+        // entire directory with fresh OI on the next poll in that case.
+        if (fallback && reuse && rows === listing.rows && cache)
+            cache.oi = undefined;
         return snapshot;
     }
     async function events(names, signal, types, timeout = 30000) {
@@ -196,11 +227,11 @@ const DelayedTest = (() => {
             (!requireOI ||
                 (summary?.eventSymbol === name && integer(summary.openInterest) && summary.openInterest >= 0)));
     }
-    async function price(rows, signal, progress, directoryDate, requireOI = false) {
+    async function price(rows, signal, progress, directoryDate, requireOI = false, occ) {
         const names = [...rows.keys()];
         const stop = new AbortController();
         const task = AbortSignal.any([signal, stop.signal]);
-        let latest = 0, valid = 0, next = 0, done = 0;
+        let useOCC = false, next = 0, done = 0;
         async function worker() {
             while (next < names.length) {
                 const batch = names.slice(next, next + 4000);
@@ -215,13 +246,14 @@ const DelayedTest = (() => {
                 task.throwIfAborted();
                 for (const name of batch) {
                     const e = events[name], oi = summaries[name]?.openInterest, row = rows.get(name);
-                    if (!row || !usable(name, e, summaries[name], requireOI))
-                        throw Error('DX');
+                    if (!row || !usable(name, e, summaries[name], requireOI)) {
+                        if (!occ || occ.has(name))
+                            throw Error('DX');
+                        useOCC = true;
+                        continue;
+                    }
                     if (requireOI && integer(oi))
                         row.open_interest = oi;
-                    if (e.bidPrice > 0)
-                        valid++;
-                    latest = Math.max(latest, e.bidTime, e.askTime);
                     Object.assign(row, {
                         bid: e.bidPrice,
                         ask: e.askPrice,
@@ -239,12 +271,22 @@ const DelayedTest = (() => {
         finally {
             stop.abort();
         }
+        // Recompute all metrics on the same complete universe, including the
+        // latest clock. A newer C1-only tick must not freshen the OCC snapshot.
+        const options = useOCC ? [...occ.keys()].map(name => rows.get(name)) : [...rows.values()];
+        let latest = 0, valid = 0;
+        for (const row of options) {
+            latest = Math.max(latest, row.bid_time, row.ask_time);
+            if (row.bid > 0)
+                valid++;
+        }
+        const count = options.length;
         return {
             source: 'dxfeed-demo',
             directoryDate,
             timestamp: new Date(latest).toISOString(),
-            coverage: { requested: rows.size, received: rows.size, priced: rows.size, valid },
-            data: { symbol: 'SPX', options: [...rows.values()] },
+            coverage: { requested: count, received: count, priced: count, valid },
+            data: { symbol: 'SPX', options },
         };
     }
     function fromExtension(signal) {

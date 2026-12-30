@@ -335,9 +335,13 @@ pub fn run(root: &Path, args: Vec<String>) -> Result<()> {
             collect(root, g, day, completed)
         })?
     } else {
-        series::download(now)
+        let mut c1 = series::download(now)
             .and_then(|v| series::validate(&v, today))
-            .or_else(|_| series::validate(&backup(), today))?
+            .or_else(|_| series::validate(&backup(), today))?;
+        if let Err(error) = series::add_scope(&mut c1, root, today) {
+            eprintln!("OCC directory cross-check unavailable: {error}");
+        }
+        c1
     };
     write(&file, &v)
 }

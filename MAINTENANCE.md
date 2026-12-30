@@ -20,6 +20,8 @@
 
 [建置與驗證指南](NATIVE.md)列出原生服務、收集器、分析 CLI 和套件需求。公開站五頁共用的七個腳本來自 [web/](web/)，本機監控台、SPX 試算頁及 OCC 擴充套件來自 [dashboard/](dashboard/)。既有發布排程只讀取產物，修改 TypeScript 後一併更新編譯產物。
 
+公開站建置時，Rust 只將同一紐約日期抓取的 OCC 清單中經 C1 核對的系列和履約價寫入選用的 `series.json` 欄位 `occ`。不寫入 OI、報價或原始報表。OCC 須包含兩種根代碼、每個履約價的買賣權、至少 30 組系列，且必須是 C1 的真子集。另設 90% 規模下限，防止明顯截斷的報表。瀏覽器排除已結算合約後再次核對。兩條路徑都要求各自範圍內 100% 的合約通過檢查。OCC 抓取日期不代表 OI 結算日期。
+
 [報價 Worker](web/pricing.ts) 每個執行緒只載入一次同源的 `pricing.wasm`。若下載超時、介面不符或計算失敗，會從失敗批次改用 [TypeScript](web/greeks.ts)。無 Worker、匯入檔案、Node 回放及本機試算使用 TypeScript 編譯的 JavaScript。
 
 [Rust 批次定價](rust/pricing/README.md) 的 `price_batch_v2` 每次處理同到期組別最多 1,024 個履約價，合計最多 2,048 份買賣權。使用 34 次二分法求 IV，計算 Gamma 與七個未帶方向的情境曝險。TypeScript 負責結算、時效、報價品質、遠期推算、正負號、彙總及評分。新增公式時須同步更新備援。

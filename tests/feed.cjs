@@ -178,6 +178,60 @@ test('missing quotes are retried once and merged', async () => {
   assert.ok(data.options.every((o) => o.bid === 1 && o.open_interest === 31));
 });
 
+test('only a complete independent OCC universe can replace a failed C1 round', async () => {
+  const occ = catalog();
+  const c1 = { ...catalog(), occ, count: occ.count + 2 };
+  c1.series.SPXW270101.push(9000000);
+  listing = () => reply(c1);
+  const cache = {};
+  const lost = '.SPXW270101C9000';
+  respond = call => {
+    const b = market(call);
+    delete b.Quote[lost];
+    const extra = b.Quote['.SPXW270101P9000'];
+    if (extra) extra.askTime = now;
+    return reply(b);
+  };
+  const snapshot = await automatic(cache);
+  assert.equal(snapshot.c1Count, c1.count);
+  assert.equal(snapshot.coverage.priced, occ.count);
+  assert.equal(snapshot.timestamp, new Date(now - 899000).toISOString());
+  assert.equal(snapshot.data.options.length, occ.count);
+  assert.ok(snapshot.data.options.every(row => !row.option.endsWith('09000000')));
+  assert.equal(cache.oi.size, occ.count);
+  calls = [];
+  now += 30000;
+  assert.equal((await automatic(cache)).c1Count, c1.count);
+  assert.ok(calls.every(c => c.types === 'Quote' && !c.names.includes(lost)));
+  now += 900000;
+  respond = call => reply(market(call));
+  const recovered = await automatic(cache);
+  assert.equal(recovered.c1Count, undefined);
+  assert.equal(recovered.coverage.priced, c1.count);
+  assert.equal(cache.oi.size, c1.count);
+});
+
+test('missing OCC events, stale or foreign directories cannot mask C1 gaps', async () => {
+  const c1 = catalog();
+  const occ = catalog();
+  occ.series.SPXW270101.shift();
+  occ.count -= 2;
+  const foreign = structuredClone(occ);
+  foreign.series.SPXW270101[0] = 6999000;
+  for (const scope of [occ, foreign, { ...occ, date: '2026-12-27' }, { ...occ, count: 10000 }]) {
+    listing = () => reply({ ...c1, occ: scope });
+    respond = call => {
+      const b = market(call);
+      delete b.Quote['.SPXW270101C7000.125'];
+      if (scope === occ) delete b.Summary['.SPXW270102P7000.125'];
+      return reply(b);
+    };
+    const cache = {};
+    await assert.rejects(automatic(cache), { message: 'DX' });
+    assert.deepEqual(cache, {});
+  }
+});
+
 test('a second gap fails the whole snapshot, stops siblings and leaves the cache empty', async () => {
   const lost = '.SPXW270101C7000.125';
   const cache = {};

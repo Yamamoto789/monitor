@@ -8,7 +8,9 @@ use anyhow::{Context, Result, ensure};
 use chrono::{NaiveTime, Utc};
 use chrono_tz::America::New_York;
 use serde_json::{Value, json};
-use std::{collections::HashSet, env, path::Path, process::Command};
+use std::{collections::HashSet, env, ops::RangeInclusive, path::Path, process::Command};
+
+const REGULAR_OPEN: NaiveTime = NaiveTime::from_hms_opt(9, 30, 0).unwrap();
 
 pub struct Feed {
     host: String,
@@ -114,18 +116,28 @@ fn regular(cal: &Calendar, now: Stamp) -> Result<Day> {
     let local = now.with_timezone(&New_York);
     let day = local.date_naive();
     ensure!(
-        cal.session(day)
-            && (NaiveTime::from_hms_opt(9, 30, 0).unwrap()..cal.close_clock(day))
-                .contains(&local.time()),
+        cal.session(day) && (REGULAR_OPEN..cal.close_clock(day)).contains(&local.time()),
         "Outside regular US session"
     );
     Ok(day)
 }
-fn recent(ms: i64, t: Option<i64>) -> bool {
-    t.is_some_and(|t| (ms - 60_000..=ms).contains(&t))
-}
-fn indices(chain: &Value, payload: &Value, cal: &Calendar, now: Stamp) -> Result<Value> {
+fn fresh_times(now: Stamp) -> Result<RangeInclusive<i64>> {
     let ms = now.timestamp_millis();
+    let open = now
+        .with_timezone(&New_York)
+        .date_naive()
+        .and_time(REGULAR_OPEN)
+        .and_local_timezone(New_York)
+        .single()
+        .context("Invalid regular session open")?
+        .timestamp_millis();
+    Ok(open.max(ms - 60_000)..=ms)
+}
+
+fn indices(chain: &Value, payload: &Value, cal: &Calendar, now: Stamp) -> Result<Value> {
+    let session = regular(cal, now)?;
+    let times = fresh_times(now)?;
+    let fresh = |t: Option<i64>| t.is_some_and(|t| times.contains(&t));
     let latest =
         timestamp(chain["timestamp"].as_str().context("Missing chain time")?)?.timestamp_millis();
     let mut sides = HashSet::new();
@@ -140,7 +152,7 @@ fn indices(chain: &Value, payload: &Value, cal: &Calendar, now: Stamp) -> Result
             .is_some_and(|(b, a)| b > 0. && b <= a)
             && ["bid_time", "ask_time"]
                 .iter()
-                .all(|k| recent(ms, row[k].as_i64()))
+                .all(|k| fresh(row[k].as_i64()))
         {
             let code = row["option"].as_str().context("Missing code")?;
             let root = code
@@ -158,11 +170,11 @@ fn indices(chain: &Value, payload: &Value, cal: &Calendar, now: Stamp) -> Result
         }
     }
     ensure!(
-        recent(ms, Some(latest)) && sides.len() == 4,
+        fresh(Some(latest)) && sides.len() == 4,
         "Missing recent SPX/SPXW call/put quotes"
     );
     let epoch = Day::from_ymd_opt(1970, 1, 1).unwrap();
-    let day = (now.with_timezone(&New_York).date_naive() - epoch).num_days();
+    let day = (session - epoch).num_days();
     let previous = (cal.completed(now)? - epoch).num_days();
     let mut out = json!({"Trade":{},"Summary":{}});
     for name in ["SPX", "VIX"] {
@@ -175,7 +187,7 @@ fn indices(chain: &Value, payload: &Value, cal: &Calendar, now: Stamp) -> Result
                 && t["dayId"] == day
                 && s["dayId"] == day
                 && s["prevDayId"] == previous
-                && recent(ms, t["time"].as_i64())
+                && fresh(t["time"].as_i64())
                 && [&t["price"], &s["prevDayClosePrice"]]
                     .into_iter()
                     .all(|v| v.as_f64().is_some_and(|n| n > 0.)),
@@ -200,6 +212,7 @@ fn verification(s: &Value, now: Stamp) -> Result<Value> {
     );
     let mut ages = json!({});
     let ms = now.timestamp_millis();
+    let times = fresh_times(now)?;
     for (label, stamp) in [
         ("chain", &s["time"]),
         ("options", &s["evidenceTime"]),
@@ -207,7 +220,7 @@ fn verification(s: &Value, now: Stamp) -> Result<Value> {
         ("VIX", &s["indices"]["Trade"]["VIX"]["time"]),
     ] {
         let stamp = stamp.as_i64().context("Missing pricing timestamp")?;
-        ensure!(recent(ms, Some(stamp)), "Stale pricing evidence");
+        ensure!(times.contains(&stamp), "Stale pricing evidence");
         ages[label] = json!(ms - stamp);
     }
     Ok(json!({"age_ms":ages,"used":s["used"],"count":s["count"],"oi_coverage":s["coverage"]}))
@@ -235,8 +248,9 @@ mod tests {
     #[test]
     fn indices_and_options_all_require_fresh_evidence() -> Result<()> {
         let cal = Calendar::default();
-        let now = timestamp("2026-12-29T16:00:00Z")?;
+        let now = timestamp("2026-12-29T14:30:30Z")?;
         let ms = now.timestamp_millis();
+        let open = ms - 30_000;
         let epoch = Day::from_ymd_opt(1970, 1, 1).unwrap();
         let day = (now.date_naive() - epoch).num_days();
         let mut events = json!({});
@@ -248,15 +262,17 @@ mod tests {
         let mut rows = vec![];
         for root in ["SPX", "SPXW"] {
             for side in ['C', 'P'] {
-                rows.push(json!({"option":format!("{root}270115{side}00100000"),"bid":1,"ask":2,"bid_time":ms-60_000,"ask_time":ms,"open_interest":2}));
+                rows.push(json!({"option":format!("{root}270115{side}00100000"),"bid":1,"ask":2,"bid_time":open,"ask_time":ms,"open_interest":2}));
             }
         }
         let mut chain = json!({"timestamp":iso(now),"data":{"options":rows}});
         assert!(indices(&chain, &events, &cal, now).is_ok());
-        events["Trade"]["VIX"]["time"] = json!(ms + 1);
-        assert!(indices(&chain, &events, &cal, now).is_err());
+        for invalid_time in [open - 1, ms + 1] {
+            events["Trade"]["VIX"]["time"] = json!(invalid_time);
+            assert!(indices(&chain, &events, &cal, now).is_err());
+        }
         events["Trade"]["VIX"]["time"] = json!(ms);
-        chain["data"]["options"][2]["bid_time"] = json!(ms - 60_001);
+        chain["data"]["options"][2]["bid_time"] = json!(open - 1);
         assert!(indices(&chain, &events, &cal, now).is_err());
         Ok(())
     }
@@ -272,6 +288,17 @@ mod tests {
         s["coverage"] = json!(0.51);
         s["indices"]["Trade"]["SPX"]["time"] = json!(ms - 60001);
         assert!(verification(&s, now).is_err());
+
+        let near_open = timestamp("2026-12-29T14:30:30Z")?;
+        let ms = near_open.timestamp_millis();
+        s["time"] = json!(ms);
+        s["evidenceTime"] = json!(ms - 30_000);
+        for index in ["SPX", "VIX"] {
+            s["indices"]["Trade"][index]["time"] = json!(ms);
+        }
+        assert!(verification(&s, near_open).is_ok());
+        s["evidenceTime"] = json!(ms - 30_001);
+        assert!(verification(&s, near_open).is_err());
         Ok(())
     }
 }
