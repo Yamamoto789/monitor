@@ -4,6 +4,9 @@ const assert = require('node:assert/strict');
 const online = process.argv.includes('--online');
 const capture = process.argv.includes('--capture');
 const base = online ? 'https://yamamoto789.github.io/monitor/' : 'https://monitor.test/';
+// The UI rounds decimal scores with Intl. Binary toFixed can round 68.85 down to 68.8.
+const score = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+assert.equal(score.format(68.85), '68.9');
 async function checkFile(page) {
   const input = page.locator('#contracts');
   const file = (body) =>
@@ -75,7 +78,7 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
         await page.locator(tab === 'options' ? '#equivalent table' : '.plot svg').waitFor();
         if (tab === 'overview') {
           assert.match(await page.locator('.provenance').innerText(), new RegExp(last[0]));
-          assert.equal(parseFloat(await page.locator('.big').innerText()), Number(last[1].toFixed(1)));
+          assert.equal(await page.locator('.big').evaluate(el => el.firstChild.textContent.trim()), score.format(last[1]));
         }
         if (tab === 'macro') {
           const bars = await page.locator('.factor .bar i').evaluateAll((items) =>
@@ -116,8 +119,8 @@ Expiration Date,Calls,Last Sale,Net,Bid,Ask,Volume,IV,Delta,Gamma,Open Interest,
           if (tab === 'stress') {
             const i = Number(await b.getAttribute('data-value')) + 3;
             assert.equal(
-              parseFloat(await page.locator('.big').innerText()),
-              Number(last[9 + i * 8].toFixed(1)),
+              await page.locator('.big').evaluate(el => el.firstChild.textContent.trim()),
+              score.format(last[9 + i * 8]),
             );
           }
         }
