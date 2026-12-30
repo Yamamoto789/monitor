@@ -601,7 +601,7 @@ function connectChain(localSource?: Source) {
           if (current !== version || !zone.isConnected) return;
           chain = choice?.convert ? choice.convert(text) : readChain(text);
         }
-        const { groups, time, inventory, theta, origin, verified } = chain;
+        const { groups, time, inventory, origin, verified } = chain;
         if (localSource && (!chain.dx || chain.licensed || chain.priced !== chain.count)) throw Error();
         const facts = chainFacts(chain);
         const { total, valid, roots } = facts;
@@ -654,11 +654,7 @@ function connectChain(localSource?: Source) {
         if (file instanceof File && delay) lastFile = file;
         if (direct) lastDirectory = chain.directoryDate!;
         if (type) {
-          const { dx, licensed, intraday } = chain;
-          accepted = {
-            kind: type, phase: 'connected', seconds, time,
-            chain: { dx, licensed, theta, intraday, inventory }, summary: result?.summary,
-          };
+          accepted = { kind: type, phase: 'connected', seconds, time, chain, ...result };
           connectionPanel?.report(accepted);
         }
       } catch (error) {

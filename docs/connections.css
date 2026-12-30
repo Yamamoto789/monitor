@@ -204,4 +204,33 @@
   .connection-checks span {
     grid-column: 2;
   }
+  .connection-cross :is([data-part='cross-sides'], [data-part='cross-metrics']) table {
+    white-space: normal;
+  }
+}
+#connections > details + details {
+  margin-top: 12px;
+}
+.connection-cross > label {
+  display: block;
+}
+.connection-cross input[type='file'] {
+  display: block;
+  max-width: 100%;
+  margin: 6px 0 12px;
+}
+.connection-cross .scroll {
+  margin: 16px 0 0;
+}
+.connection-cross .connection-series {
+  max-height: 340px;
+}
+.connection-cross table {
+  font-size: 13px;
+}
+.connection-cross :is(th, td) {
+  padding: 8px 10px;
+}
+.connection-cross details {
+  margin-top: 16px;
 }

@@ -11,6 +11,7 @@ const ConnectionSettings = (() => {
         occ: 'OCC 清單與延遲報價',
         feed: '網站授權來源',
     };
+    const customOrigin = '自訂 JSON 欄位';
     const segment = /^[A-Za-z_][\w -]{0,39}$/;
     const fail = (text) => {
         throw Error('', { cause: text });
@@ -141,6 +142,10 @@ const ConnectionSettings = (() => {
             gamma: pickAlias(fields, aliases.gamma),
             percent: false,
         };
+    }
+    function fits({ tables }, map) {
+        const table = tables.find((t) => t.path === map?.rows);
+        return Boolean(map && table && [map.option, map.bid, map.ask].every((path) => table.fields.includes(path)));
     }
     function moment(value) {
         if (typeof value === 'string' && /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?$/.test(value))
@@ -325,6 +330,321 @@ const ConnectionSettings = (() => {
             : { level: 'warn', label: '即時條件', text: '未同時符合 60 秒時限，可檢視但不標示為 RT' });
         return checks;
     }
+    // ---- Cross-validation. Two chains the page already accepts, compared contract by contract.
+    // Nothing here changes a quote, a score or a weight.
+    // Display limits only. They are not statistical tests.
+    const limits = { scope: 0.95, disjoint: 0.05, iv: 0.5, gex: 0.05 };
+    // Labels come from the file itself, so this describes what each side claims to be.
+    function origin(chain) {
+        if (chain.licensed)
+            return { id: 'licensed', provider: 'dxFeed', label: '授權快照', scope: '來源清單', clock: 'contract' };
+        if (chain.dx) {
+            const scope = chain.c1Count ? 'OCC 核對範圍' : chain.directoryDate ? 'C1 目錄 ' + chain.directoryDate : 'OCC 清單';
+            return { id: 'dxfeed-demo', provider: 'dxFeed', label: 'dxFeed 延遲測試', scope, clock: 'contract' };
+        }
+        if (chain.inventory)
+            return { id: 'occ-series', provider: 'OCC', label: 'OCC 清單', scope: '僅未平倉量', clock: 'report' };
+        if (chain.theta)
+            return chain.intraday
+                ? { id: 'theta-snapshot', provider: 'ThetaData', label: 'ThetaData 盤中', scope: '無未平倉量', clock: 'contract' }
+                : { id: 'theta-eod', provider: 'ThetaData', label: 'ThetaData 日終', scope: '無未平倉量', clock: 'report' };
+        const scope = '檔案內容';
+        if (chain.origin === customOrigin)
+            return { id: 'custom', provider: '', label: customOrigin, scope, clock: 'snapshot' };
+        // Only the CSV reader leaves the origin undefined.
+        if (chain.origin === undefined)
+            return { id: 'cboe-csv', provider: 'Cboe', label: 'Cboe 格式 CSV', scope, clock: 'snapshot' };
+        return { id: 'json', provider: '', label: '未標示來源的 JSON', scope, clock: 'snapshot' };
+    }
+    // Both sides use the page's own model, rates and 15-minute quote rule. IV supplied by a file is never mixed in.
+    // A quote without its own time takes the snapshot time, and a missing OI only leaves GEX out.
+    const models = new WeakMap();
+    function model(chain, rates) {
+        if (chain.inventory)
+            return new Map();
+        const known = models.get(chain);
+        if (known && known.rates === rates)
+            return known.series;
+        let { groups } = chain;
+        if (!chain.dx) {
+            groups = new Map();
+            for (const [key, group] of chain.groups) {
+                const copy = new Map();
+                for (const [strike, pair] of group) {
+                    const next = pair.slice(0, 10);
+                    for (const side of [0, 1]) {
+                        next[side * 5 + 2] ??= 0;
+                        next[10 + side] = next[12 + side] = chain.intraday ? pair[10 + side] : chain.time;
+                    }
+                    copy.set(strike, next);
+                }
+                groups.set(key, copy);
+            }
+        }
+        const { time, count, priced } = chain;
+        const { series } = SpxRisk.analyze({ groups, time, count, priced }, rates);
+        models.set(chain, { rates, series });
+        return series;
+    }
+    // The worker already priced a delayed chain under the same rule. Reuse it when the rate curve is also the same.
+    function adoptModel({ chain, series, summary }, rates) {
+        if (chain?.dx && !chain.licensed && series && summary?.rateDate === SpxRisk.rateCurve(rates, chain.time).date)
+            models.set(chain, { rates, series });
+    }
+    const tally = () => ({
+        count: 0, untimed: 0, quoted: 0, single: 0, disjoint: 0, unsolved: 0, mids: [], ivs: [],
+        gex: { n: 0, primary: 0, comparison: 0, gross: 0, oi: 0, pricing: 0 },
+    });
+    function spread(values) {
+        if (!values.length)
+            return null;
+        const sorted = values.map(Math.abs).sort((a, b) => a - b);
+        const n = sorted.length, half = Math.floor(n / 2);
+        return {
+            n, max: sorted[n - 1], p95: sorted[Math.ceil(n * 0.95) - 1],
+            median: n % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2,
+        };
+    }
+    const settle = ({ mids, ivs, ...rest }) => ({ ...rest, mid: spread(mids), iv: spread(ivs) });
+    const listed = (pair, side) => {
+        for (let i = side * 5; i < side * 5 + 5; i++)
+            if (pair[i] != null)
+                return true;
+        return pair[10 + side] != null || pair[12 + side] != null;
+    };
+    function countListed({ groups }) {
+        let n = 0;
+        for (const group of groups.values())
+            for (const pair of group.values())
+                n += Number(listed(pair, 0)) + Number(listed(pair, 1));
+        return n;
+    }
+    function market(pair, side) {
+        const bid = pair[side * 5], ask = pair[side * 5 + 1];
+        return bid != null && ask != null && bid > 0 && ask >= bid ? [bid, ask] : null;
+    }
+    // One stamp per quote for ThetaData, one per side for dxFeed.
+    function quoteTimes(chain, pair, side) {
+        const stamps = chain.dx ? [pair[10 + side], pair[12 + side]] : chain.intraday ? [pair[10 + side]] : [];
+        return stamps.every((t) => typeof t === 'number') ? stamps : [];
+    }
+    // Undefined when either side has no time for this contract.
+    function quoteGap(a, b) {
+        if (!a.length || !b.length)
+            return;
+        if (a.length === b.length)
+            return Math.max(...a.map((t, i) => Math.abs(t - b[i])));
+        return Math.abs(Math.max(...a) - Math.max(...b));
+    }
+    function compare(a, b, tolerance = 60000, rates) {
+        const origins = [origin(a), origin(b)];
+        const elapsed = Math.abs(a.time - b.time);
+        // A report's creation time says nothing about when its quotes were seen.
+        const aligned = elapsed <= tolerance && origins.every((o) => o.clock !== 'report');
+        const risks = [model(a, rates), model(b, rates)];
+        const total = { near: tally(), apart: tally() };
+        const bySeries = new Map();
+        const rows = { near: [], apart: [] };
+        const oi = {
+            n: 0, changed: 0, primary: 0, comparison: 0,
+            sameDay: DelayedTest.nyDay(a.time) === DelayedTest.nyDay(b.time),
+        };
+        for (const [key, group] of a.groups) {
+            const other = b.groups.get(key);
+            if (!other)
+                continue;
+            const series = { near: tally(), apart: tally() };
+            bySeries.set(key, series);
+            const [riskA, riskB] = risks.map((m) => m.get(key));
+            for (const [strike, pairA] of group) {
+                const pairB = other.get(strike);
+                if (!pairB)
+                    continue;
+                for (const side of [0, 1]) {
+                    if (!listed(pairA, side) || !listed(pairB, side))
+                        continue;
+                    const own = quoteGap(quoteTimes(a, pairA, side), quoteTimes(b, pairB, side));
+                    const gap = Math.max(own ?? 0, elapsed);
+                    const place = aligned && gap <= tolerance ? 'near' : 'apart';
+                    const quoteA = market(pairA, side), quoteB = market(pairB, side);
+                    const legA = riskA?.strikes.get(strike)?.[side], legB = riskB?.strikes.get(strike)?.[side];
+                    const oiA = pairA[side * 5 + 2], oiB = pairB[side * 5 + 2];
+                    const row = {
+                        name: key + ' ' + strike + (side ? ' Put' : ' Call'), gap, mids: null, ivs: null, gex: null,
+                    };
+                    if (oiA != null && oiB != null) {
+                        oi.n++;
+                        if (oiA !== oiB)
+                            oi.changed++;
+                        oi.primary += oiA;
+                        oi.comparison += oiB;
+                    }
+                    if (quoteA && quoteB)
+                        row.mids = [(quoteA[0] + quoteA[1]) / 2, (quoteB[0] + quoteB[1]) / 2];
+                    if (legA && legB)
+                        row.ivs = [legA.iv * 100, legB.iv * 100];
+                    for (const t of [total[place], series[place]]) {
+                        t.count++;
+                        if (quoteA && quoteB && row.mids) {
+                            t.quoted++;
+                            if (own === undefined)
+                                t.untimed++;
+                            t.mids.push(row.mids[0] - row.mids[1]);
+                            if (quoteA[0] > quoteB[1] || quoteB[0] > quoteA[1])
+                                t.disjoint++;
+                        }
+                        else if (quoteA || quoteB)
+                            t.single++;
+                        if (row.ivs)
+                            t.ivs.push(row.ivs[0] - row.ivs[1]);
+                        else if (legA || legB)
+                            t.unsolved++;
+                    }
+                    if (legA && legB && riskA && riskB && oiA != null && oiB != null) {
+                        // Exposure per contract is gamma times the squared forward, for 100 dollars and a 1% move.
+                        const sign = side ? -1 : 1;
+                        const unitA = sign * legA.gamma * riskA.f ** 2, unitB = sign * legB.gamma * riskB.f ** 2;
+                        row.gex = unitA * oiA - unitB * oiB;
+                        for (const { gex } of [total[place], series[place]]) {
+                            gex.n++;
+                            gex.primary += unitA * oiA;
+                            gex.comparison += unitB * oiB;
+                            gex.gross += (Math.abs(unitA) * oiA + Math.abs(unitB) * oiB) / 2;
+                            gex.oi += ((oiA - oiB) * (unitA + unitB)) / 2;
+                            gex.pricing += ((unitA - unitB) * (oiA + oiB)) / 2;
+                        }
+                    }
+                    rows[place].push(row);
+                }
+            }
+        }
+        // Without any close pair the detail tables show the rest, under a different heading.
+        const place = total.near.count ? 'near' : 'apart';
+        const size = (pair) => (pair ? Math.abs(pair[0] - pair[1]) : -1);
+        const matched = total.near.count + total.apart.count;
+        const { provider, id } = origins[0], other = origins[1];
+        return {
+            kind: !matched ? 'empty'
+                : a === b ? 'identical'
+                    : total.near.count
+                        ? !provider || !other.provider ? 'unlabelled'
+                            : id === other.id ? 'repeat'
+                                : provider === other.provider ? 'related' : 'source'
+                        : provider && id === other.id ? 'time' : 'mixed',
+            origins, tolerance, oi,
+            times: [a.time, b.time],
+            contracts: { primary: countListed(a), comparison: countListed(b), matched },
+            expiries: {
+                shared: bySeries.size, primary: a.groups.size - bySeries.size, comparison: b.groups.size - bySeries.size,
+            },
+            valid: [chainFacts(a).valid, chainFacts(b).valid],
+            near: settle(total.near),
+            apart: settle(total.apart),
+            series: [...bySeries]
+                .map(([key, t]) => {
+                const [riskA, riskB] = risks.map((m) => m.get(key));
+                return {
+                    key, matched: t.near.count + t.apart.count, near: t.near.count,
+                    forward: riskA && riskB ? riskA.f - riskB.f : null, bucket: settle(t[place]),
+                };
+            })
+                .sort((x, y) => x.key.localeCompare(y.key)),
+            largest: rows[place]
+                .filter((row) => size(row.ivs) > 0 || size(row.mids) > 0)
+                .sort((x, y) => size(y.ivs) - size(x.ivs) || size(y.mids) - size(x.mids))
+                .slice(0, 8),
+        };
+    }
+    function span(ms) {
+        const seconds = Math.ceil(Math.abs(ms) / 1000), minutes = Math.floor(seconds / 60);
+        if (minutes < 1)
+            return seconds + ' 秒';
+        if (minutes < 60)
+            return minutes + ' 分 ' + (seconds % 60) + ' 秒';
+        if (minutes < 1440)
+            return Math.floor(minutes / 60) + ' 小時 ' + (minutes % 60) + ' 分';
+        return Math.floor(minutes / 1440) + ' 天 ' + Math.floor((minutes % 1440) / 60) + ' 小時';
+    }
+    function delta(value, digits) {
+        const shown = Number(value.toFixed(digits)) || 0;
+        return (shown > 0 ? '+' : '') + fmt(shown, digits);
+    }
+    const share = (part, whole) => (whole ? fmt((part / whole) * 100, 1) + '%' : '—');
+    const verdicts = {
+        empty: ['bad', '沒有共同合約，無法比較。'],
+        identical: ['warn', '目前行情與比較基準是同一份快照。請切換來源、選取比較檔，或等待行情更新。'],
+        source: ['ok', '不同來源且時間相近，相近合約的差異可視為來源差異。'],
+        related: ['warn', '兩者都標示為 dxFeed，只是服務不同。可核對時效與範圍，不算獨立驗證。'],
+        unlabelled: ['warn', '至少一方未標示來源，無法確認是不同來源。差異只供核對檔案內容。'],
+        repeat: ['warn', '同一來源且時間相近，只能檢查一致性，不算獨立驗證。'],
+        time: ['warn', '同一來源的不同時間。差異反映行情與時間變化，不是來源分歧。'],
+        mixed: ['warn', '沒有可確認時間相近的合約。差異可能同時含時間與來源因素，不能歸因於來源。'],
+    };
+    function diagnose(result) {
+        const { kind, origins, times, tolerance, contracts, expiries, near, apart, oi } = result;
+        const [level, text] = verdicts[kind];
+        const partial = kind === 'source' && near.count < apart.count;
+        const checks = [
+            { level: partial ? 'warn' : level, label: '比對性質', text: text + (partial ? '但多數合約時間不符，代表性有限。' : '') },
+        ];
+        if (kind === 'identical')
+            return checks;
+        const gap = times[0] - times[1];
+        const reports = ['主要行情', '比較快照'].filter((_, i) => origins[i].clock === 'report');
+        checks.push({
+            level: !reports.length && Math.abs(gap) <= tolerance ? 'ok' : 'warn', label: '快照時間',
+            text: (gap ? (gap > 0 ? '主要行情' : '比較快照') + '較新，相差 ' + span(gap) : '兩份時間相同') +
+                '（容許 ' + (tolerance > 60000 ? tolerance / 60000 + ' 分鐘' : tolerance / 1000 + ' 秒') + '）' + (reports.length ? '。' + reports.join('與') + '只有報告產生時間，無法核對報價時間' : ''),
+        });
+        const lower = contracts.matched / Math.max(contracts.primary, contracts.comparison, 1);
+        checks.push({
+            level: !contracts.matched ? 'bad' : lower >= limits.scope ? 'ok' : 'warn', label: '合約範圍',
+            text: '共同 ' + fmt(contracts.matched, 0) + ' 份，占主要 ' + share(contracts.matched, contracts.primary) +
+                '、比較 ' + share(contracts.matched, contracts.comparison) + '。共同到期系列 ' + expiries.shared + ' 組' +
+                (expiries.primary ? '，僅主要有 ' + expiries.primary + ' 組' : '') +
+                (expiries.comparison ? '，僅比較有 ' + expiries.comparison + ' 組' : ''),
+        });
+        if (!contracts.matched)
+            return checks;
+        checks.push({
+            level: near.count && !apart.count && !near.untimed ? 'ok' : 'warn', label: '逐約時間',
+            text: '時間相近 ' + fmt(near.count, 0) + ' 份，時間不符 ' + fmt(apart.count, 0) + ' 份' +
+                (near.untimed ? '。相近者有 ' + fmt(near.untimed, 0) + ' 份只能以快照時間比對' : ''),
+        });
+        if (near.count) {
+            const ratio = near.disjoint / (near.quoted || 1);
+            checks.push({
+                level: near.quoted && ratio <= limits.disjoint ? 'ok' : 'warn', label: '報價區間',
+                text: near.quoted
+                    ? '買賣價區間不重疊 ' + fmt(near.disjoint, 0) + ' / ' + fmt(near.quoted, 0) + ' 份（' + share(near.disjoint, near.quoted) + '）' +
+                        (near.single ? '，另有 ' + fmt(near.single, 0) + ' 份只有一方具有效雙向報價' : '')
+                    : '時間相近的合約沒有兩方都有效的雙向報價',
+            }, {
+                level: near.iv && near.iv.median <= limits.iv ? 'ok' : 'warn', label: 'IV',
+                text: near.iv
+                    ? '同模型重算，絕對差中位數 ' + fmt(near.iv.median, 2) + '、P95 ' + fmt(near.iv.p95, 2) + ' 個百分點' +
+                        (near.unsolved ? '，另有 ' + fmt(near.unsolved, 0) + ' 份只有一方可解' : '')
+                    : '時間相近的合約沒有兩方都可解的 IV',
+            });
+            const { gex } = near, change = gex.primary - gex.comparison;
+            checks.push({
+                level: gex.gross > 0 && Math.abs(change) / gex.gross <= limits.gex ? 'ok' : 'warn', label: 'GEX',
+                text: gex.n
+                    ? '相同 ' + fmt(gex.n, 0) + ' 份合約淨差 ' + delta(change / 1e6, 1) + ' 百萬美元 / 1%，為平均絕對曝險的 ' + share(Math.abs(change), gex.gross) +
+                        '。未平倉量影響 ' + delta(gex.oi / 1e6, 1) + '，定價影響 ' + delta(gex.pricing / 1e6, 1)
+                    : oi.n ? '沒有兩方都可解的合約，不計算差額' : '至少一方沒有未平倉量，不計算差額',
+            });
+        }
+        else
+            checks.push({ level: 'warn', label: 'IV 與 GEX', text: '沒有時間相近的合約，不判定來源差異。下表只列出含行情變動的數值' });
+        if (oi.n)
+            checks.push({
+                level: oi.changed || !oi.sameDay ? 'warn' : 'ok', label: '未平倉量',
+                text: fmt(oi.changed, 0) + ' / ' + fmt(oi.n, 0) + ' 份不同，合計差 ' + delta(oi.primary - oi.comparison, 0) + ' 口' +
+                    (oi.sameDay ? '' : '。兩份快照不在同一紐約日期，可能是不同日的清算數字'),
+            });
+        return checks;
+    }
     // Ask the delayed service for six listed contracts, with the same request the full chain uses.
     async function probeQuotes(listed, withOI, signal) {
         const label = '延遲報價';
@@ -483,7 +803,83 @@ const ConnectionSettings = (() => {
       <p class="note compact" data-part="message" role="status"></p>
       <ul class="connection-checks" data-part="checks"></ul>
       <p class="note compact">測試不會更換目前的行情。偏好只存在此瀏覽器，僅含來源、更新間隔、自動連線與欄位名稱。</p>
+    </details>
+    <details class="connection-cross" data-part="cross"><summary>跨來源交叉驗證</summary>
+      <p class="note compact">以一份比較快照逐約核對目前行情。可先保留目前行情再切換來源，或直接選取另一來源的檔案。只供品質診斷，不更動行情、評分或權重。</p>
+      <div class="connection-actions"><button type="button" data-part="pin">以目前行情為比較基準</button><button type="button" data-part="cross-pick">選取比較檔</button><button type="button" data-part="recheck">重新比較</button><button type="button" data-part="cross-clear" class="plain">清除比較</button></div>
+      <label class="note" data-part="cross-upload">選取比較檔（單次讀取）<input type="file" accept=".csv,.json"></label>
+      <label class="note">時間容許差 <select data-part="tolerance"><option value="60000">60 秒</option><option value="300000">5 分鐘</option><option value="900000">15 分鐘</option></select></label>
+      <p class="note compact" data-part="cross-message" role="status"></p>
+      <div data-part="cross-result" hidden>
+        <ul class="connection-checks" data-part="cross-checks"></ul>
+        <div class="scroll" data-part="cross-sides"></div>
+        <div class="scroll" data-part="cross-metrics"></div>
+        <details data-part="cross-detail"><summary></summary>
+          <div class="scroll connection-series" data-part="cross-series"></div><div class="scroll" data-part="cross-largest"></div></details>
+        <p class="note compact">差額均為主要行情減比較快照。雙方以同一模型、利率與 15 分鐘報價時限重算 IV 和 Gamma，不採用檔案自附數值。GEX 只加總雙方都可解且都有未平倉量的相同合約，Call 正、Put 負仍是假設。
+          標示「注意」的門檻為合約範圍低於 ${limits.scope * 100}%、報價區間不重疊超過 ${limits.disjoint * 100}%、IV 中位差超過 ${limits.iv} 個百分點、GEX 淨差超過平均絕對曝險 ${limits.gex * 100}%。門檻僅供閱讀，未經統計校準。</p>
+      </div>
+      <p class="note compact">比較快照只留在此頁的記憶體，離開期權頁即清除。「停止並清除」只清除目前行情。主要行情更新時會自動重算，最多每 30 秒一次，並重讀追蹤中的比較檔。來源依檔案標記判斷，頁面無法證明。</p>
     </details>`;
+    function fillTable(target, head, rows) {
+        const table = document.createElement('table');
+        const line = (cells, first) => {
+            const row = document.createElement('tr');
+            cells.forEach((text, i) => {
+                const cell = document.createElement(i ? first : 'th');
+                cell.textContent = text;
+                row.append(cell);
+            });
+            return row;
+        };
+        table.createTHead().append(line(head, 'th'));
+        table.createTBody().append(...rows.map((cells) => line(cells, 'td')));
+        target.replaceChildren(table);
+    }
+    function paintResult(part, result) {
+        const { origins, times, contracts, valid, near, apart, series, largest } = result;
+        const each = (read) => [read(0), read(1)];
+        fillTable(part('cross-sides'), ['項目', '主要行情', '比較快照'], [
+            ['來源標記', ...each((i) => origins[i].label)],
+            ['範圍', ...each((i) => origins[i].scope)],
+            ['資料時間 UTC', ...each((i) => new Date(times[i]).toISOString().slice(0, 19).replace('T', ' '))],
+            ['時間依據', ...each((i) => ({ contract: '逐約報價時間', snapshot: '僅快照時間', report: '報告產生時間' })[origins[i].clock])],
+            ['合約', fmt(contracts.primary, 0), fmt(contracts.comparison, 0)],
+            ['有效雙向報價', ...each((i) => fmt(valid[i], 0))],
+        ]);
+        const useful = result.kind !== 'identical' && contracts.matched > 0;
+        part('cross-metrics').hidden = part('cross-detail').hidden = !useful;
+        if (!useful)
+            return;
+        const both = (label, read) => [label, ...[near, apart].map((bucket) => (bucket.count ? read(bucket) : '—'))];
+        const pair = (value) => (value ? fmt(value.median, 2) + ' / ' + fmt(value.p95, 2) : '—');
+        const money = (read) => ({ gex }) => (gex.n ? delta(read(gex) / 1e6, 1) : '—');
+        fillTable(part('cross-metrics'), ['相同合約', '時間相近', '時間不符'], [
+            ['份數', fmt(near.count, 0), fmt(apart.count, 0)],
+            both('雙方有效報價', (b) => fmt(b.quoted, 0)),
+            both('報價區間不重疊', (b) => fmt(b.disjoint, 0)),
+            both('中價絕對差，中位數 / P95（點）', (b) => pair(b.mid)),
+            both('IV 絕對差，中位數 / P95（百分點）', (b) => pair(b.iv)),
+            both('GEX 可比份數', (b) => fmt(b.gex.n, 0)),
+            both('主要淨 GEX（百萬美元 / 1%）', money((g) => g.primary)),
+            both('比較淨 GEX（百萬美元 / 1%）', money((g) => g.comparison)),
+            both('淨 GEX 差額', money((g) => g.primary - g.comparison)),
+            both('其中未平倉量影響', money((g) => g.oi)),
+            both('其中定價影響', money((g) => g.pricing)),
+        ]);
+        part('cross-detail').querySelector('summary').textContent =
+            '各到期系列與差異最大的合約 · ' + (near.count ? '只計時間相近者' : '時間不符，含行情變動');
+        fillTable(part('cross-series'), ['到期系列', '相同合約', '時間相近', '遠期差（點）', 'IV 中位差（百分點）', '淨 GEX 差（百萬美元）'], series.map(({ key, matched, near: close, forward, bucket }) => [
+            key, fmt(matched, 0), fmt(close, 0), forward === null ? '—' : delta(forward, 2),
+            bucket.iv ? fmt(bucket.iv.median, 2) : '—',
+            bucket.gex.n ? delta((bucket.gex.primary - bucket.gex.comparison) / 1e6, 1) : '—',
+        ]));
+        part('cross-largest').hidden = !largest.length;
+        fillTable(part('cross-largest'), ['合約', '時間差', '主要中價', '比較中價', '主要 IV %', '比較 IV %', 'GEX 差（百萬美元）'], largest.map(({ name, gap, mids, ivs, gex }) => [
+            name, span(gap), ...(mids ?? [null, null]).map((v) => (v === null ? '—' : fmt(v, 2))),
+            ...(ivs ?? [null, null]).map((v) => (v === null ? '—' : fmt(v, 2))), gex === null ? '—' : delta(gex / 1e6, 2),
+        ]));
+    }
     function mount(host, controls) {
         const saved = loadPreferences();
         host.innerHTML = markup;
@@ -505,10 +901,10 @@ const ConnectionSettings = (() => {
             // A browser cannot reopen a personal file by itself.
             autostart.closest('label').hidden = kind === 'file';
         }
-        function showChecks(checks, message = '') {
+        function showChecks(checks, message = '', list = 'checks') {
             const marks = { ok: '通過', warn: '注意', bad: '未通過' };
-            part('message').textContent = message;
-            part('checks').replaceChildren(...checks.map(({ level, label, text }) => {
+            part(list === 'checks' ? 'message' : 'cross-message').textContent = message;
+            part(list).replaceChildren(...checks.map(({ level, label, text }) => {
                 const row = document.createElement('li');
                 row.dataset.level = level;
                 for (const [tag, value] of [['b', marks[level]], ['strong', label], ['span', text]]) {
@@ -579,7 +975,7 @@ const ConnectionSettings = (() => {
             if (selectedFile)
                 selectedFile = {
                     ...selectedFile,
-                    convert: map && ((text) => ({ ...jsonChain(convert(JSON.parse(text), map)), origin: '自訂 JSON 欄位' })),
+                    convert: map && ((text) => ({ ...jsonChain(convert(JSON.parse(text), map)), origin: customOrigin })),
                 };
             paint();
             return Boolean(map);
@@ -597,11 +993,7 @@ const ConnectionSettings = (() => {
             }
             const previous = found && currentFields();
             found = discover(json);
-            const fits = (map) => {
-                const table = found.tables.find((t) => t.path === map?.rows);
-                return map && table && [map.option, map.bid, map.ask].every((path) => table.fields.includes(path));
-            };
-            fillFields([previous, fields].find(fits) ?? suggest(found));
+            fillFields([previous, fields].find((map) => fits(found, map)) ?? suggest(found));
             return applyFields();
         }
         function takeFile(choice) {
@@ -656,6 +1048,125 @@ const ConnectionSettings = (() => {
                 : checks.some((c) => c.level === 'warn') ? '可以連線，請留意下列項目' : '測試通過';
             showChecks(checks, verdict + ' · ' + clock);
             return !failed;
+        }
+        // ---- Comparison state lives in this mount only, so leaving the page releases both chains.
+        let primary, comparison, crossRead, sources, changes = [], pending = false, nextAuto = 0, phaseSeen;
+        const cross = part('cross');
+        const tolerance = part('tolerance');
+        async function readComparison(choice, known) {
+            const file = await choice.read();
+            const stamp = file.lastModified + ':' + file.size;
+            if (stamp === known)
+                return;
+            const text = await readText(file);
+            let chain, note;
+            const json = /^\s*[{[]/.test(text) ? JSON.parse(text) : undefined;
+            if (json === undefined || isNative(json))
+                chain = json ? jsonChain(json) : readChain(text);
+            else {
+                // The mapping saved for a personal file is reused when it fits. Otherwise use the recognized names.
+                const shape = discover(json);
+                const map = cleanFields(fits(shape, fields) ? fields : suggest(shape));
+                if (!map)
+                    return fail('自訂 JSON 欄位無法自動對應。請先在「個人 RT 或本機檔案」選取此檔並完成欄位對應');
+                chain = { ...jsonChain(convert(json, map)), origin: customOrigin };
+                note = '欄位 ' + [map.option, map.bid, map.ask, map.timestamp].join('、');
+            }
+            const problem = chainProblem(chain, chainFacts(chain), false);
+            if (problem)
+                return fail(problem);
+            return { chain, stamp, note };
+        }
+        function paintCross(problem = '') {
+            button('pin').disabled = !primary;
+            button('recheck').hidden = button('cross-clear').hidden = !comparison;
+            // Pricing two full chains is only worth doing while the section is open.
+            if (!cross.open)
+                return;
+            pending = false;
+            nextAuto = Date.now() + 30000;
+            const result = primary && comparison && compare(primary, comparison.chain, Number(tolerance.value), riskRates);
+            part('cross-result').hidden = !result;
+            const about = comparison && [
+                '比較快照：' + comparison.name, comparison.choice?.tracked && '追蹤更新', comparison.note,
+            ].filter(Boolean).join(' · ');
+            const text = !comparison
+                ? '尚未選取比較快照。'
+                : about + (problem ? '。更新失敗，沿用前次內容：' + problem : '') +
+                    (!primary ? '。目前沒有行情，連線後會自動比較。' : latest?.phase === 'retrying' ? '。主要來源連線中斷，沿用最後一次成功行情。' : '');
+            if (!result)
+                return showChecks([], text, 'cross-checks');
+            if (result.kind !== 'identical') {
+                // A new source or contract scope under an existing comparison is not a market move.
+                const current = result.origins.map((o) => o.label + '（' + o.scope + '）');
+                const switched = [0, 1].filter((i) => sources && sources[i] !== current[i]);
+                if (switched.length)
+                    changes = switched.map((i) => ({
+                        level: 'warn', label: '來源變更',
+                        text: ['主要行情', '比較快照'][i] + '由「' + sources[i] + '」改為「' + current[i] + '」，' +
+                            new Date().toISOString().slice(11, 19) + ' UTC 重算，請勿與先前結果接續比較',
+                    }));
+                sources = current;
+            }
+            showChecks([...diagnose(result), ...changes], text, 'cross-checks');
+            if (part('cross-message').textContent !== text)
+                part('cross-message').textContent = text;
+            paintResult(part, result);
+        }
+        // A personal file can change every 2 seconds, and pricing a full chain takes about one.
+        function autoCross() {
+            if (!pending || !cross.open || Date.now() < nextAuto)
+                return;
+            pending = false;
+            void recheck();
+        }
+        function setComparison(next) {
+            crossRead = undefined;
+            comparison = next;
+            sources = undefined;
+            changes = [];
+            paintCross();
+        }
+        // Reads a tracked comparison again, then compares. A failed or older read keeps the previous snapshot.
+        async function recheck() {
+            const before = comparison;
+            let problem = '';
+            if (cross.open && before?.choice?.tracked && !crossRead) {
+                const task = (crossRead = {});
+                try {
+                    const next = await readComparison(before.choice, before.stamp);
+                    if (crossRead !== task)
+                        return;
+                    if (next && next.chain.time < before.chain.time)
+                        problem = '資料時間早於前次';
+                    else if (next)
+                        comparison = { ...before, ...next };
+                }
+                catch (error) {
+                    if (crossRead !== task)
+                        return;
+                    problem = reason(error, 'file');
+                }
+                crossRead = undefined;
+            }
+            if (host.isConnected)
+                paintCross(problem);
+        }
+        async function takeComparison(choice) {
+            const task = (crossRead = {});
+            part('cross-message').textContent = '正在讀取比較檔…';
+            try {
+                const next = await readComparison(choice);
+                if (crossRead === task && host.isConnected && next)
+                    setComparison({ ...next, name: choice.name || '本機檔案', choice });
+            }
+            catch (error) {
+                if (crossRead !== task || !host.isConnected)
+                    return;
+                crossRead = undefined;
+                part('cross-message').textContent =
+                    '無法使用此比較檔：' + reason(error, 'file') + (comparison ? '。沿用前次比較快照「' + comparison.name + '」。' : '。');
+            }
         }
         async function choose() {
             if (!controls.pick) {
@@ -754,6 +1265,34 @@ const ConnectionSettings = (() => {
         details.ontoggle = () => {
             expanded = details.open;
         };
+        part('cross-pick').hidden = !controls.pick;
+        part('cross-upload').hidden = Boolean(controls.pick);
+        const crossUpload = part('cross-upload').querySelector('input');
+        button('pin').onclick = () => {
+            if (primary)
+                setComparison({ chain: primary, name: '頁內保留 · ' + origin(primary).label });
+        };
+        button('cross-pick').onclick = async () => {
+            try {
+                const choice = await controls.pick();
+                if (host.isConnected)
+                    await takeComparison(choice);
+            }
+            catch (error) {
+                if (!(error instanceof Error && error.name === 'AbortError'))
+                    part('cross-message').textContent = reason(error, 'file');
+            }
+        };
+        crossUpload.onchange = () => {
+            const file = crossUpload.files?.[0];
+            crossUpload.value = '';
+            if (file)
+                void takeComparison({ name: file.name, tracked: false, read: async () => file });
+        };
+        button('recheck').onclick = () => void recheck();
+        button('cross-clear').onclick = () => setComparison(undefined);
+        tolerance.onchange = () => paintCross();
+        cross.ontoggle = () => void recheck();
         const first = startup(saved, controls);
         pace.value = String(saved?.pace ?? controls.pace);
         autostart.checked = saved?.autostart ?? true;
@@ -773,9 +1312,31 @@ const ConnectionSettings = (() => {
                 if (report.choice && report.choice !== selectedFile)
                     takeFile(report.choice);
             },
+            track(report) {
+                const { phase, chain } = report;
+                // A retry keeps the last accepted chain on the page, so it stays comparable here too.
+                const next = phase === 'connecting' || phase === 'stopped' ? undefined : (chain ?? primary);
+                if (next === primary && phase === phaseSeen)
+                    return;
+                if (chain && next !== primary)
+                    adoptModel(report, riskRates);
+                if (phase !== phaseSeen || !primary)
+                    nextAuto = 0;
+                phaseSeen = phase;
+                primary = next;
+                button('pin').disabled = !primary;
+                if (!comparison)
+                    return;
+                pending = true;
+                if (primary)
+                    autoCross();
+                else
+                    paintCross();
+            },
         };
         const mounted = view;
         paint();
+        paintCross();
         // Age and the RT label must expire even when no new report arrives.
         const clock = setInterval(() => {
             if (!host.isConnected) {
@@ -784,8 +1345,10 @@ const ConnectionSettings = (() => {
                 if (view === mounted)
                     view = undefined;
             }
-            else if (!document.hidden)
+            else if (!document.hidden) {
                 paint();
+                autoCross();
+            }
         }, 1000);
         if (reveal) {
             reveal = false;
@@ -805,6 +1368,7 @@ const ConnectionSettings = (() => {
                 selectedFile = next.choice;
         }
         view?.paint();
+        view?.track(next);
     }
     // Opens the mounted panel. If the options page is not mounted yet, the next mount opens it.
     function open() {
@@ -817,7 +1381,7 @@ const ConnectionSettings = (() => {
         window.addEventListener('monitor-connections', open);
     return {
         mount, report, reason, open,
-        clean, discover, suggest, convert, describe, realtime, inspect, startup,
+        clean, discover, suggest, convert, describe, realtime, inspect, startup, origin, compare, diagnose,
     };
 })();
 if (typeof module !== 'undefined')

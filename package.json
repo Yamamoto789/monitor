@@ -13,7 +13,7 @@
     "build:dashboard": "node scripts/build_dashboard.cjs",
     "build:tools": "tsc --module nodenext --target es2022 --strict --erasableSyntaxOnly scripts/price_chain.cts",
     "build:native": "node scripts/build_native.cjs",
-    "check:tools": "tsc --noEmit --module nodenext --target es2022 --strict --erasableSyntaxOnly scripts/configure_chain.cts scripts/price_chain.cts scripts/research_agent.cts scripts/monitor.cts scripts/research_report.cts",
+    "check:tools": "tsc --noEmit --module nodenext --target es2022 --strict --erasableSyntaxOnly scripts/configure_chain.cts scripts/price_chain.cts scripts/research_agent.cts scripts/monitor.cts scripts/research_report.cts scripts/pages_guard.cts",
     "lint:rust": "node scripts/build_native.cjs lint",
     "test:server": "node tests/native_server.cjs",
     "start": "rust/monitor/target/release/macro-monitor serve",
@@ -23,10 +23,13 @@
     "monitor": "node scripts/monitor.cts",
     "test:legacy": "node tests/reference.cjs legacy",
     "test:server:parity": "node tests/reference.cjs server",
-    "research": "node scripts/research_report.cts"
+    "research": "node scripts/research_report.cts",
+    "research:sync": "node scripts/research_report.cts --sync",
+    "test:pages": "node tests/research_ui.cjs && node tests/direct.cjs && node tests/direct.cjs --fallback && node tests/market_pages.cjs --offline"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "playwright-core": "1.66.1",
     "typescript": "5.9.3"
   }
 }

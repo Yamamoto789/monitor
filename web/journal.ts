@@ -174,21 +174,53 @@ namespace Journal {
     });
     return roots;
   }
-  // Use the same day ordering and first logged forecast as rust/models/src/study.rs.
-  export function outcomes(book: Book, n: number) {
+  // Calendar-based anchors prevent a missing month from extending a forecast.
+  function sessionAfter(date: string, calendar: Calendar) {
+    let ms = Date.parse(date);
+    for (let i = 0; i < 15; i++) {
+      const d = new Date((ms += 86400000));
+      if (!calendar.years_covered.includes(d.getUTCFullYear())) return;
+      const day = d.toISOString().slice(0, 10);
+      if (d.getUTCDay() % 6 && !calendar.closed.includes(day)) return day;
+    }
+  }
+  export function evaluate(book: Book, n: number, calendar: Calendar) {
+    valid([1, 5, 10, 20].includes(n));
     const prices = new Map(book.daily.map((r) => [r.observed, Number(r.metrics.close)]));
     const dates = [...prices.keys()].sort(),
+      latest = dates.at(-1);
+    const reasons = new Map<Row, string>(),
       seen = new Set<string>(),
-      anchors = new Map<number, Row>();
+      anchors = new Map<string, Row>();
     for (const r of book.forecasts) {
       if (seen.has(r.observed)) continue;
       seen.add(r.observed);
       const cutoff = [r.observed, new Date(r.archived).toISOString().slice(0, 10)].sort()[1];
-      const i = dates.findIndex((d) => d > cutoff);
-      if (i >= 0 && i + n < dates.length) anchors.set(i, r);
+      const start = sessionAfter(cutoff, calendar);
+      if (!start) {
+        reasons.set(r, '日曆未覆蓋');
+        continue;
+      }
+      const prior = anchors.get(start);
+      if (prior) reasons.set(prior, '同起點已合併');
+      anchors.set(start, r);
     }
-    return [...anchors].map(([i, r]) => {
-      const p = dates.slice(i, i + n + 1).map((d) => prices.get(d)!);
+    const outcomes = [...anchors].flatMap(([start, r]) => {
+      const dates = [start];
+      while (dates.length <= n) {
+        const next = sessionAfter(dates[dates.length - 1], calendar);
+        if (!next) {
+          reasons.set(r, '日曆未覆蓋');
+          return [];
+        }
+        dates.push(next);
+      }
+      const missing = dates.find((d) => !prices.has(d));
+      if (missing) {
+        reasons.set(r, latest && missing <= latest ? '缺收盤 ' + missing : '待結算至 ' + dates[n]);
+        return [];
+      }
+      const p = dates.map((d) => prices.get(d)!);
       let sum = 0,
         peak = p[0],
         loss = 0;
@@ -199,13 +231,76 @@ namespace Journal {
       }
       return {
         r,
-        start: dates[i],
-        end: dates[i + n],
+        start,
+        end: dates[n],
         vol: 100 * Math.sqrt((sum * 252) / n),
         ret: 100 * (p[n] / p[0] - 1),
         loss,
       };
     });
+    return { outcomes, reasons };
+  }
+  // Only use revisions available by the archived forecast, including its market regime.
+  export function diagnostics(
+    book: Book,
+    outcomes: ReturnType<typeof evaluate>['outcomes'],
+    calendar: Calendar,
+  ) {
+    const keys = [
+      'cta',
+      'leveraged_etf_current_day',
+      'liquidity',
+      'momentum_unwind',
+      'leadership_rotation',
+      'leverage_stock',
+      'forced_flow_confirmation',
+    ];
+    const observations = outcomes.map(({ r, vol, loss }) => {
+      const known = new Map<string, Row>();
+      for (const d of book.daily) {
+        if (Date.parse(d.archived) > Date.parse(r.archived)) break;
+        if (d.observed <= r.observed) known.set(d.observed, d);
+      }
+      const metrics = known.get(r.observed)?.metrics;
+      const values = keys.map((k) => obj(metrics?.factors)[k]);
+      const factors =
+        metrics?.score === r.metrics.base && values.every(score) ? (values as number[]) : undefined;
+      const dates = [...known.keys()].sort().slice(-21);
+      const close = dates.map((d) => Number(known.get(d)!.metrics.close));
+      const contiguous =
+        dates.length === 21 &&
+        dates[20] === r.observed &&
+        dates.slice(1).every((d, i) => sessionAfter(dates[i], calendar) === d);
+      const priorVol = contiguous
+        ? 100 * Math.sqrt((252 / 20) * close.slice(1).reduce((s, x, i) => s + Math.log(x / close[i]) ** 2, 0))
+        : undefined;
+      return {
+        observed: r.observed,
+        base: Number(r.metrics.base),
+        trial: Number(r.metrics.candidate),
+        vol,
+        loss,
+        priorVol,
+        rising: contiguous ? close[20] >= close[0] : undefined,
+        factors,
+      };
+    });
+    return observations;
+  }
+  export function correlation(pairs: number[][]) {
+    if (pairs.length < 20) return;
+    const mean = (k: number) => pairs.reduce((s, p) => s + p[k], 0) / pairs.length;
+    const x = mean(0),
+      y = mean(1);
+    let a = 0,
+      b = 0,
+      c = 0;
+    for (const [u, v] of pairs) {
+      a += (u - x) ** 2;
+      b += (v - y) ** 2;
+      c += (u - x) * (v - y);
+    }
+    return a * b > 0 ? c / Math.sqrt(a * b) : undefined;
   }
   const ny = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'America/New_York',

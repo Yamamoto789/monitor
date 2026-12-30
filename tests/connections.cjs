@@ -193,6 +193,175 @@ test('diagnostics apply the live reader rules', () => {
   assert.match(reason("TypeError('x')", 'file'), /格式/);
 });
 
+// Cross-validation fixtures. The same twelve quotes, written by differently labelled sources.
+const byName = (snapshot, name) => snapshot.data.options.find((o) => o.option === name);
+const target = 'SPXW270115C00100000';
+function supplied(source, { age = 5000, edit } = {}) {
+  const snapshot = licensed({ age });
+  snapshot.source = source;
+  delete snapshot.indices;
+  for (const o of snapshot.data.options) {
+    if (source === 'dxfeed-demo') continue;
+    if (source === 'theta-snapshot') o.quoted_at = new Date(o.bid_time).toISOString();
+    if (source.startsWith('theta')) delete o.open_interest;
+    if (source === 'occ-series') { delete o.bid; delete o.ask; }
+    delete o.bid_time;
+    delete o.ask_time;
+  }
+  if (source !== 'dxfeed-demo') delete snapshot.coverage;
+  if (source === 'plain') delete snapshot.source;
+  edit?.(snapshot);
+  return snapshot;
+}
+const against = (a, b, tolerance) => plain(panel.compare(read(a), read(b), tolerance));
+const close = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack * Math.max(1, Math.abs(b)), a + ' vs ' + b);
+const verdict = (result) => plain(panel.diagnose(result));
+
+test('cross-validation separates source differences from time differences', () => {
+  const kind = (a, b, tolerance) => against(a, b, tolerance).kind;
+  assert.equal(kind(licensed(), supplied('theta-snapshot')), 'source');
+  assert.equal(kind(licensed(), supplied('dxfeed-demo')), 'related');
+  assert.equal(kind(licensed(), licensed({ age: 6000 })), 'repeat');
+  assert.equal(kind(licensed(), supplied('plain')), 'unlabelled');
+  assert.equal(kind(supplied('dxfeed-demo'), supplied('dxfeed-demo', { age: 905000 })), 'time');
+  assert.equal(kind(licensed(), supplied('theta-snapshot', { age: 905000 })), 'mixed');
+  assert.equal(kind(supplied('plain'), supplied('plain', { age: 905000 })), 'mixed');
+  // The limit is inclusive and only the reader's choice moves it.
+  assert.equal(kind(licensed(), supplied('theta-snapshot', { age: 65000 })), 'source');
+  assert.equal(kind(licensed(), supplied('theta-snapshot', { age: 65001 })), 'mixed');
+  assert.equal(kind(licensed(), supplied('theta-snapshot', { age: 65001 }), 300000), 'source');
+  // A report's creation time never counts as a quote time.
+  assert.equal(kind(licensed(), supplied('theta-eod')), 'mixed');
+  assert.equal(kind(supplied('theta-eod'), supplied('theta-eod')), 'time');
+
+  const same = read(licensed());
+  const twin = panel.compare(same, same);
+  assert.equal(twin.kind, 'identical');
+  assert.deepEqual(verdict(twin).map((c) => c.level), ['warn']);
+  const later = supplied('dxfeed-demo', {
+    edit: (s) => s.data.options.forEach((o) => (o.option = o.option.replace('270115', '270122'))),
+  });
+  const empty = panel.compare(same, read(later));
+  assert.equal(empty.kind, 'empty');
+  assert.equal(verdict(empty)[0].level, 'bad');
+
+  const clean = verdict(panel.compare(read(licensed()), read(supplied('theta-snapshot'))));
+  assert.equal(clean[0].level, 'ok');
+  assert.match(clean[0].text, /來源差異/);
+  const moved = panel.compare(read(supplied('dxfeed-demo')), read(supplied('dxfeed-demo', { age: 905000 })));
+  assert.match(verdict(moved)[0].text, /不是來源分歧/);
+  assert.ok(verdict(moved).every((c) => c.label !== 'GEX' && c.label !== 'IV'));
+  assert.equal(moved.near.count, 0);
+  assert.equal(moved.apart.gex.n, 12);
+});
+
+test('each contract needs its own close quote time when both sources provide one', () => {
+  const stale = supplied('dxfeed-demo', { edit: (s) => (byName(s, target).ask_time -= 61000) });
+  const result = against(licensed(), stale);
+  assert.equal(result.near.count, 11);
+  assert.equal(result.apart.count, 1);
+  assert.equal(result.near.untimed, 0);
+  assert.equal(against(licensed(), stale, 300000).near.count, 12);
+  const row = result.series.find((s) => s.key === '2027-01-15 SPXW');
+  assert.deepEqual([row.matched, row.near], [6, 5]);
+  // ThetaData stamps a quote once, so only the newer dxFeed side is comparable.
+  assert.equal(against(stale, supplied('theta-snapshot')).near.count, 12);
+  // A plain file has only its snapshot time. It is compared, and reported as such.
+  const untimed = panel.compare(read(licensed()), read(supplied('plain')));
+  assert.equal(untimed.near.untimed, 12);
+  const check = verdict(untimed).find((c) => c.label === '逐約時間');
+  assert.equal(check.level, 'warn');
+  assert.match(check.text, /12 份只能以快照時間比對/);
+  // One close contract does not make eleven stale ones representative.
+  const mostly = supplied('theta-snapshot', {
+    edit: (s) => s.data.options.forEach((o, i) => i && (o.quoted_at = new Date(now - 200000).toISOString())),
+  });
+  const few = panel.compare(read(licensed()), read(mostly));
+  assert.deepEqual([few.kind, few.near.count, few.apart.count], ['source', 1, 11]);
+  assert.equal(verdict(few)[0].level, 'warn');
+});
+
+test('IV and GEX are recomputed alike on matched contracts and split by cause', () => {
+  const base = read(licensed());
+  context.chain = base;
+  const { series } = vm.runInContext('SpxRisk.analyze({ ...chain, licensed: false })', context);
+  const net = [...series.values()].reduce((sum, s) => sum + s.net, 0);
+  const same = against(licensed(), supplied('dxfeed-demo'));
+  close(same.near.gex.primary, net);
+  close(same.near.gex.comparison, net);
+  assert.equal(same.near.iv.max, 0);
+  assert.equal(same.near.mid.max, 0);
+  assert.deepEqual(same.largest, []);
+
+  // Open interest alone moves GEX, never IV.
+  const moreOI = against(licensed(), supplied('dxfeed-demo', { edit: (s) => (byName(s, target).open_interest = 9) }));
+  const { gex } = moreOI.near;
+  assert.equal(moreOI.near.iv.max, 0);
+  assert.equal(gex.pricing, 0);
+  assert.ok(gex.oi < 0);
+  close(gex.oi, gex.primary - gex.comparison);
+  assert.deepEqual(moreOI.oi, { n: 12, changed: 1, primary: 60, comparison: 64, sameDay: true });
+
+  // A price change alone is a pricing effect, and the affected contract leads the list.
+  const priced = against(licensed(), supplied('dxfeed-demo', {
+    edit: (s) => Object.assign(byName(s, 'SPXW270115C00101000'), { bid: 2.4, ask: 2.6 }),
+  }));
+  assert.equal(priced.near.gex.oi, 0);
+  assert.notEqual(priced.near.gex.pricing, 0);
+  close(priced.near.gex.pricing, priced.near.gex.primary - priced.near.gex.comparison);
+  assert.equal(priced.near.disjoint, 1);
+  assert.equal(priced.largest[0].name, '2027-01-15 SPXW 101 Call');
+  assert.ok(priced.near.iv.max > 0);
+
+  // IV and Gamma written in a file, in any unit, are not evidence here.
+  const labelled = against(licensed(), supplied('plain', {
+    edit: (s) => s.data.options.forEach((o) => Object.assign(o, { iv: 99, gamma: 7 })),
+  }));
+  assert.equal(labelled.near.iv.n, 12);
+  close(labelled.near.iv.max, 0);
+
+  // Without open interest IV still compares. GEX stays empty instead of using the other side's number.
+  const theta = panel.compare(base, read(supplied('theta-snapshot')));
+  assert.equal(theta.near.iv.n, 12);
+  assert.equal(theta.near.gex.n, 0);
+  assert.match(verdict(theta).find((c) => c.label === 'GEX').text, /沒有未平倉量/);
+});
+
+test('scope, one-sided quotes and OI-only lists are reported, not filled', () => {
+  const narrow = supplied('plain', {
+    edit: (s) => {
+      s.data.options = s.data.options.filter((o) => o.option.startsWith('SPXW') && !o.option.endsWith('00099000'));
+      byName(s, target).bid = 0;
+    },
+  });
+  const result = panel.compare(read(licensed()), read(narrow));
+  assert.deepEqual(plain(result.contracts), { primary: 12, comparison: 4, matched: 4 });
+  assert.deepEqual(plain(result.expiries), { shared: 1, primary: 1, comparison: 0 });
+  assert.equal(result.near.single, 1);
+  assert.equal(result.near.quoted, 3);
+  const scope = verdict(result).find((c) => c.label === '合約範圍');
+  assert.equal(scope.level, 'warn');
+  assert.match(scope.text, /共同 4 份，占主要 33\.3%、比較 100\.0%.*僅主要有 1 組/);
+
+  const inventory = panel.compare(read(licensed()), read(supplied('occ-series', {
+    age: 86400000, edit: (s) => (byName(s, target).open_interest = 2),
+  })));
+  assert.equal(inventory.kind, 'mixed');
+  assert.deepEqual([inventory.apart.quoted, inventory.apart.iv, inventory.apart.gex.n], [0, null, 0]);
+  const oi = verdict(inventory).find((c) => c.label === '未平倉量');
+  assert.match(oi.text, /1 \/ 12 份不同，合計差 \+3 口。兩份快照不在同一紐約日期/);
+  assert.match(verdict(inventory).find((c) => c.label === '快照時間').text, /比較快照只有報告產生時間/);
+});
+
+test('cross-validation leaves both chains and the page summary unchanged', () => {
+  const a = read(supplied('theta-snapshot')), b = read(supplied('plain'));
+  const copy = (chain) => JSON.stringify([...chain.groups].map(([key, group]) => [key, [...group]]));
+  const before = [copy(a), copy(b)];
+  panel.compare(a, b);
+  assert.deepEqual([copy(a), copy(b)], before);
+  assert.equal(vm.runInContext('riskSummary', context), undefined);
+});
+
 test('entry points: page event, scripts without the panel, and no free-text input', () => {
   assert.equal(typeof listeners['monitor-connections'], 'function');
   listeners['monitor-connections']();
@@ -208,8 +377,8 @@ test('entry points: page event, scripts without the panel, and no free-text inpu
   assert.deepEqual(targets.sort(), ['./series.json', 'https://demo.dxfeed.com/webservice/rest/events.json']);
 });
 
-if (process.argv.includes('--browser'))
-  test('mounted panel: demo test, mapping, personal RT, stop, reconnect and preferences', async () => {
+if (process.argv.includes('--browser')) {
+  async function withPage(run) {
     const { chromium } = require('playwright-core');
     const base = 'https://monitor.test/';
     const series = {};
@@ -269,7 +438,14 @@ if (process.argv.includes('--browser'))
       const useFile = (body) => page.evaluate((text) => {
         window.personal = new File([text], 'dx-live.json', { lastModified: Date.now() });
       }, JSON.stringify(body));
+      await run({ base, page, errors, batches, part, says, shot, useFile });
+    } finally {
+      await browser.close();
+    }
+  }
 
+  test('mounted panel: demo test, mapping, personal RT, stop, reconnect and preferences', () =>
+    withPage(async ({ base, page, errors, batches, part, says, shot, useFile }) => {
       await page.goto(base + '#options');
       await says('mode', '示範 · 延遲行情');
       const loaded = batches.length;
@@ -363,7 +539,110 @@ if (process.argv.includes('--browser'))
       await says('state', '每 30 秒檢查');
       assert.equal(reads, 2);
       assert.deepEqual(errors, []);
-    } finally {
-      await browser.close();
-    }
-  });
+    }));
+
+  test('mounted cross-validation: pin, other source, source change, bad file, clear and leave', () =>
+    withPage(async ({ base, page, errors, part, says, shot }) => {
+      const check = (label) => part('cross-checks').locator('li').filter({ has: page.locator('strong', { hasText: label }) });
+      const checkSays = (label, text) => check(label).filter({ hasText: text }).waitFor();
+      // The same quotes and times as the delayed service, for part of its strikes.
+      const partial = (time) => ({
+        source: 'theta-snapshot', timestamp: new Date(time).toISOString(),
+        data: { symbol: 'SPX', options: ['SPXW270104', 'SPX270115'].flatMap((series) =>
+          [7000125, 7005125, 7010125, 7015125].flatMap((strike) => ['C', 'P'].map((side) => ({
+            option: series + side + '0' + strike, bid: 1, ask: 2,
+            quoted_at: new Date(time).toISOString(),
+          })))) },
+      });
+      // Each picked handle stays on its own file, as in a browser.
+      await page.addInitScript(() => {
+        window.showOpenFilePicker = async () => {
+          const { slot } = window;
+          return [{ name: slot + '.json', getFile: async () => window[slot] }];
+        };
+      });
+      const put = (slot, body, lastModified) => page.evaluate(([name, text, stamp]) => {
+        window.slot = name;
+        window[name] = new File([text], name + '.json', { lastModified: stamp ?? Date.now() });
+      }, [slot, typeof body === 'string' ? body : JSON.stringify(body), lastModified]);
+      await page.goto(base + '#options');
+      await says('mode', '示範 · 延遲行情');
+      const risk = await page.locator('#chain-risk').innerText();
+      await part('cross').locator('> summary').click();
+      await says('cross-message', '尚未選取比較快照');
+      assert.equal(await part('cross-result').isVisible(), false);
+
+      await part('pin').click();
+      await checkSays('比對性質', '同一份快照');
+      await says('cross-message', '頁內保留 · dxFeed 延遲測試');
+
+      // An older file is never blamed on the source. The same quotes at the same time are comparable.
+      await put('compared', partial(now - 1800000));
+      await part('cross-pick').click();
+      await checkSays('比對性質', '不能歸因於來源');
+      await put('compared', partial(now - 900000));
+      await part('recheck').click();
+      await checkSays('比對性質', '不同來源且時間相近');
+      await checkSays('合約範圍', '共同 16 份');
+      await checkSays('GEX', '沒有未平倉量');
+      assert.equal(await check('來源變更').count(), 0);
+      assert.match(await part('cross-sides').innerText(), /dxFeed 延遲測試\s+ThetaData 盤中/);
+      await part('cross-detail').locator('summary').click();
+      assert.equal(await part('cross-series').locator('tbody tr').count(), 2);
+      assert.equal(await part('cross-largest').isVisible(), false);
+      await shot('cross-source');
+
+      // A file that cannot be read keeps the last comparison.
+      await put('compared', '{', 1);
+      await part('recheck').click();
+      await says('cross-message', '更新失敗，沿用前次內容：JSON 內容不完整或格式錯誤');
+      await checkSays('比對性質', '不同來源且時間相近');
+      await put('compared', partial(now - 1800000), 2);
+      await part('recheck').click();
+      await says('cross-message', '資料時間早於前次');
+      await put('compared', partial(now - 900000));
+      await put('broken', '{');
+      await part('cross-pick').click();
+      await says('cross-message', '無法使用此比較檔：JSON 內容不完整或格式錯誤。沿用前次比較快照');
+      await checkSays('比對性質', '不同來源且時間相近');
+
+      // Replacing the primary source under the same comparison is announced.
+      await put('personal', licensed());
+      await part('settings').locator('> summary').click();
+      await page.locator('#connections [value="file"]').check();
+      await part('apply').click();
+      await says('mode', '個人 RT');
+      await checkSays('比對性質', '沒有共同合約');
+      await checkSays('來源變更', '主要行情由「dxFeed 延遲測試');
+      assert.equal(await part('cross-metrics').isVisible(), false);
+      await shot('cross-change');
+
+      // Stop clears the primary only. The comparison waits for the next connection.
+      await part('stop').click();
+      await says('cross-message', '目前沒有行情，連線後會自動比較');
+      assert.equal(await part('cross-result').isVisible(), false);
+      assert.equal(await part('pin').isDisabled(), true);
+      await page.locator('#connections [value="demo"]').check();
+      await part('apply').click();
+      await checkSays('比對性質', '不同來源且時間相近');
+      assert.equal(await page.locator('#chain-risk').innerText(), risk);
+
+      await page.setViewportSize({ width: 320, height: 800 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await shot('cross-narrow');
+      await page.setViewportSize({ width: 1280, height: 900 });
+
+      const saved = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+      assert.doesNotMatch(saved, /theta|7005|dx-live|SPXW/);
+      await part('cross-clear').click();
+      await says('cross-message', '尚未選取比較快照');
+      assert.equal(await part('cross-clear').isVisible(), false);
+      await part('pin').click();
+      await checkSays('比對性質', '同一份快照');
+      await page.click('nav [href="#overview"]');
+      await page.click('nav [href="#options"]');
+      await part('cross').locator('> summary').click();
+      await says('cross-message', '尚未選取比較快照');
+      assert.deepEqual(errors, []);
+    }));
+}

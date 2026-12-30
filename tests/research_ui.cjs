@@ -1,4 +1,4 @@
-// Optional Playwright smoke test. No provider requests or external navigation.
+// Playwright smoke test. No provider requests or external navigation.
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -29,7 +29,26 @@ const { pathToFileURL } = require('node:url');
       if (!fs.existsSync(file)) return route.fulfill({ json: {} });
       return route.fulfill({ path: file });
     });
-    await page.goto(base + 'research.html');
+    await page.goto(base + 'research.html#brief', { waitUntil: 'networkidle' });
+    await page.getByRole('heading', { name: /每日市場摘要/ }).waitFor();
+    assert.match(await page.locator('#view').innerText(), /壓力變化拆解|尚無連續/);
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const tab of ['health', 'brief', 'performance', 'gamma', 'replay']) {
+      await page.locator('#tabs a[href="#' + tab + '"]').click();
+      await page.locator('#tabs a[href="#' + tab + '"][aria-current="page"]').waitFor();
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        true,
+        tab,
+      );
+    }
+    const requests = [];
+    await page.context().setOffline(true);
+    const record = (r) => {
+      if (r.url() !== base + 'mark.svg' || r.method() !== 'GET') requests.push(r.resourceType());
+    };
+    page.on('request', record);
+
     await page.locator('#view article').first().waitFor();
     await page.locator('#tabs a[href="#performance"]').click();
     await page.selectOption('#horizon', '10');
@@ -57,10 +76,30 @@ const { pathToFileURL } = require('node:url');
     await page.locator('#eod tbody tr').waitFor();
     await page.click('#forget-eod');
     assert.equal(await page.locator('#eod tbody tr').count(), 0);
+    const frame = require('./synthetic_frame.cjs');
+    await page.setInputFiles('#files', {
+      name: '2026-12.jsonl',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(frame)),
+    });
+    await page.getByText(/1 筆 SPX ·/).waitFor();
+    await page.locator('#tabs a[href="#replay"]').click();
+    await page
+      .getByText(/歷史盤面/)
+      .first()
+      .waitFor();
+    await page.click('#clear');
+    await page.getByText('載入 SPX 歷史').waitFor();
+    page.off('request', record);
+    assert.deepEqual(requests, []);
     if (process.argv.includes('--private')) {
-      await page.goto(pathToFileURL(path.resolve('runtime/research.html')).href);
+      await page.goto(pathToFileURL(path.resolve('runtime/research-latest.html')).href);
       await page.getByText(/筆 SPX ·/).waitFor();
+      await page.locator('#tabs a[href="#brief"]').click();
+      await page.locator('#concentration tbody tr').first().waitFor({ timeout: 20000 });
+      assert.doesNotMatch(await page.locator('#concentration').innerText(), /失敗|需要/);
       await page.locator('#tabs a[href="#gamma"]').click();
+
       await page.selectOption('#compare', 'prior');
       await page.locator('#back').click();
       await page.locator('#next').click();

@@ -84,6 +84,18 @@ pub fn comparison(h: &[Day], signals: &BTreeMap<Date, f64>) -> Result<V> {
                 if !(0.0..=100.).contains(&s) {
                     return Err("Bad gamma component".into());
                 }
+                // Keep pre-calendar historical imports available, but do not bridge
+                // missing sessions in the supported prospective archive.
+                if CALENDAR["US_EQUITY"]["years_covered"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(prior.day.year()))
+                    && !h[i - 1..=i + n]
+                        .windows(2)
+                        .all(|w| study::next_session(w[0].day) == Some(w[1].day))
+                {
+                    continue;
+                }
                 let forced = prior
                     .factors
                     .get("forced_flow_confirmation")

@@ -17,6 +17,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      manifest: ${{ steps.guard.outputs.manifest }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,7 +36,11 @@ jobs:
         env:
           SPX_PUBLIC_FEED_SECONDS: ${{ vars.SPX_PUBLIC_FEED_SECONDS }}
           SPX_PUBLIC_FEED_URL: ${{ vars.SPX_PUBLIC_FEED_URL }}
-      - uses: actions/upload-pages-artifact@v4
+      - name: Exercise offline research, mobile layout and pricing fallbacks
+        run: npm run test:pages
+      - id: guard
+        run: node scripts/pages_guard.cts
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: docs
   deploy:
@@ -49,4 +55,19 @@ jobs:
       url: ${{ steps.publish.outputs.page_url }}
     steps:
       - id: publish
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  verify-live:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - name: Check all published files against the approved build
+        env:
+          PAGES_MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: node scripts/pages_guard.cts --live

@@ -1,6 +1,6 @@
 //! Forward windows are complete only. Training excludes the current anchor and all its future outcomes.
 use super::{stats::*, *};
-use chrono::DateTime;
+use chrono::{DateTime, Datelike};
 use std::collections::BTreeSet;
 
 pub const HORIZONS: [usize; 4] = [1, 5, 10, 20];
@@ -319,9 +319,21 @@ fn calibration(h: &[Day], p: &[f64]) -> Result<V> {
         "holdout":compare(frozen,h.len()),"freeze":FREEZE,"keys":KEYS,"target":TARGET,"penalty":PENALTY}),
     )
 }
+pub(super) fn next_session(mut d: Date) -> Option<Date> {
+    let years = public::CALENDAR["US_EQUITY"]["years_covered"].as_array()?;
+    loop {
+        d = d.succ_opt()?;
+        if !years.contains(&json!(d.year())) {
+            return None;
+        }
+        if public::is_session(d) {
+            return Some(d);
+        }
+    }
+}
 fn prospective(h: &[Day], p: &[f64], records: &V) -> Result<V> {
     let mut records: Vec<(&str, &str, f64, f64)> = parse(records)?;
-    records.sort_by_key(|row| row.1);
+    records.sort_by_key(|row| DateTime::parse_from_rfc3339(row.1).ok());
     let mut seen = BTreeSet::new();
     let mut anchors = BTreeMap::new();
     for (d, t, a, b) in records {
@@ -333,15 +345,21 @@ fn prospective(h: &[Day], p: &[f64], records: &V) -> Result<V> {
             return Err("Invalid archived score".into());
         }
         let cutoff = date(d)?.max(stamp.to_utc().date_naive());
-        let i = h.partition_point(|row| row.day <= cutoff);
-        if i < h.len() {
+        if let Some(start) = next_session(cutoff)
+            && let Ok(i) = h.binary_search_by_key(&start, |row| row.day)
+        {
             anchors.insert(i, (a, b));
         }
     }
     let metrics = HORIZONS.map(|n| {
         let rows: Vec<_> = anchors
             .iter()
-            .filter(|&(&i, _)| i + n < h.len())
+            .filter(|&(&i, _)| {
+                i + n < h.len()
+                    && h[i..=i + n]
+                        .windows(2)
+                        .all(|pair| next_session(pair[0].day) == Some(pair[1].day))
+            })
             .map(|(&i, &(a, b))| (a, b, outcome(&p[i..=i + n])))
             .collect();
         paired(&rows, n, 20)
@@ -362,6 +380,30 @@ pub fn run(req: &V) -> Result<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn forward_sessions() {
+        let h: Vec<Day> = ["2026-12-24", "2026-12-28", "2026-12-30"]
+            .into_iter()
+            .map(|s| Day {
+                day: date(s).unwrap(),
+                close: 100.,
+                score: 50.,
+                factors: BTreeMap::new(),
+            })
+            .collect();
+        let report = prospective(
+            &h,
+            &[100.; 3],
+            &json!([
+                ["2026-12-23", "2026-12-23T12:00:00Z", 20, 30],
+                ["2026-12-24", "2026-12-24T12:00:00Z", 30, 40],
+                ["2026-12-28", "2026-12-28T12:00:00Z", 40, 50]
+            ]),
+        )
+        .unwrap();
+        assert_eq!(report["metrics"][0]["n"], 1);
+        assert_eq!(next_session(date("2027-12-31").unwrap()), None);
+    }
     #[test]
     fn reference_blocks() {
         let mut r = Bootstrap::new();

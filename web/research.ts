@@ -39,32 +39,186 @@
     timer = 0,
     generation = 0,
     importVersion = 0;
+  let historyLabel = '';
   let files = new Map<string, File>();
+  const sources: [SeriesName, string, number][] = [
+    ['rates', '美國財政部 · 利率', 6],
+    ['liquidity', '聯準會 · 流動性', 15],
+    ['positions', 'CFTC · 期貨', 15],
+    ['combined', 'CFTC · 合併持倉', 15],
+    ['pressure', '價格模型', 6],
+    ['seven', '七因子模型', 6],
+  ];
+  function sourceHealth(key: SeriesName) {
+    const group = market?.[key],
+      date = group?.rows.at(-1)?.[0];
+    if (!day(date)) return '未載入';
+    if (group?.fallback) return '沿用前次';
+    if ((key === 'seven' || key === 'pressure') && date < market!.completedSession) return '落後收盤';
+    const limit = sources.find((s) => s[0] === key)![2];
+    return Date.now() - Date.parse(date) > limit * 86400000 ? '觀測偏舊' : '正常';
+  }
+  const sourceTitles = Object.fromEntries(sources);
+  function dailyBrief() {
+    const rows = market?.seven?.rows ?? [],
+      latest = rows.at(-1),
+      previous = rows.at(-2);
+    const weekly = market?.liquidity?.rows ?? [];
+    const liquidity = (r: DatedRow) => (r[1] - r[2] - r[3]) / 1000;
+    const week = weekly.at(-1),
+      priorWeek = weekly.at(-2);
+    const f = book.frames.at(-1),
+      dayOf = (s: Journal.Frame) => eastern(s.metrics.time).slice(0, 10);
+    const prior =
+      f &&
+      book.frames
+        .slice()
+        .reverse()
+        .find((s) => dayOf(s) < dayOf(f));
+    const changes =
+      latest && previous
+        ? sevenNames
+            .map((name, i) => ({
+              name,
+              value: Number(latest[i + 2]),
+              change: Number(latest[i + 2]) - Number(previous[i + 2]),
+              weight: weights[i],
+              impact: ((Number(latest[i + 2]) - Number(previous[i + 2])) * weights[i]) / 100,
+            }))
+            .sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
+        : [];
+    const stale = (['seven', 'pressure', 'rates', 'liquidity', 'positions', 'combined'] as SeriesName[])
+      .filter((key) => sourceHealth(key) !== '正常')
+      .map((key) => sourceTitles[key] + ' · ' + sourceHealth(key));
+    const fresh =
+      latest && previous && changes.length === 7 && changes.every((c) => Number.isFinite(c.impact));
+    view.innerHTML =
+      box(
+        '每日市場摘要 · ' + label(latest?.[0]),
+        note(
+          '公開快照 ' +
+            dateTime(market?.checked) +
+            ' ET。' +
+            (stale.length ? esc(stale.join('、')) : '六項公開資料正常。'),
+        ) +
+          (fresh
+            ? '<p>七因子壓力 ' +
+              num(latest[1]) +
+              '，較 ' +
+              label(previous[0]) +
+              ' 變動 ' +
+              signed(latest[1] - previous[1], 2) +
+              ' 分。' +
+              (Math.abs(changes[0].impact) >= 0.005
+                ? '最大影響來自' + changes[0].name + '（' + signed(changes[0].impact, 2) + ' 分）。'
+                : '各因子變動均小於 0.005 分。') +
+              '</p>'
+            : note('尚無連續兩筆公開評分可比較。')) +
+          (week && priorWeek
+            ? note(
+                '美元淨流動性代理 ' +
+                  label(week[0]) +
+                  ' 為 ' +
+                  num(liquidity(week)) +
+                  ' 十億美元，較 ' +
+                  label(priorWeek[0]) +
+                  ' 變動 ' +
+                  signed(liquidity(week) - liquidity(priorWeek), 2) +
+                  ' 十億美元。',
+              )
+            : note('流動性資料不足。')),
+      ) +
+      (fresh
+        ? box(
+            '壓力變化拆解',
+            table(
+              ['因子', '分數', '變化', '權重', '貢獻（分）'],
+              changes.map((c) => [
+                c.name,
+                num(c.value),
+                signed(c.change, 2),
+                c.weight + '%',
+                signed(c.impact, 2),
+              ]),
+            ) + note('以公開模型固定權重及已四捨五入的分數估算。正值表示壓力增加。'),
+          )
+        : '') +
+      box(
+        'SPX · 私人觀測',
+        f
+          ? note(
+              '最新報價 ' +
+                eastern(f.metrics.time) +
+                ' ET · 入庫延遲 ' +
+                num((Date.parse(f.archived) - f.metrics.time) / 60000, 1) +
+                ' 分鐘 · OI 覆蓋 ' +
+                num(f.metrics.coverage * 100, 1) +
+                '%',
+            ) +
+              (f.metrics.eligible
+                ? '<p>淨 GEX ' +
+                  billion(f.metrics.net) +
+                  ' 十億美元 / 1%。' +
+                  (prior?.metrics.eligible
+                    ? '較 ' +
+                      eastern(prior.metrics.time) +
+                      ' ET 變動 ' +
+                      signed((f.metrics.net - prior.metrics.net) / 1e9, 3) +
+                      ' 十億美元 / 1%。'
+                    : '缺少上一觀測日的合格末筆。') +
+                  '</p>'
+                : note('最新報價不符合定價門檻。')) +
+              note('比較各日已載入的最後一筆，可能是不同盤中時點。') +
+              '<label class="upload">載入兩日重播檔<input type="file" multiple id="brief-files" accept=".gz"></label><div id="concentration" role="status"></div>'
+          : note('選取私人月誌後顯示 Gamma 與 0DTE 變化。公開快照不含私人報價。'),
+      );
+    if (!f) return;
+    const input = el('brief-files') as HTMLInputElement;
+    const detail = async () => {
+      const host = el('concentration'),
+        id = ++generation;
+      const results: string[][] = [];
+      for (const frame of [f, prior]) {
+        if (!frame) continue;
+        const name = frame.fixture.name;
+        const file = files.get(name);
+        if (!file || !frame.metrics.eligible) {
+          results.push([dayOf(frame), frame.metrics.eligible ? '需要 ' + esc(name) : '未達門檻', '—', '—']);
+          continue;
+        }
+        host.textContent = '正在核對及重算…';
+        try {
+          const { zero, zeroPeak, zeroCount } = await verifyFrame(frame, file, id);
+          if (id !== generation) return;
+          results.push([
+            eastern(frame.metrics.time),
+            zeroCount ? billion(zero) : '無合格合約',
+            num(zeroPeak(0)),
+            num(zeroPeak(1)),
+          ]);
+        } catch {
+          results.push([dayOf(frame), '檔案驗證失敗', '—', '—']);
+        }
+      }
+      if (id === generation)
+        host.innerHTML =
+          table(['報價 ET', '0DTE 淨 GEX（十億美元 / 1%）', 'Call 集中履約價', 'Put 集中履約價'], results) +
+          note('集中履約價取各側當日到期絕對 GEX 最大值。Call 正、Put 負為估算假設。');
+    };
+    input.onchange = () => {
+      files = new Map(Array.from(input.files ?? []).map((file) => [file.name, file]));
+      void detail();
+    };
+    void detail();
+  }
   function health() {
-    const now = Date.now(),
-      frames = book.frames,
+    const frames = book.frames,
       latest = frames.at(-1),
       issues: string[] = [];
-    const sources: [SeriesName, string, number][] = [
-      ['rates', '美國財政部 · 利率', 6],
-      ['liquidity', '聯準會 · 流動性', 15],
-      ['positions', 'CFTC · 期貨', 15],
-      ['combined', 'CFTC · 合併持倉', 15],
-      ['pressure', '價格模型', 6],
-      ['seven', '七因子模型', 6],
-    ];
-    const rows = sources.map(([key, title, limit]) => {
+    const rows = sources.map(([key, title]) => {
       const group = market?.[key],
-        date = group?.rows.at(-1)?.[0];
-      const reason = !day(date)
-        ? '未載入'
-        : group?.fallback
-          ? '沿用前次'
-          : (key === 'seven' || key === 'pressure') && date < market!.completedSession
-            ? '落後收盤'
-            : now - Date.parse(date) > limit * 86400000
-              ? '觀測偏舊'
-              : '正常';
+        date = group?.rows.at(-1)?.[0],
+        reason = sourceHealth(key);
       if (reason !== '正常') issues.push(title);
       return [title, label(date), num(group?.rows.length, 0), pill(reason, reason === '正常')];
     });
@@ -72,7 +226,16 @@
     const slots = calendar ? Journal.slots(frames, calendar) : [],
       expected = slots.reduce((a, r) => a + r.expected, 0),
       missing = slots.reduce((a, r) => a + r.missing.length, 0);
+    const rolling = (n: number) => {
+      if (!slots.length) return '—';
+      const cutoff = Date.parse(slots.at(-1)!.day) - (n - 1) * 86400000;
+      const range = slots.filter((s) => Date.parse(s.day) >= cutoff);
+      const total = range.reduce((a, s) => a + s.expected, 0);
+      const observed = range.reduce((a, s) => a + s.observed, 0);
+      return total ? observed + '/' + total + '（' + num((100 * observed) / total, 1) + '%）' : '—';
+    };
     const ext = obj(obj(book.status.extended).result);
+
     const suspect = frames.filter(
       (f, i) =>
         !f.metrics.eligible ||
@@ -146,10 +309,11 @@
       (frames.length
         ? box(
             '入庫缺口 · 紐約時間',
-            table(
-              ['日期', '已收 / 應有', '缺少的時段起點'],
-              slots.map((r) => [r.day, r.observed + ' / ' + r.expected, r.missing.join('、') || '無']),
-            ) +
+            note('截至最後入庫 · 近 7 日 ' + rolling(7) + ' · 近 30 日 ' + rolling(30)) +
+              table(
+                ['日期', '已收 / 應有', '缺少的時段起點'],
+                slots.map((r) => [r.day, r.observed + ' / ' + r.expected, r.missing.join('、') || '無']),
+              ) +
               note(
                 '只統計首末入庫之間的完整時段，按交易日曆排除休市、區分提早收盤和收盤前五分鐘。未載入的月份也會呈現為缺口。覆蓋率只代表時段有紀錄。',
               ),
@@ -192,12 +356,78 @@
         )
       : '<p class="sub">尚無這組驗證資料</p>';
   }
+  function diagnostics(outcomes: ReturnType<typeof Journal.evaluate>['outcomes']) {
+    if (!calendar || !outcomes.length) return '';
+    const rows = Journal.diagnostics(book, outcomes, calendar);
+    const corr = (group: typeof rows, candidate = false) =>
+      num(Journal.correlation(group.map((r) => [candidate ? r.trial : r.base, r.vol])), 3);
+    const regimes: [string, typeof rows][] = [
+      ['前 20 日上升或持平', rows.filter((r) => r.rising === true)],
+      ['前 20 日下跌', rows.filter((r) => r.rising === false)],
+      ['前 20 日波動 ≥ 20%', rows.filter((r) => r.priorVol !== undefined && r.priorVol >= 20)],
+      ['前 20 日波動 < 20%', rows.filter((r) => r.priorVol !== undefined && r.priorVol < 20)],
+    ];
+    const valid = rows.filter((r) => r.factors);
+    const exceptions = rows.filter((r) => r.base >= 75 && r.priorVol !== undefined && r.vol < r.priorVol);
+    return (
+      box(
+        '事前樣本 · 市場環境',
+        table(
+          ['預測當時', '樣本', '原分數 ρ', '候選 ρ'],
+          regimes.map(([name, g]) => [name, String(g.length), corr(g), corr(g, true)]),
+        ) +
+          note(
+            '研究分組以預測入庫當時可見的連續 20 日報酬方向與年化實現波動為準。方向與波動分組可重疊。每組至少 20 筆才顯示相關，視窗可能重疊。',
+          ),
+      ) +
+      box(
+        '逐項移除因子 · 敏感度檢查',
+        note(
+          '使用預測當時可見且與原分數一致的 ' +
+            valid.length +
+            ' 組資料。移除一項後將其他權重按比例放大。僅供比較，不調整正式權重。',
+        ) +
+          table(
+            ['移除項目', '原分數 ρ', '移除後 ρ'],
+            sevenNames.map((name, i) => [
+              name,
+              corr(valid),
+              num(
+                Journal.correlation(
+                  valid.map((r) => [(100 * r.base - weights[i] * r.factors![i]) / (100 - weights[i]), r.vol]),
+                ),
+                3,
+              ),
+            ]),
+          ),
+      ) +
+      box(
+        '反例 · 高壓力後波動回落',
+        note(
+          '原分數至少 75，後續年化波動低於此前 20 日。符合 ' + exceptions.length + ' 筆，不代表交易損益。',
+        ) +
+          (exceptions.length
+            ? table(
+                ['日期', '壓力', '此前波動 %', '後續波動 %', '最大回撤 %'],
+                exceptions
+                  .slice()
+                  .reverse()
+                  .map((r) => [r.observed, num(r.base), num(r.priorVol), num(r.vol), num(r.loss)]),
+              )
+            : ''),
+      )
+    );
+  }
   function performance() {
     const report = book.report,
       pros = obj(report.prospective),
       native = obj(report.native);
     const calibration = obj(report.calibration ?? market?.seven?.study?.calibration);
-    const outcomes = Journal.outcomes(book, periodDays);
+    const { outcomes, reasons } = Journal.evaluate(
+      book,
+      periodDays,
+      calendar ?? { years_covered: [], closed: [], early_close: {} },
+    );
     const scores = new Map<Journal.Row, (typeof outcomes)[number]>(outcomes.map((r) => [r.r, r]));
     const logged = new Map<string, Journal.Row>();
     for (const f of book.forecasts) if (!logged.has(f.observed)) logged.set(f.observed, f);
@@ -216,7 +446,7 @@
         `<div class="controls"><label>結果視窗 <select id="horizon">${[1, 5, 10, 20].map((n) => '<option value="' + n + '" ' + (periodDays === n ? 'selected' : '') + '>' + n + ' 個交易日</option>').join('')}</select></label>
       ${dates.length ? pill(size >= 20 ? '已達最低樣本數' : '尚缺 ' + (20 - size) + ' 組配對', size >= 20) : '請載入完整月誌'}</div><div class="meter"><i style="width:${coverage}%"></i></div>` +
           note(
-            '以觀測日與入庫 UTC 日期較晚者之後的首個收盤為起點。同一起點只保留最後一組。分數表示壓力，並非預期報酬。待結算或同起點未採用的結果留空。',
+            '以觀測日與入庫 UTC 日期較晚者之後的首個收盤為起點。同一起點只保留最後一組。分數表示壓力，並非預期報酬。依交易日曆逐日核對，缺日與日曆未涵蓋的區間均不計分。',
           ) +
           (dates.length
             ? table(
@@ -228,7 +458,7 @@
                     dateTime(f.archived),
                     num(f.metrics.base),
                     num(f.metrics.candidate),
-                    v ? v.start + ' → ' + v.end : '—',
+                    v ? v.start + ' → ' + v.end : esc(reasons.get(f) ?? '未採用'),
                     num(v?.ret),
                     num(v?.loss),
                     num(v?.vol),
@@ -237,6 +467,7 @@
               )
             : ''),
       ) +
+      diagnostics(outcomes) +
       box(
         '正式驗證 · 事前樣本',
         note(
@@ -513,6 +744,67 @@
     };
     if (files.has(f.fixture.name)) void replayChain(f);
   }
+  async function verifyFrame(f: Journal.Frame, file: File, id: number) {
+    Journal.valid(file.size > 0 && file.size <= 32 * 1024 * 1024);
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    Journal.valid(
+      Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('') ===
+        f.fixture.sha256,
+    );
+    const reader = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    let length = 0;
+    const chunks: BlobPart[] = [];
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > 128 * 1024 * 1024 || id !== generation) {
+        await reader.cancel();
+        throw Error();
+      }
+      chunks.push(value as BlobPart);
+    }
+    const snapshot = JSON.parse(await new Blob(chunks).text());
+    Journal.valid(id === generation);
+    Journal.valid(snapshot.timestamp === f.observed && snapshot.source === 'dxfeed-demo');
+    const chain = jsonChain(snapshot);
+    const { summary, series } = SpxRisk.analyze(chain, f.metrics.curve ? [f.metrics.curve] : []);
+    const net = summary.curves[3].call - summary.curves[3].put;
+    Journal.valid(
+      summary.used === f.metrics.used &&
+        summary.count === f.metrics.count &&
+        summary.coverage === f.metrics.coverage &&
+        net === f.metrics.net,
+    );
+    const sameDay = eastern(f.metrics.time).slice(0, 10);
+    const strikes = new Map<number, number[]>();
+    const expiry = new Map<number, number[]>();
+    let zero = 0,
+      zeroCount = 0;
+    for (const [key, r] of series) {
+      if (key.startsWith(sameDay)) zero += r.net;
+      for (const [strike, pair] of r.strikes) {
+        const v = strikes.get(strike) ?? [0, 0];
+        for (const side of [0, 1]) v[side] += Math.abs(pair[side]?.gex ?? 0);
+        strikes.set(strike, v);
+        if (key.startsWith(sameDay)) {
+          const z = expiry.get(strike) ?? [0, 0];
+          for (const side of [0, 1]) {
+            const gex = pair[side]?.gex;
+            if (typeof gex === 'number' && Number.isFinite(gex)) {
+              z[side] += Math.abs(gex);
+              zeroCount++;
+            }
+          }
+          expiry.set(strike, z);
+        }
+      }
+    }
+    const peak = (side: number) => [...strikes].sort((a, b) => b[1][side] - a[1][side])[0]?.[0];
+    const zeroPeak = (side: number) =>
+      [...expiry].filter((x) => x[1][side] > 0).sort((a, b) => b[1][side] - a[1][side])[0]?.[0];
+    return { chain, series, zero, peak, zeroPeak, zeroCount };
+  }
   async function replayChain(f: Journal.Frame) {
     const id = generation,
       host = el('chain-replay'),
@@ -525,49 +817,8 @@
     }
     message.textContent = '核對摘要與重算定價中…';
     try {
-      Journal.valid(file.size > 0 && file.size <= 32 * 1024 * 1024);
-      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-      Journal.valid(
-        Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('') ===
-          f.fixture.sha256,
-      );
-      const reader = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-      let length = 0;
-      const chunks: BlobPart[] = [];
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        length += value.byteLength;
-        if (length > 128 * 1024 * 1024 || id !== generation) {
-          await reader.cancel();
-          throw Error();
-        }
-        chunks.push(value as BlobPart);
-      }
-      const snapshot = JSON.parse(await new Blob(chunks).text());
+      const { chain, series, zero, peak } = await verifyFrame(f, file, id);
       if (id !== generation) return;
-      Journal.valid(snapshot.timestamp === f.observed && snapshot.source === 'dxfeed-demo');
-      const chain = jsonChain(snapshot);
-      const { summary, series } = SpxRisk.analyze(chain, f.metrics.curve ? [f.metrics.curve] : []);
-      const net = summary.curves[3].call - summary.curves[3].put;
-      Journal.valid(
-        summary.used === f.metrics.used &&
-          summary.count === f.metrics.count &&
-          summary.coverage === f.metrics.coverage &&
-          net === f.metrics.net,
-      );
-      const sameDay = eastern(f.metrics.time).slice(0, 10);
-      const strikes = new Map<number, number[]>();
-      let zero = 0;
-      for (const [key, r] of series) {
-        if (key.startsWith(sameDay)) zero += r.net;
-        for (const [strike, pair] of r.strikes) {
-          const v = strikes.get(strike) ?? [0, 0];
-          for (const side of [0, 1]) v[side] += Math.abs(pair[side]?.gex ?? 0);
-          strikes.set(strike, v);
-        }
-      }
-      const peak = (side: number) => [...strikes].sort((a, b) => b[1][side] - a[1][side])[0]?.[0];
       message.textContent =
         '已核對雜湊、時間、合約數、OI 覆蓋與淨 GEX。0DTE 淨 GEX ' +
         billion(zero) +
@@ -587,7 +838,8 @@
   function paint() {
     stop();
     generation++;
-    const tab = ['gamma', 'performance', 'replay'].find((t) => location.hash === '#' + t) ?? 'health';
+    const tab =
+      ['brief', 'gamma', 'performance', 'replay'].find((t) => location.hash === '#' + t) ?? 'health';
     document.querySelectorAll('#tabs a').forEach((a) => {
       if (a.getAttribute('href') === '#' + tab) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -595,11 +847,18 @@
     el('clear').hidden = !count && !eodRows.length;
     el('scope').textContent = count ? '本機資料' : '公開資料';
     source.textContent = count
-      ? count + ' 份檔案 · ' + book.frames.length + ' 筆 SPX · ' + book.daily.length + ' 筆日線（含修訂）'
+      ? historyLabel +
+        count +
+        ' 份檔案 · ' +
+        book.frames.length +
+        ' 筆 SPX · ' +
+        book.daily.length +
+        ' 筆日線（含修訂）'
       : market
         ? '公開快照 · ' + dateTime(market.checked) + ' ET'
         : '尚無公開快照，可載入歷史檔';
-    if (tab === 'health') health();
+    if (tab === 'brief') dailyBrief();
+    else if (tab === 'health') health();
     else if (tab === 'performance') performance();
     else {
       sequence(tab === 'replay');
@@ -612,6 +871,7 @@
   function install(input: Record<string, string>) {
     const parsed = Journal.read(input);
     book = parsed;
+    historyLabel = '';
     count = Object.keys(input).length;
     position = Math.max(0, book.frames.length - 1);
     files.clear();
@@ -655,11 +915,12 @@
       market = seed.market;
       directory = seed.directory;
       install(seed.files);
-      if (seed.fixture) {
-        const { name, encoded } = seed.fixture;
+      if (/^[a-f0-9]{40}$/.test(seed.revision)) historyLabel = '版本 ' + seed.revision.slice(0, 7) + ' · ';
+      for (const item of seed.fixtures ?? (seed.fixture ? [seed.fixture] : [])) {
+        const { name, encoded } = item;
         files.set(name, new File([Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))], name));
-        if (location.hash === '#replay') paint();
       }
+      if (files.size && ['#brief', '#replay'].includes(location.hash)) paint();
       return;
     }
     paint();
