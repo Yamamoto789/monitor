@@ -32,9 +32,15 @@ def guard(event, args):
 sys.addaudithook(guard)
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 import main  # noqa: E402
+import forward_options  # noqa: E402
+from reference_math import sequential_sum  # noqa: E402
 from dte import dte_buckets, query_dte_scope  # noqa: E402
 from dte_scenarios import time_decay_scenarios  # noqa: E402
 from normalize import normalize_options_chain  # noqa: E402
+
+# This synthetic oracle runs in its own process. Match the original order
+# before serializing event evidence, while leaving the event comparison exact.
+forward_options.sum = sequential_sum
 
 SCOPE = ("expiration", "dte_bucket", "dte", "min_dte", "max_dte")
 # Host context the normalizer drops but the engine reads from the raw chain.

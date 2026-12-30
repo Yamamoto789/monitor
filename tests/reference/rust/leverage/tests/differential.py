@@ -14,9 +14,10 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 import leverage_api as api
 import single_stock_leverage as model
-from letf import responses, universe, market_context
+from letf import responses, universe, market_context, windows
 from monitor_api import leverage as routes
 from monitor_api.routes import ROUTES
+from reference_math import sequential_sum
 
 BASE = "/api/v1/leverage/"
 BINARY = Path(os.environ.get("CARGO_TARGET_DIR", HERE / "target")) / "debug/examples/offline"
@@ -153,8 +154,13 @@ def suite():
     check({"error": "day is out of range for month"}, path=BASE+"single-stock-etf/series",
           query={"as_of": CUTOFF, "underlying": "aaa", "since": "2025-02-30"})
 
+    # Python 3.11+ also parses single-digit fractions. Test the original
+    # API's rejection directly instead of trusting the host ISO parser.
+    fractional = "2025-12-01T12:01:02.1"
+    check({"error": f"Invalid isoformat string: {fractional!r}"},
+          path=BASE+"health", query={"as_of": fractional})
     for bad in ["", "2025-02-30T12:00:00Z", "2025-12-01T25:00", "2025-12-01T12:60:02",
-                "2025-12-01T12:01:60", "2025-12-01T12:01:02.1"]:
+                "2025-12-01T12:01:60"]:
         try:
             api.load_leverage_history(as_of=bad)
         except ValueError as exc:
@@ -242,6 +248,8 @@ def suite():
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=HERE) as directory, \
+            patch.object(windows, "sum", sequential_sum, create=True), \
+            patch.object(responses, "sum", sequential_sum, create=True), \
             patch("socket.socket.connect", side_effect=AssertionError("network disabled")), \
             patch("urllib.request.urlopen", side_effect=AssertionError("network disabled")):
         fixture = Path(directory)

@@ -16,9 +16,13 @@ options.source_for_query = lambda q: "synthetic"
 options.get_intelligence = lambda *args: report
 
 from monitor_api import option_routes
+import fingerprint
+from reference_math import sequential_sum
 import timeseries
 import market_calendar
 
+# Preserve the frozen addition order for feature ranks separated by rounding.
+fingerprint.sum = sequential_sum
 timeseries.CONFIG_DIR = market_calendar.CONFIG_DIR = root / "config"
 timeseries.CONFIG_DIR.mkdir()
 (timeseries.CONFIG_DIR / "timeseries_params.json").write_text(json.dumps({

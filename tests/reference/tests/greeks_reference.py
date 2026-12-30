@@ -17,16 +17,11 @@ from datetime import date,timedelta
 from unittest.mock import patch
 sys.path.insert(0,'src')
 from mechanical import pages_factors
+from reference_math import sequential_sum
 from mechanical.pages_factors import intraday_inputs,CONFIG,calculate_cta,WEIGHTS,midrank_ratio
 
 # The frozen fixture and the browser both add left to right. Python 3.12+
 # uses compensated float summation. Preserve the original order here only.
-def sequential_sum(values):
-    total = 0
-    for value in values:
-        total += value
-    return total
-
 day=date(2026,12,24)
 prices=[100+math.sin(i/11)+i/25 for i in range(252)]
 vix=[10+i/25 for i in range(252)]
